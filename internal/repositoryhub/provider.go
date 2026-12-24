@@ -913,8 +913,8 @@ func (p *Provider) SearchPublicRepositories(ctx context.Context, search string, 
 				Clone string `json:"clone_url"`; SSH string `json:"ssh_url"`
 				Default string `json:"default_branch"`; Language string `json:"language"`
 				Visibility string `json:"visibility"`; OpenIssues int `json:"open_issues_count"`
-				Stars int64 `json:"stargazers_count"`; Forks int64 `json:"forks_count"`
-				Private bool `json:"private"`
+				Stars *int64 `json:"stargazers_count"`; Forks *int64 `json:"forks_count"`
+				AllowForking bool `json:"allow_forking"`; Private bool `json:"private"`
 			} `json:"items"`
 		}
 		if err := p.json(ctx, "", http.MethodGet, "search/repositories", query, nil, &result); err != nil { return nil, err }
@@ -923,14 +923,13 @@ func (p *Provider) SearchPublicRepositories(ctx context.Context, search string, 
 			fullPath := strings.TrimSpace(row.FullName)
 			parts := strings.SplitN(fullPath, "/", 2)
 			if row.Private || len(parts) != 2 || row.ID <= 0 { continue }
-			stars, forks := row.Stars, row.Forks
 			items = append(items, RemoteRepository{
 				Provider:p.kind, Host:p.host, ExternalID:strconv.FormatInt(row.ID,10),
 				Namespace:parts[0], Name:row.Name, FullPath:fullPath, Description:row.Description,
 				WebURL:row.HTML, CloneURL:row.Clone, CloneSSHURL:row.SSH, DefaultBranch:row.Default,
 				Language:row.Language, Visibility:"public", RepositoryType:"git", Permission:"read",
 				Capabilities:[]string{"code.read","branches.read","commits.read","releases.read","tags.read","tags.compare"},
-				OpenIssueCount:row.OpenIssues, Stars:&stars, Forks:&forks, ForkSupported:true,
+				OpenIssueCount:row.OpenIssues, Stars:row.Stars, Forks:row.Forks, ForkSupported:row.AllowForking,
 			})
 		}
 		return items,nil
@@ -943,21 +942,21 @@ func (p *Provider) SearchPublicRepositories(ctx context.Context, search string, 
 			Clone string `json:"http_url_to_repo"`; SSH string `json:"ssh_url_to_repo"`
 			Default string `json:"default_branch"`; Visibility string `json:"visibility"`
 			Language string `json:"programming_language"`; OpenIssues int `json:"open_issues_count"`
-			Stars int64 `json:"star_count"`; Forks int64 `json:"forks_count"`
+			Stars *int64 `json:"star_count"`; Forks *int64 `json:"forks_count"`
+			ForkingAccessLevel string `json:"forking_access_level"`
 		}
 		if err := p.json(ctx, "", http.MethodGet, "projects", query, nil, &rows); err != nil { return nil, err }
 		items := make([]RemoteRepository,0,len(rows))
 		for _,row := range rows {
 			fullPath:=strings.TrimSpace(row.FullPath); parts:=strings.SplitN(fullPath,"/",2)
 			if len(parts)!=2 || row.ID<=0 || row.Visibility!="public" { continue }
-			stars,forks:=row.Stars,row.Forks
 			items=append(items,RemoteRepository{
 				Provider:p.kind,Host:p.host,ExternalID:strconv.FormatInt(row.ID,10),
 				Namespace:parts[0],Name:row.Name,FullPath:fullPath,Description:row.Description,
 				WebURL:row.Web,CloneURL:row.Clone,CloneSSHURL:row.SSH,DefaultBranch:row.Default,
 				Language:row.Language,Visibility:"public",RepositoryType:"git",Permission:"read",
 				Capabilities:[]string{"code.read","branches.read","commits.read","releases.read","tags.read","tags.compare"},
-				OpenIssueCount:row.OpenIssues,Stars:&stars,Forks:&forks,ForkSupported:true,
+				OpenIssueCount:row.OpenIssues,Stars:row.Stars,Forks:row.Forks,ForkSupported:row.ForkingAccessLevel=="enabled",
 			})
 		}
 		return items,nil
