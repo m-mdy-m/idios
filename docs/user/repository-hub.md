@@ -207,5 +207,5 @@ A non-fast-forward push is never forced. It becomes a blocked conflict. Review t
 
 Provider access tokens are obtained only when a queued operation is executed. HTTPS authentication is supplied to the Git process transiently; it is not written into the working copy's Git configuration. SSH remotes use the local SSH agent/key configuration. Pushes are allowed only when the working copy's origin points to the same host and repository as the linked remote reference.
 
-GitHub and GitLab support the provider-backed Change Request and Release actions. SourceForge's documented Allura API does not expose the same Change Request and Releases operations. Unsupported actions are rejected instead of being simulated.
+GitHub and GitLab support the provider-backed branch/tag publishing, Change Request and Release actions in the current Sync Center. SourceForge remains browseable and linkable, but its Allura account token is not a Git transport credential and this outbox does not yet publish SourceForge Git branches/tags or create Change Requests/Releases there. Unsupported actions are disabled or rejected instead of being simulated.
 
