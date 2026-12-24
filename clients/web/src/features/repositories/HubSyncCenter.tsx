@@ -371,7 +371,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
             <Field label="Updated title"><input value={updateTitle} onChange={(event) => setUpdateTitle(event.target.value)} maxLength={256} placeholder="New title" disabled={busy}/></Field>
             <Field label="Updated description"><textarea value={updateBody} onChange={(event) => setUpdateBody(event.target.value)} rows={3} maxLength={20000} disabled={busy}/></Field>
           </div>
-          <Button type="button" disabled={busy || !selectedRemote || !selectedLocal || !changeNumber || Number(changeNumber) < 1 || !updateTitle.trim() || matchingConnections.length === 0 || selectedRemote?.provider === 'sourceforge'} onClick={() => void queueChangeUpdate()}><GitPullRequest size={13}/> Queue update</Button>
+          <Button type="button" disabled={busy || !selectedRemote || !selectedLocal || !changeNumber || Number(changeNumber) < 1 || !updateTitle.trim() || !syncConnectionID || selectedRemote?.provider === 'sourceforge'} onClick={() => void queueChangeUpdate()}><GitPullRequest size={13}/> Queue update</Button>
         </details>
 
         <details className="hub-sync__details">
@@ -391,8 +391,8 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
             <label><input type="checkbox" checked={releasePrerelease} onChange={(event) => setReleasePrerelease(event.target.checked)} disabled={busy}/> Pre-release</label>
           </div>
           <div className="hub-sync__compose-actions">
-            <Button type="button" variant="secondary" disabled={busy || !selectedRemote || selectedRemote.provider === 'sourceforge' || !selectedLocal || !tagName || matchingConnections.length === 0} onClick={() => void queueTagPush()}><Tag size={13}/> Queue tag push</Button>
-            <Button type="button" disabled={busy || !selectedRemote || !selectedLocal || !tagName || !releaseName.trim() || matchingConnections.length === 0 || selectedRemote?.provider === 'sourceforge'} onClick={() => void queueRelease()}><GitCommitHorizontal size={13}/> Queue tag + release</Button>
+            <Button type="button" variant="secondary" disabled={busy || !selectedRemote || selectedRemote.provider === 'sourceforge' || !selectedLocal || !tagName || !syncConnectionID} onClick={() => void queueTagPush()}><Tag size={13}/> Queue tag push</Button>
+            <Button type="button" disabled={busy || !selectedRemote || !selectedLocal || !tagName || !releaseName.trim() || !syncConnectionID || selectedRemote?.provider === 'sourceforge'} onClick={() => void queueRelease()}><GitCommitHorizontal size={13}/> Queue tag + release</Button>
           </div>
           <p className="hub-sync__hint">Release publication waits until the tag is pushed successfully. SourceForge does not expose a documented Releases API.</p>
         </details>
@@ -426,18 +426,18 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
             </div>
             <div className="hub-sync__operation-actions">
               {(item.status === 'failed' || item.status === 'blocked') && <Button type="button" variant="secondary" disabled={busy} onClick={() => void retry(item)}><RotateCcw size={12}/> Retry</Button>}
-              {item.status === 'blocked' && item.type === 'push_branch' && <><Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => void resolve(item, 'rebase')}><GitMerge size={12}/> Rebase</Button><Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => void resolve(item, 'merge')}><GitMerge size={12}/> Merge</Button></>}
+              {item.status === 'blocked' && item.type === 'push_branch' && <><Button type="button" variant="secondary" disabled={busy} onClick={() => void resolve(item, 'rebase')}><GitMerge size={12}/> Rebase</Button><Button type="button" variant="secondary" disabled={busy} onClick={() => void resolve(item, 'merge')}><GitMerge size={12}/> Merge</Button></>}
               {(item.status === 'failed' || item.status === 'blocked' || item.status === 'queued') && replacements.length > 0 && item.status !== 'queued' && <select aria-label="Reassign provider account" defaultValue="" disabled={busy} onChange={(event) => void reassign(item, event.target.value)}>
                 <option value="">Reassign account…</option>
                 {replacements.map((connection) => <option key={connection.id} value={connection.id}>{connection.account_name}</option>)}
               </select>}
-              {['queued','failed','blocked'].includes(item.status) && <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void discard(item)}><Trash2 size={12}/> Discard</Button>}
+              {['queued','failed','blocked'].includes(item.status) && <Button type="button" variant="ghost" disabled={busy} onClick={() => void discard(item)}><Trash2 size={12}/> Discard</Button>}
             </div>
           </article>;
         })}
         {!filteredOperations.length && <div className="hub-sync__empty"><Clock3 size={18}/><span>{loading ? 'Loading outbox…' : 'No operations in this view.'}</span></div>}
       </div>
-      {selectedRemote && matchingConnections.length === 0 && <p className="hub-sync__hint">The selected remote has no connected matching account. Reconnect a {selectedRemote.provider} account for {selectedRemote.host} to queue new operations.</p>}
+      {selectedRemote && !syncConnectionID && <p className="hub-sync__hint">The selected remote has no connected matching account. Reconnect a {selectedRemote.provider} account for {selectedRemote.host} to queue new operations.</p>}
     </section>
   );
 }
