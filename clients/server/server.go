@@ -278,7 +278,7 @@ func (s *Server) deliverNewNotifications(ctx context.Context, previous map[strin
 					continue
 				}
 				pending = append(pending, pendingNativeNotification{
-					ID: item.ID, Title: "IDIOS · " + item.Title, Body: item.Body,
+					ID: item.ID, Title: compactNativeNotificationText("IDIOS · "+item.Title, 100), Body: compactNativeNotificationText(item.Body, 400),
 				})
 				seen[item.ID] = struct{}{}
 			}
@@ -303,6 +303,15 @@ func (s *Server) deliverNewNotifications(ctx context.Context, previous map[strin
 	if err := s.app.SetAppSetting(ctx, pendingNativeNotificationsSetting, string(encoded)); err != nil {
 		diagnostics.Write("ERROR", "save pending native notifications: "+err.Error(), s.debugEnabled())
 	}
+}
+
+func compactNativeNotificationText(value string, maxRunes int) string {
+	value = strings.Join(strings.Fields(value), " ")
+	runes := []rune(value)
+	if maxRunes > 0 && len(runes) > maxRunes {
+		return string(runes[:maxRunes-1]) + "…"
+	}
+	return value
 }
 
 func (s *Server) refreshConfig() {
