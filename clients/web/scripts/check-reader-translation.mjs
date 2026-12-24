@@ -311,7 +311,7 @@ assert.ok(philosophyFixture.source.includes('considered judgments'));
 assert.ok(philosophyFixture.source.includes('especially of utilitarianism'));
 assert.ok(philosophyFixture.forbiddenTargetMeaningChecks?.includes('اینترنت'));
 
-const emptyCandidate = evaluateTranslationBenchmarkCandidate(philosophyFixture, '  \\n  ');
+const emptyCandidate = evaluateTranslationBenchmarkCandidate(philosophyFixture, '   ');
 assert.deepEqual(emptyCandidate.findings.map((finding) => finding.code), ['empty-output'], 'empty output should report only its root cause');
 
 const negationRegression = evaluateTranslationBenchmarkCandidate(
@@ -334,7 +334,7 @@ assert.ok(referenceNumberRegression.findings.some((finding) => finding.code === 
 
 const paragraphRegression = evaluateTranslationBenchmarkCandidate(
   philosophyFixture,
-  philosophyFixture.proposedPersianReference.replace(/\\n\\s*\\n/g, ' '),
+  philosophyFixture.proposedPersianReference.replace(/\n\s*\n/g, ' '),
 );
 assert.ok(paragraphRegression.findings.some((finding) => finding.code === 'paragraph-count'), 'collapsed paragraph boundaries must be flagged');
 
@@ -351,17 +351,17 @@ const unrelatedWrongSource = evaluateTranslationBenchmarkCandidate(
 assert.ok(unrelatedWrongSource.findings.some((finding) => finding.code === 'forbidden-target-content'), 'known unrelated/wrong-source content must be flagged');
 assert.ok(unrelatedWrongSource.findings.some((finding) => finding.code === 'missing-meaning-marker'), 'wrong-source output must also fail the expected proposition markers');
 
-const firstRawlsSentence = philosophyFixture.proposedPersianReference.split(/(?<=[.!؟?])\\s+/u)[0];
+const firstRawlsSentence = philosophyFixture.proposedPersianReference.split(/(?<=[.!؟?])\s+/u)[0];
 const repeatedSentence = evaluateTranslationBenchmarkCandidate(
   philosophyFixture,
   philosophyFixture.proposedPersianReference.replace(firstRawlsSentence, firstRawlsSentence + ' ' + firstRawlsSentence),
 );
 assert.ok(repeatedSentence.findings.some((finding) => finding.code === 'repeated-sentence'), 'verbatim sentence loops must be flagged');
 
-const firstRawlsParagraph = philosophyFixture.proposedPersianReference.split(/\\n\\s*\\n/)[0];
+const firstRawlsParagraph = philosophyFixture.proposedPersianReference.split(/\n\s*\n/)[0];
 const repeatedParagraph = evaluateTranslationBenchmarkCandidate(
   philosophyFixture,
-  philosophyFixture.proposedPersianReference + '\\n\\n' + firstRawlsParagraph,
+  philosophyFixture.proposedPersianReference + '\n\n' + firstRawlsParagraph,
 );
 assert.ok(repeatedParagraph.findings.some((finding) => finding.code === 'repeated-paragraph'), 'verbatim paragraph loops must be flagged');
 
