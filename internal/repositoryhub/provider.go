@@ -1032,6 +1032,7 @@ func (p *Provider) GetRepository(ctx context.Context, token, externalID, fullPat
 			Default     string `json:"default_branch"`
 			Language    string `json:"language"`
 			Visibility  string `json:"visibility"`
+			AllowForking bool `json:"allow_forking"`
 			OpenIssues  int    `json:"open_issues_count"`
 			Owner       struct {
 				Login string `json:"login"`
@@ -1063,7 +1064,7 @@ func (p *Provider) GetRepository(ctx context.Context, token, externalID, fullPat
 		if canWriteCode {
 			caps = append(caps, "code.write", "changes.write", "changes.merge")
 		}
-		return RemoteRepository{Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(r.ID, 10), Namespace: r.Owner.Login, Name: r.Name, FullPath: r.FullName, Description: r.Description, WebURL: r.HTML, CloneURL: r.Clone, CloneSSHURL: r.SSH, DefaultBranch: r.Default, Language: r.Language, Visibility: r.Visibility, RepositoryType: "git", Permission: permission, Capabilities: caps, OpenIssueCount: r.OpenIssues}, nil
+		return RemoteRepository{Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(r.ID, 10), Namespace: r.Owner.Login, Name: r.Name, FullPath: r.FullName, Description: r.Description, WebURL: r.HTML, CloneURL: r.Clone, CloneSSHURL: r.SSH, DefaultBranch: r.Default, Language: r.Language, Visibility: r.Visibility, RepositoryType: "git", Permission: permission, Capabilities: caps, OpenIssueCount: r.OpenIssues, ForkSupported: r.AllowForking}, nil
 	case domain.RepositoryProviderGitLab:
 		id := externalID
 		if id == "" {
@@ -1079,6 +1080,7 @@ func (p *Provider) GetRepository(ctx context.Context, token, externalID, fullPat
 			SSH         string `json:"ssh_url_to_repo"`
 			Default     string `json:"default_branch"`
 			Visibility  string `json:"visibility"`
+			ForkingAccessLevel string `json:"forking_access_level"`
 			OpenIssues  int    `json:"open_issues_count"`
 			Namespace   struct {
 				FullPath string `json:"full_path"`
@@ -1117,7 +1119,7 @@ func (p *Provider) GetRepository(ctx context.Context, token, externalID, fullPat
 		if access >= 30 {
 			capabilities = append(capabilities, "code.write", "changes.write", "changes.merge")
 		}
-		return RemoteRepository{Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(r.ID, 10), Namespace: namespace, Name: r.Name, FullPath: r.FullPath, Description: r.Description, WebURL: r.Web, CloneURL: r.Clone, CloneSSHURL: r.SSH, DefaultBranch: r.Default, Visibility: r.Visibility, RepositoryType: "git", Permission: permission, Capabilities: capabilities, OpenIssueCount: r.OpenIssues}, nil
+		return RemoteRepository{Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(r.ID, 10), Namespace: namespace, Name: r.Name, FullPath: r.FullPath, Description: r.Description, WebURL: r.Web, CloneURL: r.Clone, CloneSSHURL: r.SSH, DefaultBranch: r.Default, Visibility: r.Visibility, RepositoryType: "git", Permission: permission, Capabilities: capabilities, OpenIssueCount: r.OpenIssues, ForkSupported: r.ForkingAccessLevel == "enabled"}, nil
 	case domain.RepositoryProviderSourceForge:
 		parts := strings.SplitN(fullPath, "/", 2)
 		if len(parts) != 2 {
