@@ -289,7 +289,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
           </Field>
         </div>
         <div className="hub-sync__compose-actions">
-          <Button type="button" variant="secondary" disabled={busy || !selectedLocal || !selectedRemote || !localBranch || !remoteBranch.trim() || matchingConnections.length === 0} onClick={() => void queueBranchPush()}><GitBranch size={13}/> Queue branch push</Button>
+          <Button type="button" variant="secondary" disabled={busy || !selectedLocal || !selectedRemote || selectedRemote.provider === 'sourceforge' || !localBranch || !remoteBranch.trim() || matchingConnections.length === 0} onClick={() => void queueBranchPush()}><GitBranch size={13}/> Queue branch push</Button>
         </div>
 
         <details className="hub-sync__details">
@@ -319,13 +319,14 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
             <label><input type="checkbox" checked={releasePrerelease} onChange={(event) => setReleasePrerelease(event.target.checked)} disabled={busy}/> Pre-release</label>
           </div>
           <div className="hub-sync__compose-actions">
-            <Button type="button" variant="secondary" disabled={busy || !selectedRemote || !selectedLocal || !tagName || matchingConnections.length === 0} onClick={() => void queueTagPush()}><Tag size={13}/> Queue tag push</Button>
+            <Button type="button" variant="secondary" disabled={busy || !selectedRemote || selectedRemote.provider === 'sourceforge' || !selectedLocal || !tagName || matchingConnections.length === 0} onClick={() => void queueTagPush()}><Tag size={13}/> Queue tag push</Button>
             <Button type="button" disabled={busy || !selectedRemote || !selectedLocal || !tagName || !releaseName.trim() || matchingConnections.length === 0 || selectedRemote?.provider === 'sourceforge'} onClick={() => void queueRelease()}><GitCommitHorizontal size={13}/> Queue tag + release</Button>
           </div>
           <p className="hub-sync__hint">Release publication waits until the tag is pushed successfully. SourceForge does not expose a documented Releases API.</p>
         </details>
         {!selectedLocal && !loading && <p className="hub-sync__hint">Create or select a local repository and initialize or clone a real Git working copy first.</p>}
         {selectedLocal && branches.length === 0 && !loading && <p className="hub-sync__hint">No local Git branches are available. Initialize or clone a working copy in Local Git before queuing remote work.</p>}
+        {selectedRemote?.provider === 'sourceforge' && <p className="hub-sync__hint">SourceForge remote publishing is not yet enabled in this outbox because its account token is not a Git transport credential. Local commits and tags remain available; use the provider's SSH workflow outside Sync Center for now.</p>}
       </div>
 
       <div className="hub-sync__queue-heading">
