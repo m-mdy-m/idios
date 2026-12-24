@@ -839,7 +839,7 @@ func TestSearchPublicRepositoriesUsesAnonymousProviderSearch(t *testing.T) {
 					"description": "A local-first workspace", "html_url": "https://github.com/m-mdy-m/idios",
 					"clone_url": "https://github.com/m-mdy-m/idios.git", "ssh_url": "git@github.com:m-mdy-m/idios.git",
 					"default_branch": "main", "language": "Go", "private": false,
-					"open_issues_count": 3, "stargazers_count": 11, "forks_count": 2,
+					"open_issues_count": 3, "stargazers_count": 11, "forks_count": 2, "allow_forking": true,
 				}},
 			})
 		}))
@@ -871,7 +871,7 @@ func TestSearchPublicRepositoriesUsesAnonymousProviderSearch(t *testing.T) {
 					"description": "A local-first workspace", "web_url": "https://gitlab.com/m-mdy-m/idios",
 					"http_url_to_repo": "https://gitlab.com/m-mdy-m/idios.git", "default_branch": "main",
 					"visibility": "public", "programming_language": "Go", "open_issues_count": 4,
-					"star_count": 7, "forks_count": 3},
+					"star_count": 7, "forks_count": 3, "forking_access_level": "enabled"},
 				{"id": 10, "name": "private", "path_with_namespace": "secret/private", "visibility": "private"},
 			})
 		}))
@@ -882,7 +882,7 @@ func TestSearchPublicRepositoriesUsesAnonymousProviderSearch(t *testing.T) {
 		if gotQuery.Get("search") != "idios" || gotQuery.Get("visibility") != "public" || gotQuery.Get("order_by") != "star_count" {
 			t.Fatalf("unexpected GitLab search parameters: %v", gotQuery)
 		}
-		if len(items) != 1 || items[0].Visibility != "public" || items[0].Stars == nil || *items[0].Stars != 7 || items[0].Forks == nil || *items[0].Forks != 3 {
+		if len(items) != 1 || items[0].Visibility != "public" || items[0].Stars == nil || *items[0].Stars != 7 || items[0].Forks == nil || *items[0].Forks != 3 || !items[0].ForkSupported {
 			t.Fatalf("unexpected GitLab public results: %#v", items)
 		}
 	})
