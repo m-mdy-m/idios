@@ -56,8 +56,13 @@ async function listContextSources(scope: Scope): Promise<ContextSource[]> {
       }));
     }
     case 'repositories': {
-      const repositories = await api.repositories();
-      return repositories.map((repository) => ({
+      const [localResult, linkedResult] = await Promise.allSettled([
+        api.repositories(),
+        api.hubRepositories(),
+      ]);
+      const localRepositories = localResult.status === 'fulfilled' ? localResult.value : [];
+      const linkedRepositories = linkedResult.status === 'fulfilled' ? linkedResult.value : [];
+      const localSources: ContextSource[] = localRepositories.map((repository) => ({
         id: 'repository:' + repository.id,
         label: repository.name,
         summary: repository.description || 'Local IDIOS repository',
@@ -65,11 +70,53 @@ async function listContextSources(scope: Scope): Promise<ContextSource[]> {
           const files = await api.repositoryFiles(repository.id);
           const selectedFiles = files.slice(0, 12).map((file) => ({ path: file.path, content: file.content.slice(0, 2400) }));
           return boundedJSON({
-            repository, files: selectedFiles, omittedFileCount: Math.max(0, files.length - selectedFiles.length),
-            note: 'Only the first 12 files are included; each file is individually truncated. Attach specific excerpts manually for deeper review.',
+            repository,
+            files: selectedFiles,
+            omittedFileCount: Math.max(0, files.length - selectedFiles.length),
+            note: 'Only the first 12 local files are included; each file is individually truncated.',
           }, MAX_ATTACHED_CONTEXT);
         },
       }));
+      const linkedSources: ContextSource[] = linkedRepositories.map((repository) => ({
+        id: 'hub-repository:' + repository.id,
+        label: repository.full_path,
+        summary: [
+          repository.provider,
+          repository.default_branch || 'default branch unknown',
+          repository.language,
+          repository.visibility,
+        ].filter(Boolean).join(' · ') + ` · ${repository.open_issue_count} open issues · ${repository.open_change_request_count} open change requests`,
+        load: async () => {
+          const branch = repository.default_branch || '';
+          const tree = await api.hubTree(repository.id, branch, '', '', 1);
+          const candidateFiles = tree.items
+            .filter((item) => item.type === 'blob' && item.size >= 0 && item.size <= 64000)
+            .slice(0, 8);
+          const results = await Promise.allSettled(candidateFiles.map((file) => api.hubFile(repository.id, file.path, branch)));
+          const fileContents = results.flatMap((result, index) => {
+            if (result.status !== 'fulfilled') {
+              return [{ path: candidateFiles[index].path, unavailable: 'Could not load this file through the connected provider API.' }];
+            }
+            if (result.value.encoding === 'base64') {
+              return [{ path: result.value.path, unavailable: 'Binary/base64 content is omitted from agent context.' }];
+            }
+            return [{
+              path: result.value.path,
+              size: result.value.size,
+              encoding: result.value.encoding,
+              content: result.value.content.slice(0, 2400),
+            }];
+          });
+          return boundedJSON({
+            repository,
+            rootTree: tree.items,
+            hasMoreRootEntries: tree.has_more,
+            fileContents,
+            note: 'Read-only provider snapshot. At most eight small root-level files are fetched; each content excerpt is capped at 2,400 characters. Folders and deeper paths are not traversed automatically.',
+          }, MAX_ATTACHED_CONTEXT);
+        },
+      }));
+      return [...localSources, ...linkedSources];
     }
     case 'notes': {
       const notes = await api.notes();
@@ -112,7 +159,7 @@ const STORAGE_KEY = 'idios.agent-workbench.v1';
 const scopes: { id: Scope; label: string; description: string }[] = [
   { id: 'workspace', label: 'Whole workspace', description: 'Workspace overview, repository, issue, project, and note summaries. Choose the sources to attach.' },
   { id: 'books', label: 'Books & Shelf', description: 'Select a Shelf book to attach its metadata, README, saved highlights, notes, and questions.' },
-  { id: 'repositories', label: 'Repositories', description: 'Select a local repository to attach its metadata and a bounded sample of stored files.' },
+  { id: 'repositories', label: 'Repositories', description: 'Select a local or connected GitHub/GitLab/SourceForge repository to attach metadata and bounded read-only file excerpts.' },
   { id: 'notes', label: 'Notes', description: 'Select notes to attach their full saved content.' },
   { id: 'knowledge-graph', label: 'Knowledge graph', description: 'Attach a bounded snapshot of the workspace knowledge graph and its relationships.' },
   { id: 'projects', label: 'Projects', description: 'Select a project to attach its description, linked issues, and linked repositories.' },
