@@ -892,7 +892,14 @@ func TestSearchPublicRepositoriesUsesAnonymousProviderSearch(t *testing.T) {
 					"forking_access_level": "enabled",
 				},
 				{
-					"id": 10, "name": "private", "path_with_namespace": "secret/private",
+					"id": 10, "name": "nested", "path_with_namespace": "group/subgroup/library",
+					"description": "Nested subgroup project", "web_url": "https://gitlab.com/group/subgroup/library",
+					"http_url_to_repo": "https://gitlab.com/group/subgroup/library.git",
+					"default_branch": "main", "visibility": "public",
+					"forking_access_level": "disabled",
+				},
+				{
+					"id": 11, "name": "private", "path_with_namespace": "secret/private",
 					"visibility": "private",
 				},
 			})
@@ -913,10 +920,16 @@ func TestSearchPublicRepositoriesUsesAnonymousProviderSearch(t *testing.T) {
 			gotQuery.Get("order_by") != "star_count" || gotQuery.Get("search_namespaces") != "true" {
 			t.Fatalf("unexpected GitLab search parameters: %v", gotQuery)
 		}
-		if len(items) != 1 || items[0].Visibility != "public" ||
-			items[0].Stars == nil || *items[0].Stars != 7 ||
-			items[0].Forks == nil || *items[0].Forks != 3 || !items[0].ForkSupported {
-			t.Fatalf("unexpected GitLab public results: %#v", items)
+		if len(result.Items) != 2 || result.Items[0].Visibility != "public" ||
+			result.Items[0].Stars == nil || *result.Items[0].Stars != 7 ||
+			result.Items[0].Forks == nil || *result.Items[0].Forks != 3 || !result.Items[0].ForkSupported {
+			t.Fatalf("unexpected GitLab public results: %#v", result.Items)
+		}
+		if result.Items[1].Namespace != "group/subgroup" || result.Items[1].Name != "library" {
+			t.Fatalf("GitLab subgroup namespace was truncated: %#v", result.Items[1])
+		}
+		if result.HasMore {
+			t.Fatal("two raw GitLab results must not indicate another page")
 		}
 	})
 }
