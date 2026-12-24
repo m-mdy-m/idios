@@ -1055,6 +1055,91 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
         </div>)}</div>}
       </section>
 
+      <section className="hub-section hub-explore">
+        <div className="hub-section-heading">
+          <div><h3>Explore public repositories</h3><p>Search public provider catalogues before connecting or linking an account. Results stay outside your Hub until you choose Link.</p></div>
+        </div>
+        <div className="hub-explore-controls">
+          <Field label="Provider">
+            <select value={exploreProvider} onChange={(event) => {
+              const next = event.target.value as HubProvider;
+              setExploreProvider(next);
+              setExploreHost(next === 'github' ? 'https://github.com' : next === 'sourceforge' ? 'https://sourceforge.net' : 'https://gitlab.com');
+              setExploreResults([]); setExplorePreview(null);
+            }}>
+              <option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="sourceforge">SourceForge</option>
+            </select>
+          </Field>
+          {exploreProvider === 'gitlab' && <Field label="GitLab host" hint="Use GitLab.com or an origin allowed by the server administrator.">
+            <input value={exploreHost} onChange={(event) => setExploreHost(event.target.value)} placeholder="https://gitlab.com" />
+          </Field>}
+          <Field label="Search public repositories">
+            <input value={exploreSearch} onChange={(event) => setExploreSearch(event.target.value)} onKeyDown={(event) => {
+              if (event.key === 'Enter') { event.preventDefault(); void searchPublicRepositories(); }
+            }} placeholder="Name, description, language or topic" />
+          </Field>
+          <Button onClick={() => void searchPublicRepositories()} disabled={exploreBusy || !exploreSearch.trim()}>
+            <Search size={14}/> {exploreBusy ? 'Searching…' : 'Explore'}
+          </Button>
+        </div>
+        {exploreProvider === 'sourceforge' && <div className="hub-explore-note">
+          <p>SourceForge's documented Allura REST API does not provide global public repository search. Continue with the official directory search; results are not imported into IDIOS.</p>
+          <a href={`https://sourceforge.net/directory/?q=${encodeURIComponent(exploreSearch)}`} target="_blank" rel="noreferrer">Search SourceForge Directory <ExternalLink size={13}/></a>
+        </div>}
+        {exploreProvider !== 'sourceforge' && <div className="hub-explore-account">
+          <Field label="Account for Link / Fork">
+            <select value={exploreConnection} onChange={(event) => setExploreConnection(event.target.value)}>
+              <option value="">Connect an account to enable Link and Fork…</option>
+              {connections.filter((item) => item.provider === exploreProvider && item.host === exploreHost && item.status === 'connected').map((item) =>
+                <option key={item.id} value={item.id}>{item.account_name} · {item.host}</option>)}
+            </select>
+          </Field>
+          {!exploreConnection && <button type="button" className="hub-explore-connect" onClick={() => {
+            setProvider(exploreProvider);
+            setHost(exploreHost);
+            setSelected(null);
+            setProviderSetupOpen(true);
+          }}>Manage provider connections</button>}
+        </div>}
+        <div className="hub-explore-results">
+          {exploreResults.map((item) => {
+            const alreadyLinked = repositories.some((saved) => saved.provider === item.provider && saved.host === item.host && saved.external_id === item.external_id);
+            const matchingConnection = connections.some((connection) => connection.id === exploreConnection && connection.provider === item.provider && connection.host === item.host && connection.status === 'connected');
+            return <article className="hub-explore-result" key={`${item.provider}:${item.host}:${item.external_id}`}>
+              <div className="hub-explore-result__main">
+                <strong>{item.full_path}</strong>
+                <span>{item.description || 'No description supplied by the provider.'}</span>
+                <small>{item.language || 'Language unavailable'} · {item.default_branch || 'Default branch unavailable'} · {item.stars === undefined ? 'Stars unavailable' : `${item.stars.toLocaleString()} stars`} · {item.forks === undefined ? 'Forks unavailable' : `${item.forks.toLocaleString()} forks`}</small>
+              </div>
+              <div className="hub-explore-result__actions">
+                <Button type="button" variant="secondary" disabled={explorePreviewBusy} onClick={() => void previewPublicRepository(item)}><Eye size={13}/> Preview</Button>
+                <Button type="button" variant="secondary" disabled={busy || (!item.clone_url && !item.clone_ssh_url)} onClick={() => void clonePublicRepository(item)}><Download size={13}/> Clone</Button>
+                <Button type="button" disabled={busy || alreadyLinked || !matchingConnection} onClick={() => void linkPublicRepository(item)}><Plus size={13}/> {alreadyLinked ? 'Linked' : 'Link'}</Button>
+                {item.fork_supported && <Button type="button" variant="secondary" disabled={busy || !matchingConnection} onClick={() => void forkPublicRepository(item)}><GitFork size={13}/> Fork</Button>}
+                <a href={item.web_url} target="_blank" rel="noreferrer" aria-label={`Open ${item.full_path} at provider`}><ExternalLink size={14}/></a>
+              </div>
+            </article>;
+          })}
+          {!exploreResults.length && exploreProvider !== 'sourceforge' && <p className="hub-muted">Search to explore public repositories. Results are not linked automatically.</p>}
+          {exploreHasMore && <Button type="button" variant="secondary" disabled={exploreBusy} onClick={() => void searchPublicRepositories(explorePage + 1)}>{exploreBusy ? 'Loading…' : 'Load more public repositories'}</Button>}
+        </div>
+        {explorePreviewBusy && <p className="hub-muted">Loading README and repository tree…</p>}
+        {explorePreview && <div className="hub-explore-preview">
+          <div className="hub-section-heading">
+            <div><h4>{explorePreview.repository.full_path}</h4><p>Public preview · {explorePreview.repository.default_branch || 'default branch unavailable'}</p></div>
+            <a href={explorePreview.repository.web_url} target="_blank" rel="noreferrer">Open provider <ExternalLink size={13}/></a>
+          </div>
+          <div className="hub-explore-preview__columns">
+            <div><strong>README</strong>
+              {explorePreview.readme ? <><pre>{explorePreview.readme.content}</pre>{explorePreview.readme_truncated && <small>README preview shortened. Open the provider for the full file.</small>}</> : <p className="hub-muted">No root README was available through the provider API.</p>}
+            </div>
+            <div><strong>Root files and folders</strong>
+              <ul>{explorePreview.tree.items.slice(0, 40).map((entry) => <li key={entry.path}><span>{entry.type === 'tree' ? '▸' : '·'}</span> {entry.name}</li>)}</ul>
+            </div>
+          </div>
+        </div>}
+      </section>
+
       <section className="hub-section">
         <div className="hub-section-heading"><div><h3>Discover repositories</h3><p>Choose a connection and search. Nothing is imported until you click Link.</p></div></div>
         {connections.length > 0 ? <>
