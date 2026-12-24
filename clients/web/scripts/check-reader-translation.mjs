@@ -459,8 +459,8 @@ assert.ok(compactPanelStyles.includes('.shelf-translation-panel[lang="fa"]') && 
 assert.ok(compactPanelStyles.includes('unicode-bidi:isolate'), 'embedded LTR runs must be isolated from surrounding RTL prose');
 const hoverRules = [...panelStyles.matchAll(/\.shelf-translation-panel__linked-segment:hover\s*\{([^}]*)\}/g)];
 assert.ok(hoverRules.length > 0 && !/box-shadow\s*:\s*0\s+0\s+0\s+2px/i.test(hoverRules.at(-1)[1]), 'linked-term hover must not add the previous blue glow');
-assert.ok(compactReaderStyles.includes('background:rgb(251 191 36 / 36%)'), 'PDF word hover must use a restrained warm highlight');
-assert.ok(compactReaderStyles.includes('background:rgb(58 118 238 / 38%)'), 'native text selection must remain visually distinct from word hover');
+assert.ok(compactReaderStyles.includes('background:rgb(25119136/36%)'), 'PDF word hover must use a restrained warm highlight');
+assert.ok(compactReaderStyles.includes('background:rgb(58118238/38%)'), 'native text selection must remain visually distinct from word hover');
 
 console.log('Translation benchmark report:', JSON.stringify(benchmarkReport));
 console.log('Reader translation checks passed.');
