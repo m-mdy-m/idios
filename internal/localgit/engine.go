@@ -3,6 +3,7 @@ package localgit
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -81,6 +82,18 @@ type Engine interface {
 	Tags(context.Context, string) ([]Tag, error)
 	CreateTag(context.Context, string, string, string) error
 	Diff(context.Context, string, bool) (string, error)
+}
+
+var ErrNonFastForward = errors.New("remote branch has diverged; fetch and reconcile before retrying")
+
+// RemotePublisher is an optional extension: local-only backends may implement Engine
+// without exposing provider credentials or remote publishing functionality.
+type RemotePublisher interface {
+	PushBranch(context.Context, string, string, string, string, string, string) error
+	PushTag(context.Context, string, string, string, string, string) error
+	FetchBranch(context.Context, string, string, string, string, string) error
+	RebaseOntoRemote(context.Context, string, string, string) error
+	MergeRemote(context.Context, string, string, string) error
 }
 
 // workingCopyLocks serializes mutations and protects readers from observing an
@@ -307,6 +320,284 @@ func (e *CLIEngine) Clone(ctx context.Context, remoteURL, directory, branch stri
 		return err
 	}
 	return nil
+}
+
+
+func remoteIdentity(raw string) (string, string, error) {
+	raw = strings.TrimSpace(raw)
+	if err := validateRemoteURL(raw); err != nil {
+		return "", "", err
+	}
+	if scpRemotePattern.MatchString(raw) {
+		parts := strings.SplitN(raw, ":", 2)
+		host := strings.SplitN(parts[0], "@", 2)[1]
+		path := strings.TrimPrefix(parts[1], "/")
+		return strings.ToLower(host), strings.TrimSuffix(strings.TrimSuffix(path, ".git"), "/"), nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
+		return "", "", errors.New("remote URL is invalid")
+	}
+	return strings.ToLower(parsed.Host), strings.TrimSuffix(strings.TrimSuffix(strings.Trim(parsed.Path, "/"), ".git"), "/"), nil
+}
+
+func providerUsername(provider string) string {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "github":
+		return "x-access-token"
+	case "gitlab":
+		return "oauth2"
+	default:
+		return ""
+	}
+}
+
+func (e *CLIEngine) runRemote(ctx context.Context, directory, username, token string, args ...string) ([]byte, error) {
+	availability := e.Availability()
+	if !availability.Available {
+		return nil, errors.New(availability.Reason)
+	}
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, availability.Executable, args...)
+	if directory != "" {
+		cmd.Dir = directory
+	}
+	blocked := map[string]bool{
+		"GIT_DIR": true, "GIT_WORK_TREE": true, "GIT_INDEX_FILE": true,
+		"GIT_OBJECT_DIRECTORY": true, "GIT_ALTERNATE_OBJECT_DIRECTORIES": true,
+		"GIT_COMMON_DIR": true, "GIT_TERMINAL_PROMPT": true,
+		"GIT_CONFIG_COUNT": true, "GIT_CONFIG_NOSYSTEM": true,
+		"GIT_CONFIG_KEY_0": true, "GIT_CONFIG_VALUE_0": true,
+		"GIT_CONFIG_KEY_1": true, "GIT_CONFIG_VALUE_1": true,
+	}
+	env := make([]string, 0, len(os.Environ())+8)
+	for _, item := range os.Environ() {
+		key, _, _ := strings.Cut(item, "=")
+		if !blocked[strings.ToUpper(key)] {
+			env = append(env, item)
+		}
+	}
+	env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1")
+	if token != "" {
+		if username == "" {
+			return nil, errors.New("provider does not support HTTPS token authentication")
+		}
+		header := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+token))
+		env = append(env,
+			"GIT_CONFIG_COUNT=2",
+			"GIT_CONFIG_KEY_0=http.extraHeader", "GIT_CONFIG_VALUE_0=",
+			"GIT_CONFIG_KEY_1=http.extraHeader", "GIT_CONFIG_VALUE_1="+header,
+		)
+	}
+	cmd.Env = env
+	output, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return nil, errors.New("Git remote command timed out or was cancelled")
+	}
+	if len(output) > maxCommandOutput {
+		return nil, errors.New("Git remote command output exceeded the 8 MiB safety limit")
+	}
+	if err != nil {
+		message := strings.TrimSpace(string(output))
+		if message == "" {
+			message = err.Error()
+		}
+		if len(message) > 1200 {
+			message = message[:1200] + "…"
+		}
+		lower := strings.ToLower(message)
+		if strings.Contains(lower, "non-fast-forward") || strings.Contains(lower, "fetch first") ||
+			strings.Contains(lower, "stale info") || strings.Contains(lower, "rejected") {
+			return nil, fmt.Errorf("%w: %s", ErrNonFastForward, message)
+		}
+		return nil, fmt.Errorf("git %s: %s", args[0], message)
+	}
+	return output, nil
+}
+
+func (e *CLIEngine) validateRemoteOrigin(ctx context.Context, directory, remoteURL string) error {
+	expectedHost, expectedPath, err := remoteIdentity(remoteURL)
+	if err != nil {
+		return err
+	}
+	raw, err := e.run(ctx, directory, "remote", "get-url", "origin")
+	if err != nil {
+		return errors.New("working copy has no origin remote; link the intended provider repository before publishing")
+	}
+	actualHost, actualPath, err := remoteIdentity(string(raw))
+	if err != nil {
+		return fmt.Errorf("origin remote is not a supported provider URL: %w", err)
+	}
+	if actualHost != expectedHost || actualPath != expectedPath {
+		return errors.New("origin remote does not match the selected linked provider repository; refusing to publish to a different remote")
+	}
+	return nil
+}
+
+func (e *CLIEngine) PushBranch(ctx context.Context, directory, provider, remoteURL, token, localBranch, remoteBranch string) error {
+	if err := validateRemoteURL(remoteURL); err != nil {
+		return err
+	}
+	localBranch, remoteBranch = strings.TrimSpace(localBranch), strings.TrimSpace(remoteBranch)
+	if err := validateBranchName(ctx, e, localBranch); err != nil {
+		return err
+	}
+	if err := validateBranchName(ctx, e, remoteBranch); err != nil {
+		return fmt.Errorf("invalid remote branch: %w", err)
+	}
+	unlock, err := lockWorkingCopy(directory, true)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if !e.isWorktree(ctx, directory) {
+		return errors.New("initialize or clone a Git working copy first")
+	}
+	if err := e.validateRemoteOrigin(ctx, directory, remoteURL); err != nil {
+		return err
+	}
+	if _, err := e.run(ctx, directory, "rev-parse", "--verify", "refs/heads/"+localBranch); err != nil {
+		return fmt.Errorf("local branch %q does not exist: %w", localBranch, err)
+	}
+	username := ""
+	authToken := token
+	if parsed, parseErr := url.Parse(remoteURL); parseErr == nil && parsed.Scheme == "https" {
+		username = providerUsername(provider)
+	} else {
+		authToken = ""
+	}
+	_, err = e.runRemote(ctx, directory, username, authToken,
+		"push", "--porcelain", "origin", "refs/heads/"+localBranch+":refs/heads/"+remoteBranch)
+	return err
+}
+
+func (e *CLIEngine) PushTag(ctx context.Context, directory, provider, remoteURL, token, tagName string) error {
+	if err := validateRemoteURL(remoteURL); err != nil {
+		return err
+	}
+	tagName = strings.TrimSpace(tagName)
+	if tagName == "" {
+		return errors.New("a valid tag name is required")
+	}
+	if _, err := e.run(ctx, "", "check-ref-format", "refs/tags/"+tagName); err != nil {
+		return fmt.Errorf("invalid tag name: %w", err)
+	}
+	unlock, err := lockWorkingCopy(directory, true)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if !e.isWorktree(ctx, directory) {
+		return errors.New("initialize or clone a Git working copy first")
+	}
+	if err := e.validateRemoteOrigin(ctx, directory, remoteURL); err != nil {
+		return err
+	}
+	if _, err := e.run(ctx, directory, "rev-parse", "--verify", "refs/tags/"+tagName); err != nil {
+		return fmt.Errorf("local tag %q does not exist: %w", tagName, err)
+	}
+	username := ""
+	authToken := token
+	if parsed, parseErr := url.Parse(remoteURL); parseErr == nil && parsed.Scheme == "https" {
+		username = providerUsername(provider)
+	} else {
+		authToken = ""
+	}
+	_, err = e.runRemote(ctx, directory, username, authToken,
+		"push", "--porcelain", "origin", "refs/tags/"+tagName+":refs/tags/"+tagName)
+	return err
+}
+
+func (e *CLIEngine) FetchBranch(ctx context.Context, directory, provider, remoteURL, token, remoteBranch string) error {
+	if err := validateRemoteURL(remoteURL); err != nil {
+		return err
+	}
+	remoteBranch = strings.TrimSpace(remoteBranch)
+	if err := validateBranchName(ctx, e, remoteBranch); err != nil {
+		return fmt.Errorf("invalid remote branch: %w", err)
+	}
+	unlock, err := lockWorkingCopy(directory, true)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if !e.isWorktree(ctx, directory) {
+		return errors.New("initialize or clone a Git working copy first")
+	}
+	if err := e.validateRemoteOrigin(ctx, directory, remoteURL); err != nil {
+		return err
+	}
+	username := ""
+	authToken := token
+	if parsed, parseErr := url.Parse(remoteURL); parseErr == nil && parsed.Scheme == "https" {
+		username = providerUsername(provider)
+	} else {
+		authToken = ""
+	}
+	_, err = e.runRemote(ctx, directory, username, authToken,
+		"fetch", "--no-tags", "origin", "+refs/heads/"+remoteBranch+":refs/remotes/origin/"+remoteBranch)
+	return err
+}
+
+func (e *CLIEngine) RebaseOntoRemote(ctx context.Context, directory, localBranch, remoteBranch string) error {
+	localBranch, remoteBranch = strings.TrimSpace(localBranch), strings.TrimSpace(remoteBranch)
+	if err := validateBranchName(ctx, e, localBranch); err != nil {
+		return err
+	}
+	if err := validateBranchName(ctx, e, remoteBranch); err != nil {
+		return err
+	}
+	unlock, err := lockWorkingCopy(directory, true)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if !e.isWorktree(ctx, directory) {
+		return errors.New("initialize or clone a Git working copy first")
+	}
+	status, err := e.run(ctx, directory, "status", "--porcelain")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(status)) != "" {
+		return errors.New("commit or stash local changes before resolving a publish conflict")
+	}
+	if _, err := e.run(ctx, directory, "checkout", localBranch); err != nil {
+		return err
+	}
+	_, err = e.run(ctx, directory, "rebase", "refs/remotes/origin/"+remoteBranch)
+	return err
+}
+
+func (e *CLIEngine) MergeRemote(ctx context.Context, directory, localBranch, remoteBranch string) error {
+	localBranch, remoteBranch = strings.TrimSpace(localBranch), strings.TrimSpace(remoteBranch)
+	if err := validateBranchName(ctx, e, localBranch); err != nil {
+		return err
+	}
+	if err := validateBranchName(ctx, e, remoteBranch); err != nil {
+		return err
+	}
+	unlock, err := lockWorkingCopy(directory, true)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if !e.isWorktree(ctx, directory) {
+		return errors.New("initialize or clone a Git working copy first")
+	}
+	status, err := e.run(ctx, directory, "status", "--porcelain")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(status)) != "" {
+		return errors.New("commit or stash local changes before resolving a publish conflict")
+	}
+	if _, err := e.run(ctx, directory, "checkout", localBranch); err != nil {
+		return err
+	}
+	_, err = e.run(ctx, directory, "merge", "--no-edit", "refs/remotes/origin/"+remoteBranch)
+	return err
 }
 
 func (e *CLIEngine) isWorktree(ctx context.Context, directory string) bool {

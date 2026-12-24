@@ -459,6 +459,41 @@ export interface HubConnection {
   connected_at: string;
   updated_at: string;
 }
+export type HubSyncOperationType = 'push_branch' | 'push_tag' | 'create_change_request' | 'update_change_request' | 'publish_release';
+export type HubSyncOperationStatus = 'queued' | 'running' | 'succeeded' | 'blocked' | 'failed' | 'discarded';
+export interface HubSyncOperation {
+  id: string;
+  idempotency_key: string;
+  type: HubSyncOperationType;
+  status: HubSyncOperationStatus;
+  local_repository_id: string;
+  hub_repository_id?: string;
+  connection_id: string;
+  provider: HubProvider;
+  host: string;
+  external_id: string;
+  full_path: string;
+  local_branch?: string;
+  remote_branch?: string;
+  target_branch?: string;
+  change_number?: number;
+  title?: string;
+  body?: string;
+  tag_name?: string;
+  release_name?: string;
+  release_notes?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+  depends_on_id?: string;
+  attempts: number;
+  last_error?: string;
+  result_number?: number;
+  result_url?: string;
+  created_at: string;
+  updated_at: string;
+  last_attempt_at?: string;
+  finished_at?: string;
+}
 export interface HubRepository {
   id: string;
   connection_id: string;

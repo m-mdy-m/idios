@@ -200,3 +200,18 @@ Remote Hub Releases and Tags are not the local IDIOS simulated release/tag recor
 - **Too many requests:** wait for the provider's rate limit to reset and retry.
 - **SourceForge code browser is unavailable:** install Git on the IDIOS host and make sure the linked tool returned an HTTPS clone URL.
 - **SourceForge cannot create a change request:** Allura Tracker/Discussion is not a Pull/Merge Request API; IDIOS reports this as unsupported.
+
+
+## Offline Sync Center
+
+Local Git work remains available offline. Provider operations are queued in a durable outbox and remain visible across application restarts, provider disconnects and repository unlinking. When connectivity is available again, choose **Sync** to process eligible queued work; the application does not silently publish just because a connection becomes available.
+
+The queued operations include branch pushes, tag publication, Change Request creation or updates, and release publication. A Change Request or Release can depend on a preceding branch or tag push, so it is not attempted out of order. Every enqueue request includes an idempotency key: repeating the same intent returns the original entry, while reusing the key for different intent is rejected.
+
+The Sync Center distinguishes **Queued**, **Running**, **Succeeded**, **Blocked**, **Failed**, and **Discarded**. Retry returns an eligible failed or blocked operation to the queue. Reassign allows a blocked or failed item to use another connected account on the same provider host. Discard marks the publishing intent as discarded; it does not delete local branches, commits or tags.
+
+A non-fast-forward push is never forced. It becomes a conflict that requires review. Ensure the working tree is clean, then choose **Rebase** or **Merge**. IDIOS fetches the remote branch first and applies the selected local Git operation. The push is queued again only after conflict resolution succeeds.
+
+Provider access tokens are obtained only when a queued operation executes. HTTPS authentication is supplied to the Git process transiently and is not written into the working copy's Git configuration. SSH remotes use the local SSH agent/key configuration. Pushes are allowed only when the working copy's origin points to the same host and repository as the linked remote reference.
+
+GitHub and GitLab support the provider-backed branch/tag publishing, Change Request and Release actions. SourceForge remains browseable and linkable, but its Allura account token is not a Git transport credential and publishing through this outbox is not supported there. Unsupported actions are rejected rather than simulated.

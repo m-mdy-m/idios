@@ -3,6 +3,7 @@ package ports
 import (
 	"context"
 	"idios/internal/domain"
+	"time"
 )
 
 // RepositoryHubStore persists IDIOS-local provider links and organization metadata. It never
@@ -37,4 +38,13 @@ type RepositoryHubStore interface {
 	ListHubRepositoryRelations(context.Context, string) ([]domain.HubRepositoryRelation, error)
 	CreateHubRepositoryRelation(context.Context, domain.HubRepositoryRelation) (domain.HubRepositoryRelation, error)
 	DeleteHubRepositoryRelation(context.Context, string) error
+	EnqueueHubSyncOperation(context.Context, domain.HubSyncOperation) (domain.HubSyncOperation, error)
+	GetHubSyncOperation(context.Context, string) (domain.HubSyncOperation, error)
+	ListHubSyncOperations(context.Context, string, int) ([]domain.HubSyncOperation, error)
+	ClaimNextHubSyncOperation(context.Context) (domain.HubSyncOperation, error)
+	UpdateHubSyncOperation(context.Context, domain.HubSyncOperation) error
+	RetryHubSyncOperation(context.Context, string) (domain.HubSyncOperation, error)
+	DiscardHubSyncOperation(context.Context, string) error
+	ReassignHubSyncOperation(context.Context, string, string) (domain.HubSyncOperation, error)
+	RecoverHubSyncOperations(context.Context, time.Time) error
 }
