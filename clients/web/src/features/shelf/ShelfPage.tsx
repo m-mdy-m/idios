@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
 import {
   ArrowDownAZ, ArrowUpRight, BookOpen, Check, Clock3, FolderOpen, FileText,
-  LibraryBig, LoaderCircle, MessageCircleQuestion, Network, RotateCcw,
+  LibraryBig, LoaderCircle, MessageCircleQuestion, Network, RotateCcw, FileUp,
   Search, Settings2, Tags, X, SlidersHorizontal, ChevronDown,
 } from 'lucide-react';
 import { ShelfBookPage } from '@/features/shelf';
@@ -25,6 +25,8 @@ export function ShelfPage() {
 }
 
 function ShelfLibraryPage() {
+  const navigate = useNavigate();
+  const importInput = useRef<HTMLInputElement>(null);
   const [shelf, setShelf] = useState<ShelfState | null>(null);
   const [rootPath, setRootPath] = useState('');
   const [showPathEditor, setShowPathEditor] = useState(false);
@@ -117,6 +119,19 @@ function ShelfLibraryPage() {
     }
   }
 
+  async function importPDF(file: File) {
+    setBusy(true);
+    setError('');
+    try {
+      const book = await api.importShelfPDF(file);
+      navigate(`/shelf/${encodeURIComponent(book.id)}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to import this PDF.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function connectFolder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -146,6 +161,12 @@ function ShelfLibraryPage() {
         <p>Your books, notes and reading progress — together, without the clutter.</p>
       </div>
       <div className="shelf-v3-page-header__actions">
+        <input ref={importInput} type="file" accept=".pdf,application/pdf" hidden onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = '';
+          if (file) void importPDF(file);
+        }} />
+        <Button variant="secondary" onClick={() => importInput.current?.click()} loading={busy}><FileUp size={15} /> Import PDF</Button>
         <Link className="shelf-v3-quiet-action" to="/shelf/asks"><MessageCircleQuestion size={15} /> Questions <span>{asks.length}</span></Link>
         <Link className="shelf-v3-quiet-action" to="/shelf/graph"><Network size={15} /> Knowledge graph <ArrowUpRight size={13} /></Link>
         <Button onClick={() => { setShowPathEditor((open) => !open); setRootPath(''); setError(''); }}><FolderOpen size={15} /> {shelf?.configured ? 'Library source' : 'Connect library'}</Button>
@@ -163,7 +184,7 @@ function ShelfLibraryPage() {
       </form>
     </section>}
 
-    {!loading && !shelf?.configured && <section className="shelf-v3-empty-library panel">
+    {!loading && !shelf?.configured && books.length === 0 && <section className="shelf-v3-empty-library panel">
       <div className="shelf-v3-empty-library__icon"><BookOpen size={24} /></div>
       <span className="shelf-v3-eyebrow">LOCAL-FIRST READING</span>
       <h2>Start with your own bookshelf.</h2>
@@ -172,9 +193,9 @@ function ShelfLibraryPage() {
       <div className="shelf-v3-empty-library__hint"><span>01</span> Connect a folder <i /> <span>02</span> Browse books <i /> <span>03</span> Read and annotate</div>
     </section>}
 
-    {shelf?.configured && <>
+    {(shelf?.configured || books.length > 0) && <>
       <section className="shelf-v3-summary" aria-label="Library overview">
-        <div className="shelf-v3-summary__source"><span className="shelf-v3-source-dot" /><div><strong>Library connected</strong><span><PrivatePath value={shelf.root_path} /></span></div><button type="button" className="shelf-v3-icon-button" onClick={() => { setRootPath(''); setShowPathEditor(true); }} aria-label="Change library folder" title="Change library folder"><Settings2 size={15} /></button></div>
+        <div className="shelf-v3-summary__source"><span className="shelf-v3-source-dot" /><div><strong>{shelf?.configured ? 'Library connected' : 'IDIOS library'}</strong><span>{shelf?.configured ? <PrivatePath value={shelf.root_path} /> : 'Imported PDFs are stored in IDIOS'}</span></div><button type="button" className="shelf-v3-icon-button" onClick={() => { setRootPath(''); setShowPathEditor(true); }} aria-label={shelf?.configured ? 'Change library folder' : 'Connect a library folder'} title={shelf?.configured ? 'Change library folder' : 'Connect a library folder'}><Settings2 size={15} /></button></div>
         <div className="shelf-v3-summary__metrics"><div><strong>{books.length}</strong><span>Total books</span></div><div><strong>{readingCount}</strong><span>Reading</span></div><div><strong>{unreadCount}</strong><span>To read</span></div><div><strong>{finishedCount}</strong><span>Finished</span></div></div>
         <div className="shelf-v3-summary__time"><span>Reading time</span><strong>{formatReadingTime(readingTotals.weekSeconds)}</strong><small>This week</small></div>
       </section>
@@ -185,7 +206,7 @@ function ShelfLibraryPage() {
           <label className="shelf-v3-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search books, topics or tags" aria-label="Search books" />{query && <button type="button" onClick={() => setQuery('')} aria-label="Clear search"><X size={14} /></button>}</label>
           <button className={`shelf-v3-filter-toggle${filtersOpen || advancedFilterCount > 0 ? ' is-active' : ''}`} type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}><SlidersHorizontal size={15} /><span>Filters</span>{advancedFilterCount > 0 && <b>{advancedFilterCount}</b>}<ChevronDown size={14} className={filtersOpen ? 'is-rotated' : ''} /></button>
           <div className="shelf-v3-view-toggle" aria-label="Catalog view"><button className={view === 'grid' ? 'is-active' : ''} type="button" onClick={() => setView('grid')} aria-label="Grid view"><BookOpen size={15} /></button><button className={view === 'list' ? 'is-active' : ''} type="button" onClick={() => setView('list')} aria-label="List view"><span className="shelf-v3-list-glyph"><i /><i /><i /></span></button></div>
-          <Button variant="secondary" onClick={() => void rescanLibrary()} loading={busy}><RotateCcw size={14} /> Rescan</Button>
+          {shelf?.configured && <Button variant="secondary" onClick={() => void rescanLibrary()} loading={busy}><RotateCcw size={14} /> Rescan</Button>}
         </div>
 
         <div className="shelf-v3-status-filters" role="group" aria-label="Filter by reading status">
