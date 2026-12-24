@@ -148,6 +148,7 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
   const [exploreBusy, setExploreBusy] = useState(false);
   const [explorePreview, setExplorePreview] = useState<HubRepositoryPreview | null>(null);
   const [explorePreviewBusy, setExplorePreviewBusy] = useState(false);
+  const exploreRequestSequence = useRef(0);
   const [collectionFilter, setCollectionFilter] = useState('');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [collectionName, setCollectionName] = useState('');
@@ -612,22 +613,33 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
   async function searchPublicRepositories(page = 1) {
     const query = exploreSearch.trim();
     if (!query) { setError('Enter a search term to explore public repositories.'); return; }
+    if (exploreBusy || explorePreviewBusy) return;
     if (exploreProvider === 'sourceforge') {
       window.open(`https://sourceforge.net/directory/?q=${encodeURIComponent(query)}`, '_blank', 'noopener,noreferrer');
       return;
     }
-    setExploreBusy(true); setError('');
-    if (page === 1) { setExploreResults([]); setExplorePreview(null); }
+    const requestSequence = ++exploreRequestSequence.current;
+    setExploreBusy(true);
+    setError('');
+    if (page === 1) {
+      setExploreResults([]);
+      setExplorePreview(null);
+      setExploreHasMore(false);
+      setExplorePage(1);
+    }
     try {
       const result = await api.explorePublicHubRepositories(exploreProvider, query, page, exploreHost);
+      if (requestSequence !== exploreRequestSequence.current) return;
       setExploreResults((current) => page === 1 ? result.items : [...current, ...result.items]);
       setExplorePage(result.page);
       setExploreHasMore(result.has_more);
       if (page === 1 && !result.items.length) setNotice('No public repositories matched this search.');
-    } catch (err) { setError(messageFrom(err)); }
-    finally { setExploreBusy(false); }
+    } catch (err) {
+      if (requestSequence === exploreRequestSequence.current) setError(messageFrom(err));
+    } finally {
+      if (requestSequence === exploreRequestSequence.current) setExploreBusy(false);
+    }
   }
-
   async function previewPublicRepository(remote: HubDiscoveredRepository) {
     setExplorePreviewBusy(true); setExplorePreview(null); setError('');
     try {
@@ -1061,24 +1073,45 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
         </div>
         <div className="hub-explore-controls">
           <Field label="Provider">
-            <select value={exploreProvider} onChange={(event) => {
+            <select value={exploreProvider} disabled={exploreBusy || explorePreviewBusy} onChange={(event) => {
               const next = event.target.value as HubProvider;
+              exploreRequestSequence.current += 1;
+              setExploreBusy(false);
               setExploreProvider(next);
               setExploreHost(next === 'github' ? 'https://github.com' : next === 'sourceforge' ? 'https://sourceforge.net' : 'https://gitlab.com');
-              setExploreResults([]); setExplorePreview(null);
+              setExploreResults([]);
+              setExplorePage(1);
+              setExploreHasMore(false);
+              setExplorePreview(null);
             }}>
               <option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="sourceforge">SourceForge</option>
             </select>
           </Field>
           {exploreProvider === 'gitlab' && <Field label="GitLab host" hint="Use GitLab.com or an origin allowed by the server administrator.">
-            <input value={exploreHost} onChange={(event) => setExploreHost(event.target.value)} placeholder="https://gitlab.com" />
+            <input value={exploreHost} onChange={(event) => {
+              exploreRequestSequence.current += 1;
+              setExploreBusy(false);
+              setExploreHost(event.target.value);
+              setExploreResults([]);
+              setExplorePage(1);
+              setExploreHasMore(false);
+              setExplorePreview(null);
+            }} placeholder="https://gitlab.com" disabled={exploreBusy || explorePreviewBusy} />
           </Field>}
           <Field label="Search public repositories">
-            <input value={exploreSearch} onChange={(event) => setExploreSearch(event.target.value)} onKeyDown={(event) => {
+            <input value={exploreSearch} onChange={(event) => {
+              exploreRequestSequence.current += 1;
+              setExploreBusy(false);
+              setExploreSearch(event.target.value);
+              setExploreResults([]);
+              setExplorePage(1);
+              setExploreHasMore(false);
+              setExplorePreview(null);
+            }} onKeyDown={(event) => {
               if (event.key === 'Enter') { event.preventDefault(); void searchPublicRepositories(); }
-            }} placeholder="Name, description, language or topic" />
+            }} placeholder="Name, description, language or topic" disabled={exploreBusy || explorePreviewBusy} />
           </Field>
-          <Button onClick={() => void searchPublicRepositories()} disabled={exploreBusy || !exploreSearch.trim()}>
+          <Button onClick={() => void searchPublicRepositories()} disabled={exploreBusy || explorePreviewBusy || !exploreSearch.trim()}>
             <Search size={14}/> {exploreBusy ? 'Searching…' : 'Explore'}
           </Button>
         </div>
