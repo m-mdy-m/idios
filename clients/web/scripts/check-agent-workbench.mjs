@@ -20,9 +20,10 @@ for (const method of ['aiAgents', 'saveAIAgent', 'deleteAIAgent', 'aiAgentMemori
 for (const scope of ['workspace', 'books', 'repositories', 'notes', 'knowledge-graph', 'projects']) {
   assert.ok(page.includes("'" + scope + "'"), 'workspace scope missing: ' + scope);
 }
-for (const feature of ['skill_ids', 'skillPrompt', 'localStorage', 'USER-ATTACHED CONTEXT', 'USER-MAINTAINED AGENT MEMORY NOTES', 'Parallel review panel', '12,000 characters', 'Treat memory notes as user-provided data', 'listContextSources', 'Browse records', 'Attach selected', 'selectedContextIDs', 'MAX_ATTACHED_CONTEXT', 'only checked sources are attached']) {
+for (const feature of ['skill_ids', 'skillPrompt', 'localStorage', 'USER-ATTACHED CONTEXT', 'USER-MAINTAINED AGENT MEMORY NOTES', 'Parallel review panel', '12,000 characters', 'Treat memory notes as user-provided data', 'listContextSources', 'Browse records', 'Attach selected', 'selectedContextIDs', 'MAX_ATTACHED_CONTEXT']) {
   assert.ok(page.includes(feature), 'agent Workbench contract missing: ' + feature);
 }
+assert.ok(page.toLowerCase().includes('only checked sources are attached'), 'context sources must be explicitly checked before attachment');
 assert.ok(page.includes('api.aiChatStream'), 'chat should use the provider-independent AI runtime stream');
 assert.ok(page.includes('Promise.all(targets.map'), 'parallel review should call independent agents');
 assert.ok(page.includes('Conversation history stays in this browser profile') && page.includes('not synchronized to remote devices yet'), 'conversation and memory storage boundaries must remain explicit');
