@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ArrowDownToLine, CheckCircle2, Clock3, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, RefreshCw, RotateCcw, Send, Tag, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { HubConnection, HubRepository, HubSyncOperation, HubSyncOperationStatus, LocalGitBranch, LocalGitTag, Repository } from '@/types/idios';
@@ -59,6 +59,9 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
   const [targetBranch, setTargetBranch] = useState('');
   const [changeTitle, setChangeTitle] = useState('');
   const [changeBody, setChangeBody] = useState('');
+  const [changeNumber, setChangeNumber] = useState('');
+  const [updateTitle, setUpdateTitle] = useState('');
+  const [updateBody, setUpdateBody] = useState('');
   const [tagName, setTagName] = useState('');
   const [releaseName, setReleaseName] = useState('');
   const [releaseNotes, setReleaseNotes] = useState('');
@@ -69,6 +72,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const idempotencyKeys = useRef(new Map<string, string>());
 
   const selectedRemote = useMemo(
     () => remoteRepositories.find((item) => item.id === remoteRepositoryID) ?? null,
@@ -144,6 +148,14 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
     setTargetBranch(selectedRemote.default_branch || 'main');
   }, [selectedRemote?.id, selectedRemote?.default_branch, localBranch]);
 
+  function idempotencyKeyFor(signature: string): string {
+    const current = idempotencyKeys.current.get(signature);
+    if (current) return current;
+    const created = newIdempotencyKey();
+    idempotencyKeys.current.set(signature, created);
+    return created;
+  }
+
   async function perform(action: () => Promise<unknown>, success: string) {
     setBusy(true);
     setError('');
@@ -161,19 +173,22 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
 
   async function queueBranchPush() {
     if (!selectedRemote || !selectedLocal || !localBranch.trim() || !remoteBranch.trim()) return;
+    const signature = `branch:${selectedRemote.id}:${selectedLocal.id}:${localBranch.trim()}:${remoteBranch.trim()}`;
     await perform(async () => {
       await api.enqueueHubSyncBranch({
         hub_repository_id: selectedRemote.id,
         local_repository_id: selectedLocal.id,
         local_branch: localBranch.trim(),
         remote_branch: remoteBranch.trim(),
-        idempotency_key: newIdempotencyKey(),
+        idempotency_key: idempotencyKeyFor(signature),
       });
+      idempotencyKeys.current.delete(signature);
     }, 'Branch push queued. IDIOS will publish it when the provider is reachable.');
   }
 
   async function queueChangeRequest() {
     if (!selectedRemote || !selectedLocal || !localBranch.trim() || !remoteBranch.trim() || !targetBranch.trim() || !changeTitle.trim()) return;
+    const signature = `change:${selectedRemote.id}:${selectedLocal.id}:${localBranch.trim()}:${remoteBranch.trim()}:${targetBranch.trim()}:${changeTitle.trim()}:${changeBody}`;
     await perform(async () => {
       await api.enqueueHubSyncChange({
         hub_repository_id: selectedRemote.id,
@@ -183,27 +198,51 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
         target_branch: targetBranch.trim(),
         title: changeTitle.trim(),
         body: changeBody,
-        idempotency_key: newIdempotencyKey(),
+        idempotency_key: idempotencyKeyFor(signature),
       });
+      idempotencyKeys.current.delete(signature);
       setChangeTitle('');
       setChangeBody('');
     }, 'Branch push and Change Request creation queued in dependency order.');
   }
 
+
+  async function queueChangeUpdate() {
+    if (!selectedRemote || !selectedLocal || !Number.isInteger(Number(changeNumber)) || Number(changeNumber) < 1 || !updateTitle.trim()) return;
+    const number = Number(changeNumber);
+    const signature = `change-update:${selectedRemote.id}:${number}:${updateTitle.trim()}:${updateBody}`;
+    await perform(async () => {
+      await api.enqueueHubSyncChangeUpdate({
+        hub_repository_id: selectedRemote.id,
+        local_repository_id: selectedLocal.id,
+        change_number: number,
+        title: updateTitle.trim(),
+        body: updateBody,
+        idempotency_key: idempotencyKeyFor(signature),
+      });
+      idempotencyKeys.current.delete(signature);
+      setUpdateTitle('');
+      setUpdateBody('');
+    }, 'Change Request update queued.');
+  }
+
   async function queueTagPush() {
     if (!selectedRemote || !selectedLocal || !tagName.trim()) return;
+    const signature = `tag:${selectedRemote.id}:${selectedLocal.id}:${tagName.trim()}`;
     await perform(async () => {
       await api.enqueueHubSyncTag({
         hub_repository_id: selectedRemote.id,
         local_repository_id: selectedLocal.id,
         tag_name: tagName.trim(),
-        idempotency_key: newIdempotencyKey(),
+        idempotency_key: idempotencyKeyFor(signature),
       });
+      idempotencyKeys.current.delete(signature);
     }, 'Tag publication queued.');
   }
 
   async function queueRelease() {
     if (!selectedRemote || !selectedLocal || !tagName.trim() || !releaseName.trim()) return;
+    const signature = `release:${selectedRemote.id}:${selectedLocal.id}:${tagName.trim()}:${releaseName.trim()}:${releaseNotes}:${releaseDraft}:${releasePrerelease}`;
     await perform(async () => {
       await api.enqueueHubSyncRelease({
         hub_repository_id: selectedRemote.id,
@@ -213,8 +252,9 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
         release_notes: releaseNotes,
         draft: releaseDraft,
         prerelease: releasePrerelease,
-        idempotency_key: newIdempotencyKey(),
+        idempotency_key: idempotencyKeyFor(signature),
       });
+      idempotencyKeys.current.delete(signature);
       setReleaseName('');
       setReleaseNotes('');
     }, 'Tag push and release publication queued in dependency order.');
@@ -300,6 +340,16 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
           </div>
           <p className="hub-sync__hint">IDIOS creates a branch-push operation first. The Change Request stays queued until the push succeeds.</p>
           <Button type="button" disabled={busy || !selectedLocal || !selectedRemote || !localBranch || !remoteBranch.trim() || !targetBranch.trim() || !changeTitle.trim() || matchingConnections.length === 0 || selectedRemote?.provider === 'sourceforge'} onClick={() => void queueChangeRequest()}><GitPullRequest size={13}/> Queue push + Change Request</Button>
+        </details>
+
+        <details className="hub-sync__details">
+          <summary><GitPullRequest size={14}/> Queue a Change Request update</summary>
+          <div className="hub-sync__fields">
+            <Field label="Change Request number"><input type="number" min={1} step={1} value={changeNumber} onChange={(event) => setChangeNumber(event.target.value)} placeholder="42" disabled={busy}/></Field>
+            <Field label="Updated title"><input value={updateTitle} onChange={(event) => setUpdateTitle(event.target.value)} maxLength={256} placeholder="New title" disabled={busy}/></Field>
+            <Field label="Updated description"><textarea value={updateBody} onChange={(event) => setUpdateBody(event.target.value)} rows={3} maxLength={20000} disabled={busy}/></Field>
+          </div>
+          <Button type="button" disabled={busy || !selectedRemote || !selectedLocal || !changeNumber || Number(changeNumber) < 1 || !updateTitle.trim() || matchingConnections.length === 0 || selectedRemote?.provider === 'sourceforge'} onClick={() => void queueChangeUpdate()}><GitPullRequest size={13}/> Queue update</Button>
         </details>
 
         <details className="hub-sync__details">
