@@ -3,12 +3,13 @@ import { useNavigate } from 'react-router';
 import {
   ArrowUpRight, Check, ChevronDown, Copy, FileCode2, GitBranch, GitCommitHorizontal,
   Link2, LockKeyhole, MoreHorizontal, Pin, Plus, RefreshCw, Search, ShieldCheck, Trash2, Unplug,
+  Eye, GitFork, Download, ExternalLink,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import type {
   HubBranch, HubChangeRequest, HubCollection, HubCommit, HubConnection, HubDiscoveredRepository, HubFile,
   HubIssue, HubProjectRepository, HubProvider, HubRelease, HubRepository, HubRepositoryRelation,
-  HubStatus, HubTag, HubTagComparison, HubTreeEntry, Project,
+  HubStatus, HubTag, HubTagComparison, HubTreeEntry, HubRepositoryPreview, Project,
 } from '@/types/idios';
 import { Badge, Button, EmptyState, Field, Modal } from '@/design-system';
 import './RepositoryHubPanel.css';
@@ -137,6 +138,16 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
   const [discoveryBusy, setDiscoveryBusy] = useState(false);
   const [discoveryPage, setDiscoveryPage] = useState(1);
   const [discoveryHasMore, setDiscoveryHasMore] = useState(false);
+  const [exploreProvider, setExploreProvider] = useState<HubProvider>('github');
+  const [exploreHost, setExploreHost] = useState('https://github.com');
+  const [exploreSearch, setExploreSearch] = useState('');
+  const [exploreConnection, setExploreConnection] = useState('');
+  const [exploreResults, setExploreResults] = useState<HubDiscoveredRepository[]>([]);
+  const [explorePage, setExplorePage] = useState(1);
+  const [exploreHasMore, setExploreHasMore] = useState(false);
+  const [exploreBusy, setExploreBusy] = useState(false);
+  const [explorePreview, setExplorePreview] = useState<HubRepositoryPreview | null>(null);
+  const [explorePreviewBusy, setExplorePreviewBusy] = useState(false);
   const [collectionFilter, setCollectionFilter] = useState('');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [collectionName, setCollectionName] = useState('');
@@ -464,6 +475,11 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
     items: filteredRepositories.filter((item) => item.connection_id === connection.id),
   })).filter((group) => group.items.length > 0), [connections, filteredRepositories]);
 
+  useEffect(() => {
+    const eligible = connections.filter((item) => item.provider === exploreProvider && item.status === 'connected');
+    setExploreConnection((current) => eligible.some((item) => item.id === current) ? current : eligible[0]?.id ?? '');
+  }, [connections, exploreProvider]);
+
   const filteredIssues = useMemo(() => {
     const query = issueSearch.trim().toLowerCase();
     return issues.filter((item) => {
@@ -590,6 +606,69 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
       setTab('Overview');
       setDiscovery((items) => items.filter((item) => item.external_id !== remote.external_id));
     }, 'Repository explicitly linked to IDIOS.');
+  }
+
+
+  async function searchPublicRepositories(page = 1) {
+    const query = exploreSearch.trim();
+    if (!query) { setError('Enter a search term to explore public repositories.'); return; }
+    if (exploreProvider === 'sourceforge') {
+      window.open(`https://sourceforge.net/directory/?q=${encodeURIComponent(query)}`, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    setExploreBusy(true); setError('');
+    if (page === 1) { setExploreResults([]); setExplorePreview(null); }
+    try {
+      const result = await api.explorePublicHubRepositories(exploreProvider, query, page, exploreHost);
+      setExploreResults((current) => page === 1 ? result.items : [...current, ...result.items]);
+      setExplorePage(result.page);
+      setExploreHasMore(result.has_more);
+      if (page === 1 && !result.items.length) setNotice('No public repositories matched this search.');
+    } catch (err) { setError(messageFrom(err)); }
+    finally { setExploreBusy(false); }
+  }
+
+  async function previewPublicRepository(remote: HubDiscoveredRepository) {
+    setExplorePreviewBusy(true); setExplorePreview(null); setError('');
+    try {
+      setExplorePreview(await api.previewPublicHubRepository(remote.provider, remote.full_path, remote.host));
+    } catch (err) { setError(messageFrom(err)); }
+    finally { setExplorePreviewBusy(false); }
+  }
+
+  async function linkPublicRepository(remote: HubDiscoveredRepository) {
+    const connection = connections.find((item) => item.id === exploreConnection && item.provider === remote.provider && item.host === remote.host);
+    if (!connection) { setError('Connect the matching provider account before linking this repository.'); return; }
+    await perform(async () => {
+      const linked = await api.importHubRepository({ connection_id: connection.id, external_id: remote.external_id, full_path: remote.full_path });
+      await reload();
+      setSelected(linked);
+      setTab('Overview');
+      setExploreResults((items) => items.filter((item) => item.external_id !== remote.external_id));
+    }, 'Public repository explicitly linked to IDIOS.');
+  }
+
+  async function forkPublicRepository(remote: HubDiscoveredRepository) {
+    const connection = connections.find((item) => item.id === exploreConnection && item.provider === remote.provider && item.host === remote.host);
+    if (!connection) { setError('Connect the matching provider account before forking.'); return; }
+    await perform(async () => {
+      const fork = await api.forkPublicHubRepository({ connection_id: connection.id, full_path: remote.full_path });
+      setExploreResults((items) => [fork, ...items.filter((item) => item.full_path !== fork.full_path)]);
+      setExplorePreview(null);
+    }, 'The provider created your fork. It is now available in the Explore results to preview, clone or link.');
+  }
+
+  async function clonePublicRepository(remote: HubDiscoveredRepository) {
+    const remoteURL = remote.clone_url || remote.clone_ssh_url;
+    if (!remoteURL) { setError('This provider did not return a clone URL for the repository.'); return; }
+    await perform(async () => {
+      const localName = remote.full_path.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120);
+      const local = await api.createRepository({
+        name: localName || remote.name,
+        description: remote.description || `Local clone of ${remote.full_path}`,
+      });
+      await api.cloneLocalGit(local.id, { remote_url: remoteURL, branch: remote.default_branch || undefined });
+    }, 'Repository cloned into a new local IDIOS repository. Check Local Repositories to open the working copy.');
   }
 
   async function savePreferences(event: FormEvent<HTMLFormElement>) {
