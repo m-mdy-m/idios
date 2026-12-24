@@ -184,3 +184,28 @@ Remote Hub Releases and Tags are not the local IDIOS simulated release/tag recor
 - **Too many requests:** wait for the provider's rate limit to reset and retry.
 - **SourceForge code browser is unavailable:** install Git on the IDIOS host and make sure the linked tool returned an HTTPS clone URL.
 - **SourceForge cannot create a change request:** Allura Tracker/Discussion is not a Pull/Merge Request API; IDIOS reports this as unsupported.
+
+## Offline publishing and Sync Center
+
+The **Sync Center** keeps remote publishing intent in a durable SQLite outbox. Local Git operations remain available offline; provider operations are queued and resumed by the IDIOS service when the matching provider connection is reachable.
+
+The first supported queued operations are:
+
+- Push a local branch to a remote branch.
+- Publish an existing local tag.
+- Create a Change Request / Merge Request after its source branch push succeeds.
+- Update a Change Request / Merge Request.
+- Publish or update a release after its tag push succeeds.
+
+Creating a Change Request or Release creates a dependency chain. The dependent request is not attempted until the required branch or tag push succeeds. If the prerequisite fails, dependent operations become blocked rather than running out of order.
+
+Each enqueue request includes an idempotency key. Repeating the same request returns the existing outbox entry; reusing the key for different intent is rejected. The outbox survives an app restart, provider unlink and connection removal. A blocked or failed item can be reassigned to a new connected account on the same provider host.
+
+The Sync Center distinguishes **Queued**, **Running**, **Succeeded**, **Blocked**, **Failed**, and **Discarded**. Retry returns an eligible failed or blocked operation to the queue. Discard marks the publishing intent as discarded; it does not delete local branches, commits or tags.
+
+A non-fast-forward push is never forced. It becomes a blocked conflict. Review the remote changes, ensure the working tree is clean, then choose **Rebase** or **Merge** in the Sync Center. IDIOS fetches the remote branch first and applies the selected local Git operation. The push is re-queued only after the conflict resolution succeeds.
+
+Provider access tokens are obtained only when a queued operation is executed. HTTPS authentication is supplied to the Git process transiently; it is not written into the working copy's Git configuration. SSH remotes use the local SSH agent/key configuration. Pushes are allowed only when the working copy's origin points to the same host and repository as the linked remote reference.
+
+GitHub and GitLab support the provider-backed Change Request and Release actions. SourceForge's documented Allura API does not expose the same Change Request and Releases operations. Unsupported actions are rejected instead of being simulated.
+
