@@ -201,7 +201,7 @@ function findRepeatedSegments(value: string, separator: RegExp, minimumLength: n
 
 function countBenchmarkSentences(value: string): number {
   return value
-    .split(/(?<=[.!?؟۔])\\s+/u)
+    .split(/(?<=[.!?؟۔])\s+/u)
     .map((sentence) => sentence.trim())
     .filter(Boolean).length;
 }
