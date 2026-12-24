@@ -864,7 +864,7 @@ func TestSearchPublicRepositoriesUsesAnonymousProviderSearch(t *testing.T) {
 			t.Fatalf("unexpected search query: %q", gotQuery)
 		}
 		if len(result.Items) != 1 || result.Items[0].FullPath != "m-mdy-m/idios" || result.Items[0].Visibility != "public" {
-			t.Fatalf("unexpected public search result: %#v", items)
+			t.Fatalf("unexpected public search result: %#v", result.Items)
 		}
 		if result.Items[0].Stars == nil || *result.Items[0].Stars != 11 ||
 			result.Items[0].Forks == nil || *result.Items[0].Forks != 2 || !result.Items[0].ForkSupported {
