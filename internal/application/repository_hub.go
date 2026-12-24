@@ -693,7 +693,7 @@ func (s *RepositoryHubService) PreviewPublicRepository(ctx context.Context, prov
 		}
 		if len(readme.Content) > maxPublicReadmePreviewBytes {
 			runes := []rune(readme.Content)
-			limit := maxPublicReadmePreviewBytes / 2
+			limit := maxPublicReadmePreviewBytes / 4
 			if len(runes) > limit {
 				readme.Content = string(runes[:limit])
 				preview.ReadmeTruncated = true
