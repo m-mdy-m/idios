@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -200,4 +201,80 @@ func (s *LocalGitService) CreateLocalTag(ctx context.Context, repositoryRef, nam
 		return fmt.Errorf("%w: Git executable is not available", domain.ErrUnavailable)
 	}
 	return s.engine.CreateTag(ctx, path, name, message)
+}
+
+type remotePublisher interface {
+	PushBranch(context.Context, string, string, string, string, string, string) error
+	PushTag(context.Context, string, string, string, string, string) error
+	FetchBranch(context.Context, string, string, string, string, string) error
+	RebaseOntoRemote(context.Context, string, string, string) error
+	MergeRemote(context.Context, string, string, string) error
+}
+
+func (s *LocalGitService) remotePublisher(ctx context.Context, repositoryRef string) (string, remotePublisher, error) {
+	path, err := s.workspacePath(ctx, repositoryRef)
+	if err != nil {
+		return "", nil, err
+	}
+	if !s.engine.Availability().Available {
+		return "", nil, fmt.Errorf("%w: Git executable is not available", domain.ErrUnavailable)
+	}
+	publisher, ok := s.engine.(remotePublisher)
+	if !ok {
+		return "", nil, fmt.Errorf("%w: this Local Git backend does not support provider publishing", domain.ErrUnsupported)
+	}
+	status, err := s.engine.Status(ctx, path)
+	if err != nil {
+		return "", nil, err
+	}
+	if !status.Initialized {
+		return "", nil, fmt.Errorf("%w: initialize or clone a working copy before publishing", domain.ErrInvalidTransition)
+	}
+	return path, publisher, nil
+}
+
+func (s *LocalGitService) PublishBranch(ctx context.Context, repositoryRef, provider, remoteURL, token, localBranch, remoteBranch string) error {
+	path, publisher, err := s.remotePublisher(ctx, repositoryRef)
+	if err != nil {
+		return err
+	}
+	if err := publisher.PushBranch(ctx, path, provider, remoteURL, token, localBranch, remoteBranch); err != nil {
+		if errors.Is(err, localgit.ErrNonFastForward) {
+			return fmt.Errorf("%w: %v", domain.ErrConflict, err)
+		}
+		return err
+	}
+	return nil
+}
+
+func (s *LocalGitService) PublishTag(ctx context.Context, repositoryRef, provider, remoteURL, token, tagName string) error {
+	path, publisher, err := s.remotePublisher(ctx, repositoryRef)
+	if err != nil {
+		return err
+	}
+	if err := publisher.PushTag(ctx, path, provider, remoteURL, token, tagName); err != nil {
+		if errors.Is(err, localgit.ErrNonFastForward) {
+			return fmt.Errorf("%w: %v", domain.ErrConflict, err)
+		}
+		return err
+	}
+	return nil
+}
+
+func (s *LocalGitService) ResolvePublishConflict(ctx context.Context, repositoryRef, provider, remoteURL, token, localBranch, remoteBranch, strategy string) error {
+	path, publisher, err := s.remotePublisher(ctx, repositoryRef)
+	if err != nil {
+		return err
+	}
+	if err := publisher.FetchBranch(ctx, path, provider, remoteURL, token, remoteBranch); err != nil {
+		return err
+	}
+	switch strings.ToLower(strings.TrimSpace(strategy)) {
+	case "rebase":
+		return publisher.RebaseOntoRemote(ctx, path, localBranch, remoteBranch)
+	case "merge":
+		return publisher.MergeRemote(ctx, path, localBranch, remoteBranch)
+	default:
+		return fmt.Errorf("%w: conflict resolution must be rebase or merge", domain.ErrInvalid)
+	}
 }
