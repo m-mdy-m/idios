@@ -184,7 +184,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
 
   async function queueBranchPush() {
     if (!selectedRemote || !selectedLocal || !localBranch.trim() || !remoteBranch.trim()) return;
-    const signature = `branch:${selectedRemote.id}:${selectedLocal.id}:${localBranch.trim()}:${remoteBranch.trim()}`;
+    const signature = `branch:${selectedRemote.id}:${selectedLocal.id}:${syncConnectionID}:${localBranch.trim()}:${remoteBranch.trim()}`;
     await perform(async () => {
       await api.enqueueHubSyncBranch({
         hub_repository_id: selectedRemote.id,
@@ -200,7 +200,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
 
   async function queueChangeRequest() {
     if (!selectedRemote || !selectedLocal || !localBranch.trim() || !remoteBranch.trim() || !targetBranch.trim() || !changeTitle.trim()) return;
-    const signature = `change:${selectedRemote.id}:${selectedLocal.id}:${localBranch.trim()}:${remoteBranch.trim()}:${targetBranch.trim()}:${changeTitle.trim()}:${changeBody}`;
+    const signature = `change:${selectedRemote.id}:${selectedLocal.id}:${syncConnectionID}:${localBranch.trim()}:${remoteBranch.trim()}:${targetBranch.trim()}:${changeTitle.trim()}:${changeBody}`;
     await perform(async () => {
       await api.enqueueHubSyncChange({
         hub_repository_id: selectedRemote.id,
@@ -223,7 +223,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
   async function queueChangeUpdate() {
     if (!selectedRemote || !selectedLocal || !Number.isInteger(Number(changeNumber)) || Number(changeNumber) < 1 || !updateTitle.trim()) return;
     const number = Number(changeNumber);
-    const signature = `change-update:${selectedRemote.id}:${number}:${updateTitle.trim()}:${updateBody}`;
+    const signature = `change-update:${selectedRemote.id}:${selectedLocal.id}:${syncConnectionID}:${number}:${updateTitle.trim()}:${updateBody}`;
     await perform(async () => {
       await api.enqueueHubSyncChangeUpdate({
         hub_repository_id: selectedRemote.id,
@@ -242,7 +242,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
 
   async function queueTagPush() {
     if (!selectedRemote || !selectedLocal || !tagName.trim()) return;
-    const signature = `tag:${selectedRemote.id}:${selectedLocal.id}:${tagName.trim()}`;
+    const signature = `tag:${selectedRemote.id}:${selectedLocal.id}:${syncConnectionID}:${tagName.trim()}`;
     await perform(async () => {
       await api.enqueueHubSyncTag({
         hub_repository_id: selectedRemote.id,
@@ -257,7 +257,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
 
   async function queueRelease() {
     if (!selectedRemote || !selectedLocal || !tagName.trim() || !releaseName.trim()) return;
-    const signature = `release:${selectedRemote.id}:${selectedLocal.id}:${tagName.trim()}:${releaseName.trim()}:${releaseNotes}:${releaseDraft}:${releasePrerelease}`;
+    const signature = `release:${selectedRemote.id}:${selectedLocal.id}:${syncConnectionID}:${tagName.trim()}:${releaseName.trim()}:${releaseNotes}:${releaseDraft}:${releasePrerelease}`;
     await perform(async () => {
       await api.enqueueHubSyncRelease({
         hub_repository_id: selectedRemote.id,
