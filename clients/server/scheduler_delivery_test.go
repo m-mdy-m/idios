@@ -19,6 +19,7 @@ func TestSchedulerStartupProcessesDueJobAndSendsNativeNotificationOnce(t *testin
 	cfg.Server.Host = "127.0.0.1"
 	cfg.Server.Port = 43170
 	cfg.Notifications.Enabled = true
+	cfg.Notifications.PlanReminders.Enabled = false
 	if err := config.SaveAppConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -85,6 +86,7 @@ func TestSchedulerHonorsGlobalAndPerJobNotificationSwitches(t *testing.T) {
 			t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "idios", "config.json"))
 			cfg := config.DefaultAppConfig()
 			cfg.Notifications.Enabled = tc.global
+			cfg.Notifications.PlanReminders.Enabled = false
 			if err := config.SaveAppConfig(cfg); err != nil {
 				t.Fatal(err)
 			}
@@ -127,6 +129,7 @@ func TestSchedulerKeepsInboxWhenNativeNotificationFails(t *testing.T) {
 	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "idios", "config.json"))
 	cfg := config.DefaultAppConfig()
 	cfg.Notifications.Enabled = true
+	cfg.Notifications.PlanReminders.Enabled = false
 	if err := config.SaveAppConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -165,6 +168,7 @@ func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "idios", "config.json"))
 	cfg := config.DefaultAppConfig()
 	cfg.Notifications.Enabled = true
+	cfg.Notifications.PlanReminders.Enabled = false
 	if err := config.SaveAppConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
