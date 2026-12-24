@@ -177,6 +177,9 @@ func (s *Server) runScheduler(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			// Durable provider publishing resumes automatically after connectivity returns.
+			// Sync operations already require an explicit user enqueue and never force-push.
+			_, _ = s.app.ProcessPending(ctx, 10)
 			// The Web settings screen can edit the shared config file while the service runs.
 			// Reload it on the server tick so both clients see one effective config.
 			s.refreshConfig()
