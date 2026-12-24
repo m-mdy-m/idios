@@ -37,7 +37,7 @@ The rubric evaluates proposition fidelity, negation/qualification, completeness,
 
 The offline benchmark is exercised by `scripts/check-reader-translation.mjs`, which is part of the Web build. It requires no network calls. The deterministic evaluator checks:
 
-- Empty candidates and paragraph-count drift.
+- Empty candidates, paragraph-count drift and sentence-count drift against the fixture reference.
 - Required target-language markers for propositions, negation, qualifiers and section references.
 - Preferred glossary equivalents.
 - Explicit fixture-specific contamination markers for known wrong-source or unrelated additions.
