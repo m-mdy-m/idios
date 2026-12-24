@@ -123,6 +123,22 @@ Load the SourceForge-authorized private key into the user's OpenSSH agent (`ssh-
 
 The UI checks the capability list returned for each linked repository. Unsupported actions are not shown as supported. A provider can still reject a request due to branch protection, project-level permission, policy, rate limits, or repository state; IDIOS surfaces that response rather than bypassing it.
 
+## Explore public repositories
+
+Open **Explore public repositories** to search public GitHub or GitLab projects before connecting an account. Search results are separate from the linked Repository Hub; IDIOS does not import them automatically. Select **Preview** to inspect the root README and file/folder list before deciding what to do.
+
+Available actions depend on provider capabilities and the selected account:
+
+- **Clone** creates a new local IDIOS repository and asks the Local Git engine to create a real working copy from the provider's clone URL. It requires a working Git backend and network access.
+- **Link** imports only a reference to the selected upstream repository. It does not clone files.
+- **Fork** asks GitHub or GitLab to create a fork under the selected connected account. The action is shown only when the provider exposes a fork capability; provider permissions and repository policy are still authoritative.
+
+Public search does not require an account connection. Link and Fork do. GitLab self-managed hosts must be configured in the IDIOS server's `IDIOS_GITLAB_ALLOWED_HOSTS` allowlist. GitHub public search uses anonymous API access and is subject to provider rate limits.
+
+SourceForge's documented Allura REST API is project-scoped and does not provide a global public repository-search endpoint. The Explore panel therefore links to the official SourceForge Directory search rather than inventing API results. SourceForge repositories can still be connected and discovered through the account-specific Allura tool discovery described above.
+
+Provider metadata that is absent from an unauthenticated response is shown as unavailable. In particular, a missing star/fork count is not interpreted as zero, and Fork remains disabled unless the provider explicitly reports the capability.
+
 ## Using the Hub
 
 1. Open **Repositories → Connected repositories**.
