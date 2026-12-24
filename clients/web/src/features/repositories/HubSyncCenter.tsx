@@ -204,6 +204,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
     await perform(async () => {
       await api.enqueueHubSyncChange({
         hub_repository_id: selectedRemote.id,
+        connection_id: syncConnectionID,
         local_repository_id: selectedLocal.id,
         local_branch: localBranch.trim(),
         remote_branch: remoteBranch.trim(),
@@ -226,6 +227,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
     await perform(async () => {
       await api.enqueueHubSyncChangeUpdate({
         hub_repository_id: selectedRemote.id,
+        connection_id: syncConnectionID,
         local_repository_id: selectedLocal.id,
         change_number: number,
         title: updateTitle.trim(),
@@ -244,6 +246,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
     await perform(async () => {
       await api.enqueueHubSyncTag({
         hub_repository_id: selectedRemote.id,
+        connection_id: syncConnectionID,
         local_repository_id: selectedLocal.id,
         tag_name: tagName.trim(),
         idempotency_key: idempotencyKeyFor(signature),
@@ -258,6 +261,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
     await perform(async () => {
       await api.enqueueHubSyncRelease({
         hub_repository_id: selectedRemote.id,
+        connection_id: syncConnectionID,
         local_repository_id: selectedLocal.id,
         tag_name: tagName.trim(),
         release_name: releaseName.trim(),
@@ -357,7 +361,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
             <Field label="Description"><textarea value={changeBody} onChange={(event) => setChangeBody(event.target.value)} rows={3} maxLength={20000} disabled={busy}/></Field>
           </div>
           <p className="hub-sync__hint">IDIOS creates a branch-push operation first. The Change Request stays queued until the push succeeds.</p>
-          <Button type="button" disabled={busy || !selectedLocal || !selectedRemote || !localBranch || !remoteBranch.trim() || !targetBranch.trim() || !changeTitle.trim() || matchingConnections.length === 0 || selectedRemote?.provider === 'sourceforge'} onClick={() => void queueChangeRequest()}><GitPullRequest size={13}/> Queue push + Change Request</Button>
+          <Button type="button" disabled={busy || !selectedLocal || !selectedRemote || !localBranch || !remoteBranch.trim() || !targetBranch.trim() || !changeTitle.trim() || !syncConnectionID || selectedRemote?.provider === 'sourceforge'} onClick={() => void queueChangeRequest()}><GitPullRequest size={13}/> Queue push + Change Request</Button>
         </details>
 
         <details className="hub-sync__details">
