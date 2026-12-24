@@ -102,3 +102,75 @@ export function createTranslationBenchmarkReport(): TranslationBenchmarkReport {
   };
 }
 
+
+
+export type TranslationBenchmarkFinding = {
+  code: 'empty-output' | 'paragraph-count' | 'missing-meaning-marker' | 'missing-terminology';
+  detail: string;
+};
+
+export type TranslationBenchmarkEvaluation = {
+  fixtureID: string;
+  passed: boolean;
+  findings: TranslationBenchmarkFinding[];
+  deterministicOnly: true;
+  semanticReviewRequired: true;
+};
+
+/**
+ * Apply deterministic checks to a candidate translation for a reviewed fixture.
+ *
+ * These checks deliberately use explicit fixture markers and paragraph structure.
+ * They can catch known regressions, but they are not a semantic-equivalence score:
+ * passing output still requires human review.
+ */
+export function evaluateTranslationBenchmarkCandidate(
+  fixture: TranslationBenchmarkFixture,
+  candidate: string,
+): TranslationBenchmarkEvaluation {
+  const output = candidate.trim();
+  const findings: TranslationBenchmarkFinding[] = [];
+  if (!output) {
+    findings.push({ code: 'empty-output', detail: 'The candidate translation is empty.' });
+  }
+
+  const expectedParagraphs = fixture.proposedPersianReference
+    .trim()
+    .split(/\n\s*\n/)
+    .filter(Boolean).length;
+  const actualParagraphs = output
+    ? output.split(/\n\s*\n/).filter(Boolean).length
+    : 0;
+  if (actualParagraphs !== expectedParagraphs) {
+    findings.push({
+      code: 'paragraph-count',
+      detail: `Expected ${expectedParagraphs} paragraphs, received ${actualParagraphs}.`,
+    });
+  }
+
+  for (const marker of fixture.requiredTargetMeaningChecks) {
+    if (!output.includes(marker)) {
+      findings.push({
+        code: 'missing-meaning-marker',
+        detail: `Missing required target-language marker: ${marker}`,
+      });
+    }
+  }
+
+  for (const term of fixture.terminology) {
+    if (!output.includes(term.preferred)) {
+      findings.push({
+        code: 'missing-terminology',
+        detail: `Missing preferred equivalent for "${term.source}": ${term.preferred}`,
+      });
+    }
+  }
+
+  return {
+    fixtureID: fixture.id,
+    passed: findings.length === 0,
+    findings,
+    deterministicOnly: true,
+    semanticReviewRequired: true,
+  };
+}
