@@ -936,7 +936,7 @@ func (p *Provider) SearchPublicRepositories(ctx context.Context, search string, 
 		return items,nil
 	case domain.RepositoryProviderGitLab:
 		query.Set("search", search); query.Set("visibility","public")
-		query.Set("order_by","star_count"); query.Set("sort","desc"); query.Set("simple","true")
+		query.Set("order_by","star_count"); query.Set("sort","desc")
 		var rows []struct {
 			ID int64 `json:"id"`; Name string `json:"name"`; FullPath string `json:"path_with_namespace"`
 			Description string `json:"description"`; Web string `json:"web_url"`
