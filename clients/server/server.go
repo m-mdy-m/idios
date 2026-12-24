@@ -53,11 +53,12 @@ type Server struct {
 	requestErrorCount uint64
 	totalRequestNanos uint64
 	lastRequestAt     time.Time
+	sendDesktopNotification func(context.Context, string, string) error
 }
 
 // New creates an HTTP adapter over the existing Application service.
 func New(app *application.Service, opts Options) *Server {
-	return &Server{app: app, opts: opts, cfg: opts.Config}
+	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send}
 }
 
 // Address returns the configured loopback address.
@@ -170,8 +171,6 @@ func (s *Server) runScheduler(ctx context.Context) {
 	// so a small scheduler tick keeps them independent of whether the Web client is open.
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
-	nextJobsCheck := time.Now()
-	interval := time.Duration(0)
 	for {
 		select {
 		case <-ctx.Done():
@@ -183,14 +182,19 @@ func (s *Server) runScheduler(ctx context.Context) {
 			s.mu.RLock()
 			cfg := s.cfg
 			s.mu.RUnlock()
-			currentInterval := jobPollingInterval(cfg)
-			if currentInterval != interval {
-				interval = currentInterval
-				nextJobsCheck = now
+
+			// Scheduled jobs are due-time work, not background polling. Check them on every
+			// scheduler tick so a 15-minute integration polling preference cannot delay a 7:00
+			// alarm until 7:15. Capture notification IDs before processing so only newly-created
+			// job notifications are forwarded to the operating system.
+			var previous map[string]struct{}
+			if cfg.Notifications.Enabled {
+				previous = s.notificationSnapshot(ctx)
 			}
-			if !now.Before(nextJobsCheck) {
-				_, _ = s.app.ProcessDueJobs(ctx, now, cfg.Notifications.Enabled)
-				nextJobsCheck = now.Add(interval)
+			if processed, err := s.app.ProcessDueJobs(ctx, now, cfg.Notifications.Enabled); err != nil {
+				diagnostics.Write("ERROR", "process scheduled reminders: "+err.Error(), s.debugEnabled())
+			} else if processed > 0 && cfg.Notifications.Enabled {
+				s.deliverNewNotifications(ctx, previous)
 			}
 			if cfg.Notifications.Enabled && cfg.Notifications.PlanReminders.Enabled {
 				if period := duePlanReminderPeriod(now, cfg.Notifications.PlanReminders); period != "" {
@@ -207,6 +211,43 @@ func (s *Server) runScheduler(ctx context.Context) {
 			if reminders.Due(cfg.Notifications.QuoteReminders, now) {
 				s.processQuoteReminder(ctx, now)
 			}
+		}
+	}
+}
+
+// notificationSnapshot records the inbox IDs before a due-job pass. This keeps native
+// delivery limited to notifications created by that pass (and respects per-job notify flags).
+func (s *Server) notificationSnapshot(ctx context.Context) map[string]struct{} {
+	items, err := s.app.ListNotifications(ctx, 500)
+	if err != nil {
+		diagnostics.Write("WARN", "snapshot scheduled notifications: "+err.Error(), s.debugEnabled())
+		return nil
+	}
+	ids := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		ids[item.ID] = struct{}{}
+	}
+	return ids
+}
+
+// deliverNewNotifications forwards only newly persisted scheduled-job notifications to the
+// native notification adapter. The SQLite inbox remains the durable source of truth if delivery
+// fails or the platform has no notification service.
+func (s *Server) deliverNewNotifications(ctx context.Context, previous map[string]struct{}) {
+	items, err := s.app.ListNotifications(ctx, 500)
+	if err != nil {
+		diagnostics.Write("ERROR", "load scheduled notifications for desktop delivery: "+err.Error(), s.debugEnabled())
+		return
+	}
+	for _, item := range items {
+		if _, existed := previous[item.ID]; existed {
+			continue
+		}
+		if s.sendDesktopNotification == nil {
+			continue
+		}
+		if err := s.sendDesktopNotification(ctx, "IDIOS · "+item.Title, item.Body); err != nil {
+			diagnostics.Write("WARN", "native reminder notification failed: "+err.Error(), s.debugEnabled())
 		}
 	}
 }
