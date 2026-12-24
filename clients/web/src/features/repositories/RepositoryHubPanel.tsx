@@ -1198,7 +1198,7 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
       </section>
     </div>}
 
-    <HubSyncCenter />
+    {!selected && !standalone && <HubSyncCenter />}
 
     {repositories.length > 0 && (standalone || !loading) && <div className={standalone ? 'hub-browser hub-browser--standalone' : 'hub-browser'}>
       <aside className="hub-sidebar">
