@@ -302,7 +302,7 @@ export function AgentsPage() {
             </button>
             <label className="agents-panel-check" title="Include in parallel panel"><input type="checkbox" checked={panelAgentIDs.includes(agent.id)} disabled={!agent.enabled} onChange={() => togglePanelAgent(agent.id)} aria-label={'Include ' + agent.name + ' in panel'} /></label>
           </div>)}
-          {!agents.length && <EmptyState title="No agents configured" description="Create an agent or open AI Runtime settings to configure providers and models." />}
+          {!agents.length && <EmptyState title="No agents configured" body="Create an agent or open AI Runtime settings to configure providers and models." />}
         </div>
         <div className="agents-roster-foot"><span><span className="agents-state-dot is-enabled" /> Enabled</span><span><span className="agents-state-dot" /> Disabled</span></div>
         <a className="agents-settings-link" href="/settings/ai">Provider, model, and workflow settings <ChevronRight size={14} /></a>
@@ -313,7 +313,7 @@ export function AgentsPage() {
           <Card className="agents-profile">
             <div className="agents-profile-top">
               <div className="agents-profile-identity"><span className="agents-avatar agents-avatar--large"><BrainCircuit size={20} /></span><div><span className="eyebrow">ACTIVE AGENT</span><h2>{selectedAgent.name}</h2><p>{selectedAgent.description || selectedAgent.role}</p></div></div>
-              <div className="agents-profile-actions"><Badge tone={selectedAgent.enabled ? 'green' : 'neutral'}>{selectedAgent.enabled ? 'Enabled' : 'Disabled'}</Badge><Button size="sm" variant="secondary" onClick={() => setEditing((value) => !value)}>{editing ? <X size={14} /> : <Sparkles size={14} />}{editing ? 'Close editor' : 'Configure'}</Button></div>
+              <div className="agents-profile-actions"><Badge tone={selectedAgent.enabled ? 'green' : 'neutral'}>{selectedAgent.enabled ? 'Enabled' : 'Disabled'}</Badge><Button className="agents-button--small" variant="secondary" onClick={() => setEditing((value) => !value)}>{editing ? <X size={14} /> : <Sparkles size={14} />}{editing ? 'Close editor' : 'Configure'}</Button></div>
             </div>
             {editing && <div className="agents-editor">
               <div className="agents-editor-grid">
@@ -330,7 +330,7 @@ export function AgentsPage() {
           </Card>
 
           <Card className="agents-chat">
-            <div className="agents-chat-heading"><div><span className="eyebrow">WORKSPACE SESSION</span><h2>{activeConversation?.title || 'New conversation'}</h2><p>{activeConversation ? 'Saved locally · updated ' + new Date(activeConversation.updated_at).toLocaleString() : 'Start a new thread with this agent.'}</p></div><div className="agents-chat-heading-actions"><Button size="sm" variant="secondary" onClick={newConversation}><Plus size={14} /> New thread</Button><select aria-label="Conversation history" value={conversationID} onChange={(event) => setConversationID(event.target.value)}><option value="">Current / new</option>{conversations.filter((item) => item.agent_id === selectedAgent.id).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></div></div>
+            <div className="agents-chat-heading"><div><span className="eyebrow">WORKSPACE SESSION</span><h2>{activeConversation?.title || 'New conversation'}</h2><p>{activeConversation ? 'Saved locally · updated ' + new Date(activeConversation.updated_at).toLocaleString() : 'Start a new thread with this agent.'}</p></div><div className="agents-chat-heading-actions"><Button className="agents-button--small" variant="secondary" onClick={newConversation}><Plus size={14} /> New thread</Button><select aria-label="Conversation history" value={conversationID} onChange={(event) => setConversationID(event.target.value)}><option value="">Current / new</option>{conversations.filter((item) => item.agent_id === selectedAgent.id).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></div></div>
             <div className="agents-context-bar">
               <label><span>Working scope</span><select value={scope} onChange={(event) => setScope(event.target.value as Scope)}>{scopes.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}</select></label>
               <label><span>Execution</span><select value={runMode} onChange={(event) => setRunMode(event.target.value as RunMode)}><option value="single">Single agent</option><option value="panel">Parallel review panel</option></select></label>
@@ -348,14 +348,14 @@ export function AgentsPage() {
             </form>
             <p className="agents-storage-note">Conversation history stays in this browser profile. Agent memory notes are persisted by the local IDIOS AI Runtime and shared across sessions on this workspace; they are not synchronized to remote devices yet.</p>
           </Card>
-        </> : <Card><EmptyState title="Select an agent" description="Choose an agent from the roster or create a new one." /></Card>}
+        </> : <Card><EmptyState title="Select an agent" body="Choose an agent from the roster or create a new one." /></Card>}
       </section>
 
       <aside className="agents-memory-column">
         <Card className="agents-memory">
           <div className="agents-panel-heading"><div><span className="eyebrow">LONG-TERM CONTEXT</span><h2>Agent memory</h2></div><Badge tone="neutral">{activeMemories.length}</Badge></div>
           <p>Keep concise facts, preferences, project decisions, and unresolved questions in the local AI Runtime so this agent can recall them in later sessions.</p>
-          <form onSubmit={addMemory} className="agents-memory-form"><textarea rows={4} value={memoryDraft} onChange={(event) => setMemoryDraft(event.target.value)} placeholder="A decision, useful fact, or ongoing thread to remember…" disabled={!selectedAgent} /><Button type="submit" size="sm" block disabled={!selectedAgent || !memoryDraft.trim()}><Plus size={14} /> Save memory</Button></form>
+          <form onSubmit={addMemory} className="agents-memory-form"><textarea rows={4} value={memoryDraft} onChange={(event) => setMemoryDraft(event.target.value)} placeholder="A decision, useful fact, or ongoing thread to remember…" disabled={!selectedAgent} /><Button className="agents-button--small agents-button--block" type="submit" disabled={!selectedAgent || !memoryDraft.trim()}><Plus size={14} /> Save memory</Button></form>
           <div className="agents-memory-list">{activeMemories.map((item) => <article className="agents-memory-item" key={item.id}><p>{item.content}</p><div><small>{new Date(item.created_at).toLocaleDateString()}</small><button type="button" onClick={() => removeMemory(item.id)} aria-label="Delete memory note"><Trash2 size={13} /></button></div></article>)}{!activeMemories.length && <p className="agents-memory-empty">No memory notes yet. Save a decision or important context to carry it into the next conversation.</p>}</div>
         </Card>
         <Card className="agents-runtime-card"><div className="agents-panel-heading"><div><span className="eyebrow">RUNTIME</span><h2>Execution status</h2></div><Badge tone={status ? 'green' : 'neutral'}>{status ? status.mode : 'Unavailable'}</Badge></div><div className="agents-runtime-stat"><span>Providers</span><strong>{status?.providers?.filter((item) => item.enabled).length ?? 0}</strong></div><div className="agents-runtime-stat"><span>Models discovered</span><strong>{status?.models?.length ?? 0}</strong></div><div className="agents-runtime-stat"><span>Running tasks</span><strong>{status?.running_tasks ?? 0}</strong></div><div className="agents-runtime-stat"><span>Queued tasks</span><strong>{status?.queued_tasks ?? 0}</strong></div><a href="/settings/ai">Manage AI Runtime <ChevronRight size={13} /></a></Card>
