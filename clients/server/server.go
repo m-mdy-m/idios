@@ -200,9 +200,11 @@ func (s *Server) processSchedulerTick(ctx context.Context, now time.Time) {
 	if cfg.Notifications.Enabled {
 		previous = s.notificationSnapshot(ctx)
 	}
-	if processed, err := s.app.ProcessDueJobs(ctx, now, cfg.Notifications.Enabled); err != nil {
+	if _, err := s.app.ProcessDueJobs(ctx, now, cfg.Notifications.Enabled); err != nil {
 		diagnostics.Write("ERROR", "process scheduled reminders: "+err.Error(), s.debugEnabled())
-	} else if processed > 0 && cfg.Notifications.Enabled {
+	}
+	if cfg.Notifications.Enabled {
+		// Also retry notifications left in the durable outbox by an earlier OS failure.
 		s.deliverNewNotifications(ctx, previous)
 	}
 	if cfg.Notifications.Enabled && cfg.Notifications.PlanReminders.Enabled {
