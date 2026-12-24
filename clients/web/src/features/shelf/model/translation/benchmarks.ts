@@ -261,14 +261,14 @@ export function evaluateTranslationBenchmarkCandidate(
     }
   }
 
-  for (const repeated of findRepeatedSegments(output, /\\n\\s*\\n/u, 40)) {
+  for (const repeated of findRepeatedSegments(output, /\n\s*\n/u, 40)) {
     findings.push({
       code: 'repeated-paragraph',
       detail: `A paragraph is repeated ${repeated.count} times: ${repeated.text.slice(0, 120)}`,
     });
   }
 
-  for (const repeated of findRepeatedSegments(output, /(?<=[.!?؟۔])\\s+/u, 24)) {
+  for (const repeated of findRepeatedSegments(output, /(?<=[.!?؟۔])\s+/u, 24)) {
     findings.push({
       code: 'repeated-sentence',
       detail: `A sentence is repeated ${repeated.count} times: ${repeated.text.slice(0, 120)}`,
