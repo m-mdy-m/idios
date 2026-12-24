@@ -816,3 +816,151 @@ func TestGetCommitRejectsAbbreviatedOrMalformedSHA(t *testing.T) {
 		}
 	}
 }
+
+
+func TestUpdateChangeUsesProviderSpecificEndpoints(t *testing.T) {
+	t.Run("GitHub", func(t *testing.T) {
+		var got map[string]string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPatch || r.URL.Path != "/repos/acme/app/pulls/7" {
+				t.Fatalf("unexpected GitHub update request: %s %s", r.Method, r.URL.Path)
+			}
+			if r.Header.Get("Authorization") != "Bearer ghp_test" {
+				t.Fatal("GitHub Change Request update must use the selected account credential")
+			}
+			if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"number": 7, "title": got["title"], "body": got["body"], "state": "open",
+				"html_url": "https://github.com/acme/app/pull/7",
+				"head": map[string]any{"ref": "feature/offline"},
+				"base": map[string]any{"ref": "main"},
+			})
+		}))
+		defer server.Close()
+		provider := &Provider{kind: domain.RepositoryProviderGitHub, host: server.URL, base: server.URL, http: server.Client()}
+		updated, err := provider.UpdateChange(context.Background(), "ghp_test",
+			RemoteRepository{Provider: domain.RepositoryProviderGitHub, FullPath: "acme/app"},
+			7, "Updated title", "Updated body")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if updated.Number != 7 || updated.Title != "Updated title" || updated.Body != "Updated body" ||
+			updated.SourceBranch != "feature/offline" || updated.TargetBranch != "main" {
+			t.Fatalf("unexpected updated GitHub Change Request: %#v", updated)
+		}
+		if got["title"] != "Updated title" || got["body"] != "Updated body" {
+			t.Fatalf("unexpected GitHub update payload: %#v", got)
+		}
+	})
+
+	t.Run("GitLab", func(t *testing.T) {
+		var got map[string]string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPut || r.URL.Path != "/api/v4/projects/42/merge_requests/9" {
+				t.Fatalf("unexpected GitLab update request: %s %s", r.Method, r.URL.Path)
+			}
+			if r.Header.Get("PRIVATE-TOKEN") != "glpat_test" {
+				t.Fatal("GitLab Change Request update must use the selected account credential")
+			}
+			if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": 900, "iid": 9, "title": got["title"], "description": got["description"], "state": "opened",
+				"web_url": "https://gitlab.com/group/app/-/merge_requests/9",
+				"source_branch": "feature/offline", "target_branch": "main",
+			})
+		}))
+		defer server.Close()
+		provider := &Provider{kind: domain.RepositoryProviderGitLab, host: server.URL, base: server.URL + "/api/v4", http: server.Client()}
+		updated, err := provider.UpdateChange(context.Background(), "glpat_test",
+			RemoteRepository{Provider: domain.RepositoryProviderGitLab, ExternalID: "42", FullPath: "group/app"},
+			9, "Updated MR", "Updated description")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if updated.Number != 9 || updated.Title != "Updated MR" || updated.Body != "Updated description" ||
+			updated.SourceBranch != "feature/offline" || updated.TargetBranch != "main" {
+			t.Fatalf("unexpected updated GitLab Merge Request: %#v", updated)
+		}
+		if got["title"] != "Updated MR" || got["description"] != "Updated description" {
+			t.Fatalf("unexpected GitLab update payload: %#v", got)
+		}
+	})
+}
+
+func TestUpsertReleaseCreatesOrUpdatesByTag(t *testing.T) {
+	t.Run("GitHub create", func(t *testing.T) {
+		var postPayload map[string]any
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer ghp_test" {
+				t.Fatal("release publication must use selected account credential")
+			}
+			switch r.Method + " " + r.URL.Path {
+			case "GET /repos/acme/app/releases/tags/v1.0.0":
+				http.NotFound(w, r)
+			case "POST /repos/acme/app/releases":
+				if err := json.NewDecoder(r.Body).Decode(&postPayload); err != nil {
+					t.Fatal(err)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id": 17, "tag_name": "v1.0.0", "name": postPayload["name"],
+					"body": postPayload["body"], "draft": false, "prerelease": false,
+					"html_url": "https://github.com/acme/app/releases/tag/v1.0.0",
+				})
+			default:
+				t.Fatalf("unexpected GitHub release request: %s %s", r.Method, r.URL.Path)
+			}
+		}))
+		defer server.Close()
+		provider := &Provider{kind: domain.RepositoryProviderGitHub, host: server.URL, base: server.URL, http: server.Client()}
+		release, err := provider.UpsertRelease(context.Background(), "ghp_test",
+			RemoteRepository{Provider: domain.RepositoryProviderGitHub, FullPath: "acme/app", WebURL: "https://github.com/acme/app"},
+			Release{TagName: "v1.0.0", Name: "First release", Body: "Release notes"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if release.ID != "17" || release.TagName != "v1.0.0" || release.Name != "First release" ||
+			release.State != "published" || release.URL != "https://github.com/acme/app/releases/tag/v1.0.0" {
+			t.Fatalf("unexpected created release: %#v", release)
+		}
+		if postPayload["tag_name"] != "v1.0.0" || postPayload["body"] != "Release notes" {
+			t.Fatalf("unexpected create-release payload: %#v", postPayload)
+		}
+	})
+
+	t.Run("GitHub update", func(t *testing.T) {
+		var patched bool
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer ghp_test" {
+				t.Fatal("release update must use selected account credential")
+			}
+			switch r.Method + " " + r.URL.Path {
+			case "GET /repos/acme/app/releases/tags/v2.0.0":
+				_ = json.NewEncoder(w).Encode(map[string]any{"id": 27, "tag_name": "v2.0.0", "name": "Old"})
+			case "PATCH /repos/acme/app/releases/27":
+				patched = true
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id": 27, "tag_name": "v2.0.0", "name": "Updated", "body": "Updated notes",
+					"draft": true, "prerelease": false, "html_url": "https://github.com/acme/app/releases/tag/v2.0.0",
+				})
+			default:
+				t.Fatalf("unexpected GitHub release update request: %s %s", r.Method, r.URL.Path)
+			}
+		}))
+		defer server.Close()
+		provider := &Provider{kind: domain.RepositoryProviderGitHub, host: server.URL, base: server.URL, http: server.Client()}
+		draft := true
+		release, err := provider.UpsertRelease(context.Background(), "ghp_test",
+			RemoteRepository{Provider: domain.RepositoryProviderGitHub, FullPath: "acme/app"},
+			Release{TagName: "v2.0.0", Name: "Updated", Body: "Updated notes", Draft: &draft})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !patched || release.ID != "27" || release.Name != "Updated" || release.State != "draft" {
+			t.Fatalf("existing release was not updated idempotently: patched=%v release=%#v", patched, release)
+		}
+	})
+}
