@@ -310,7 +310,7 @@ assert.ok(
 );
 const paragraphRegression = evaluateTranslationBenchmarkCandidate(
   philosophyFixture,
-  philosophyFixture.proposedPersianReference.replace(/\\n\\s*\\n/g, ' '),
+  philosophyFixture.proposedPersianReference.replace(/\n\s*\n/g, ' '),
 );
 assert.ok(
   paragraphRegression.findings.some((finding) => finding.code === 'paragraph-count'),
