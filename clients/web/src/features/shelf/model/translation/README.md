@@ -32,3 +32,8 @@ The sibling `benchmarks.ts` module contains deterministic source/reference candi
 The Persian references are proposed baselines and are explicitly marked `maintainer-review-required`; they must not be described as peer-reviewed gold translations until a subject-aware reviewer approves them.
 
 The rubric evaluates proposition fidelity, negation/qualification, completeness, terminology consistency, readability and unsupported additions. Deterministic tests can check source alignment, paragraph preservation and required markers. They cannot prove semantic equivalence for arbitrary model output; that still requires human review of sampled translations.
+
+ 
+## Candidate regression gate
+
+`evaluateTranslationBenchmarkCandidate` applies fixture-specific deterministic checks to a candidate Persian translation. It reports empty output, paragraph-count changes, missing required meaning markers and missing preferred glossary equivalents. These are explicit regression signals, not a general semantic metric: a candidate that passes must still be reviewed by a human, and the benchmark report continues to mark every proposed reference as pending maintainer review.
