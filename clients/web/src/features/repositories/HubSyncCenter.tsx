@@ -352,7 +352,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
               {item.result_url && <a className="hub-sync__result" href={item.result_url} target="_blank" rel="noreferrer">Open provider result <ArrowDownToLine size={12}/></a>}
             </div>
             <div className="hub-sync__operation-actions">
-              {(item.status === 'failed' || item.status === 'blocked') && <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => void retry(item)}><RotateCcw size={12}/> Retry</Button>}
+              {(item.status === 'failed' || item.status === 'blocked') && <Button type="button" variant="secondary" disabled={busy} onClick={() => void retry(item)}><RotateCcw size={12}/> Retry</Button>}
               {item.status === 'blocked' && item.type === 'push_branch' && <><Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => void resolve(item, 'rebase')}><GitMerge size={12}/> Rebase</Button><Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => void resolve(item, 'merge')}><GitMerge size={12}/> Merge</Button></>}
               {(item.status === 'failed' || item.status === 'blocked' || item.status === 'queued') && replacements.length > 0 && item.status !== 'queued' && <select aria-label="Reassign provider account" defaultValue="" disabled={busy} onChange={(event) => void reassign(item, event.target.value)}>
                 <option value="">Reassign account…</option>
