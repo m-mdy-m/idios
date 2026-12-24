@@ -932,3 +932,59 @@ func TestForkRepositoryRequiresCredentialAndUsesProviderEndpoint(t *testing.T) {
 		t.Fatalf("unexpected fork result: called=%v fork=%#v", called, fork)
 	}
 }
+
+
+func TestGetPublicRepositoryReturnsProviderConfirmedForkCapability(t *testing.T) {
+	t.Run("GitHub", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/repos/source/project" {
+				t.Fatalf("unexpected public repository request: %s %s", r.Method, r.URL.Path)
+			}
+			if r.Header.Get("Authorization") != "" {
+				t.Fatal("public repository preview must not send account credentials")
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": 10, "name": "project", "full_name": "source/project",
+				"html_url": "https://github.com/source/project", "default_branch": "main",
+				"visibility": "public", "allow_forking": true,
+				"owner": map[string]any{"login": "source"},
+			})
+		}))
+		defer server.Close()
+		p := &Provider{kind: domain.RepositoryProviderGitHub, host: server.URL, base: server.URL, http: server.Client()}
+		item, err := p.GetRepository(context.Background(), "", "", "source/project")
+		if err != nil { t.Fatal(err) }
+		if item.FullPath != "source/project" || !item.ForkSupported {
+			t.Fatalf("expected public repository and provider-approved fork capability: %#v", item)
+		}
+	})
+
+	t.Run("GitLab", func(t *testing.T) {
+		for _, tc := range []struct {
+			level string
+			want bool
+		}{{"enabled", true}, {"private", false}, {"disabled", false}, {"", false}} {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/api/v4/projects/42" {
+					t.Fatalf("unexpected GitLab public repository request: %s %s", r.Method, r.URL.Path)
+				}
+				if r.Header.Get("Authorization") != "" || r.Header.Get("PRIVATE-TOKEN") != "" {
+					t.Fatal("public repository preview must not send account credentials")
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id": 42, "name": "project", "path_with_namespace": "group/project",
+					"web_url": "https://gitlab.com/group/project", "default_branch": "main",
+					"visibility": "public", "forking_access_level": tc.level,
+					"namespace": map[string]any{"full_path": "group"},
+				})
+			}))
+			p := &Provider{kind: domain.RepositoryProviderGitLab, host: server.URL, base: server.URL + "/api/v4", http: server.Client()}
+			item, err := p.GetRepository(context.Background(), "", "42", "group/project")
+			server.Close()
+			if err != nil { t.Fatalf("forking_access_level=%q: %v", tc.level, err) }
+			if item.ForkSupported != tc.want {
+				t.Errorf("forking_access_level=%q capability=%v, want %v", tc.level, item.ForkSupported, tc.want)
+			}
+		}
+	})
+}
