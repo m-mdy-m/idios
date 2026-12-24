@@ -816,3 +816,118 @@ func TestGetCommitRejectsAbbreviatedOrMalformedSHA(t *testing.T) {
 		}
 	}
 }
+
+
+func TestSearchPublicRepositoriesUsesAnonymousProviderSearch(t *testing.T) {
+	t.Run("GitHub", func(t *testing.T) {
+		var gotQuery string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/search/repositories" {
+				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+			}
+			if r.Header.Get("Authorization") != "" {
+				t.Fatalf("public search must not send an account credential")
+			}
+			if r.Header.Get("X-GitHub-Api-Version") != "2022-11-28" {
+				t.Fatalf("missing GitHub API version")
+			}
+			gotQuery = r.URL.Query().Get("q")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]any{{
+					"id": 42, "name": "idios", "full_name": "m-mdy-m/idios",
+					"description": "A local-first workspace", "html_url": "https://github.com/m-mdy-m/idios",
+					"clone_url": "https://github.com/m-mdy-m/idios.git", "ssh_url": "git@github.com:m-mdy-m/idios.git",
+					"default_branch": "main", "language": "Go", "private": false,
+					"open_issues_count": 3, "stargazers_count": 11, "forks_count": 2,
+				}},
+			})
+		}))
+		defer server.Close()
+		p := &Provider{kind: domain.RepositoryProviderGitHub, host: server.URL, base: server.URL, http: server.Client()}
+		items, err := p.SearchPublicRepositories(context.Background(), "idios", 2)
+		if err != nil { t.Fatal(err) }
+		if gotQuery != "idios is:public" { t.Fatalf("unexpected search query: %q", gotQuery) }
+		if len(items) != 1 || items[0].FullPath != "m-mdy-m/idios" || items[0].Visibility != "public" {
+			t.Fatalf("unexpected public search result: %#v", items)
+		}
+		if items[0].Stars == nil || *items[0].Stars != 11 || items[0].Forks == nil || *items[0].Forks != 2 || !items[0].ForkSupported {
+			t.Fatalf("public metadata/capabilities were not mapped: %#v", items[0])
+		}
+	})
+
+	t.Run("GitLab", func(t *testing.T) {
+		var gotQuery url.Values
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/api/v4/projects" {
+				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+			}
+			if r.Header.Get("Authorization") != "" || r.Header.Get("PRIVATE-TOKEN") != "" {
+				t.Fatalf("public GitLab search must not send credentials")
+			}
+			gotQuery = r.URL.Query()
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"id": 9, "name": "idios", "path_with_namespace": "m-mdy-m/idios",
+					"description": "A local-first workspace", "web_url": "https://gitlab.com/m-mdy-m/idios",
+					"http_url_to_repo": "https://gitlab.com/m-mdy-m/idios.git", "default_branch": "main",
+					"visibility": "public", "programming_language": "Go", "open_issues_count": 4,
+					"star_count": 7, "forks_count": 3},
+				{"id": 10, "name": "private", "path_with_namespace": "secret/private", "visibility": "private"},
+			})
+		}))
+		defer server.Close()
+		p := &Provider{kind: domain.RepositoryProviderGitLab, host: server.URL, base: server.URL + "/api/v4", http: server.Client()}
+		items, err := p.SearchPublicRepositories(context.Background(), "idios", 1)
+		if err != nil { t.Fatal(err) }
+		if gotQuery.Get("search") != "idios" || gotQuery.Get("visibility") != "public" || gotQuery.Get("order_by") != "star_count" {
+			t.Fatalf("unexpected GitLab search parameters: %v", gotQuery)
+		}
+		if len(items) != 1 || items[0].Visibility != "public" || items[0].Stars == nil || *items[0].Stars != 7 || items[0].Forks == nil || *items[0].Forks != 3 {
+			t.Fatalf("unexpected GitLab public results: %#v", items)
+		}
+	})
+}
+
+func TestSearchPublicRepositoriesRejectsInvalidInputAndUnsupportedProvider(t *testing.T) {
+	p := &Provider{kind: domain.RepositoryProviderGitHub, host: "https://github.com", base: "https://api.github.com", http: http.DefaultClient}
+	for _, tc := range []struct { query string; page int }{
+		{"", 1}, {"  ", 1}, {strings.Repeat("x", 257), 1}, {"idios", 0}, {"idios", 1001},
+	} {
+		if _, err := p.SearchPublicRepositories(context.Background(), tc.query, tc.page); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("expected invalid input for query=%q page=%d, got %v", tc.query, tc.page, err)
+		}
+	}
+	sourceForge := &Provider{kind: domain.RepositoryProviderSourceForge, host: "https://sourceforge.net", base: "https://sourceforge.net/rest", http: http.DefaultClient}
+	if _, err := sourceForge.SearchPublicRepositories(context.Background(), "idios", 1); !errors.Is(err, domain.ErrUnsupported) {
+		t.Fatalf("SourceForge global search must be explicit as unsupported, got %v", err)
+	}
+}
+
+func TestForkRepositoryRequiresCredentialAndUsesProviderEndpoint(t *testing.T) {
+	var called bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/repos/source/project/forks" {
+			t.Fatalf("unexpected fork request: %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer provider-token" {
+			t.Fatalf("fork must use the selected provider credential")
+		}
+		called = true
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": 77, "name": "project", "full_name": "contributor/project",
+			"html_url": "https://github.com/contributor/project",
+			"clone_url": "https://github.com/contributor/project.git",
+			"ssh_url": "git@github.com:contributor/project.git", "default_branch": "main",
+		})
+	}))
+	defer server.Close()
+	p := &Provider{kind: domain.RepositoryProviderGitHub, host: server.URL, base: server.URL, http: server.Client()}
+	source := RemoteRepository{Provider: domain.RepositoryProviderGitHub, FullPath: "source/project"}
+	if _, err := p.ForkRepository(context.Background(), "", source); !errors.Is(err, domain.ErrPermission) {
+		t.Fatalf("fork must require an account credential, got %v", err)
+	}
+	fork, err := p.ForkRepository(context.Background(), "provider-token", source)
+	if err != nil { t.Fatal(err) }
+	if !called || fork.FullPath != "contributor/project" || fork.ExternalID != "77" || fork.Permission != "admin" {
+		t.Fatalf("unexpected fork result: called=%v fork=%#v", called, fork)
+	}
+}
