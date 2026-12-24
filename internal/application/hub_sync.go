@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"idios/internal/domain"
-	"idios/internal/localgit"
 	"idios/internal/ports"
 	"idios/internal/repositoryhub"
 )
@@ -232,7 +231,9 @@ func (s *HubSyncService) ProcessPending(ctx context.Context, limit int) (int, er
 		if err != nil {
 			return processed, err
 		}
-		err = s.execute(ctx, item)
+		resultNumber, resultURL, executeErr := s.execute(ctx, item)
+		err = executeErr
+		item.ResultNumber, item.ResultURL = resultNumber, resultURL
 		item.UpdatedAt = domain.Now()
 		if err != nil {
 			item.LastError = err.Error()
@@ -257,19 +258,15 @@ func (s *HubSyncService) ProcessPending(ctx context.Context, limit int) (int, er
 	return processed, nil
 }
 
-func (s *HubSyncService) execute(ctx context.Context, item domain.HubSyncOperation) error {
+func (s *HubSyncService) execute(ctx context.Context, item domain.HubSyncOperation) (int, string, error) {
 	token, connection, err := s.hub.ProviderCredential(ctx, item.ConnectionID)
-	if err != nil {
-		return err
-	}
+	if err != nil { return 0, "", err }
 	defer zeroBytes(token)
 	if connection.Provider != item.Provider || !strings.EqualFold(connection.Host, item.Host) || connection.Status != "connected" {
-		return fmt.Errorf("%w: reconnect the matching provider account before retrying this operation", domain.ErrPermission)
+		return 0, "", fmt.Errorf("%w: reconnect the matching provider account before retrying this operation", domain.ErrPermission)
 	}
 	client, err := repositoryhub.New(item.Provider, item.Host)
-	if err != nil {
-		return err
-	}
+	if err != nil { return 0, "", err }
 	remote := repositoryhub.RemoteRepository{
 		Provider: item.Provider, Host: item.Host, ExternalID: item.ExternalID,
 		Namespace: item.Namespace, FullPath: item.FullPath, WebURL: item.WebURL,
@@ -278,62 +275,51 @@ func (s *HubSyncService) execute(ctx context.Context, item domain.HubSyncOperati
 	}
 	remoteURL := strings.TrimSpace(remote.CloneURL)
 	if remoteURL == "" { remoteURL = strings.TrimSpace(remote.CloneSSHURL) }
-	if remoteURL == "" { return fmt.Errorf("%w: linked repository has no provider clone URL", domain.ErrUnsupported) }
-	if err := validateProviderCloneURL(item.Host, remoteURL); err != nil { return err }
-
+	if remoteURL == "" { return 0, "", fmt.Errorf("%w: linked repository has no provider clone URL", domain.ErrUnsupported) }
+	if err := validateProviderCloneURL(item.Host, remoteURL); err != nil { return 0, "", err }
 	switch item.Type {
 	case domain.HubSyncPushBranch:
-		return s.localGit.PublishBranch(ctx, item.LocalRepositoryID, string(item.Provider), remoteURL, string(token), item.LocalBranch, item.RemoteBranch)
+		return 0, "", s.localGit.PublishBranch(ctx, item.LocalRepositoryID, string(item.Provider), remoteURL, string(token), item.LocalBranch, item.RemoteBranch)
 	case domain.HubSyncPushTag:
-		return s.localGit.PublishTag(ctx, item.LocalRepositoryID, string(item.Provider), remoteURL, string(token), item.TagName)
+		return 0, "", s.localGit.PublishTag(ctx, item.LocalRepositoryID, string(item.Provider), remoteURL, string(token), item.TagName)
 	case domain.HubSyncCreateChange:
 		marker := "<!-- idios-sync:" + item.IdempotencyKey + " -->"
 		for page := 1; page <= 10; page++ {
 			changes, listErr := client.ListChanges(ctx, string(token), remote, "all", page)
-			if listErr != nil { return listErr }
+			if listErr != nil { return 0, "", listErr }
 			for _, change := range changes {
-				if strings.Contains(change.Body, marker) {
-					item.ResultNumber, _ = strconv.Atoi(change.ID)
-					item.ResultURL = change.URL
-					return nil
-				}
+				if strings.Contains(change.Body, marker) { return change.Number, change.URL, nil }
 			}
 			if len(changes) < 100 { break }
 		}
 		body := strings.TrimSpace(item.Body)
-		if body != "" { body += "
-
-" }
+		if body != "" { body += "\n\n" }
 		body += marker
 		change, createErr := client.CreateChange(ctx, string(token), remote, item.Title, body, item.RemoteBranch, item.TargetBranch)
 		if createErr != nil {
-			// A provider may create the request but drop the response. Re-query the
-			// idempotency marker once before deciding the operation failed.
 			changes, queryErr := client.ListChanges(ctx, string(token), remote, "all", 1)
 			if queryErr == nil {
 				for _, found := range changes {
-					if strings.Contains(found.Body, marker) { return nil }
+					if strings.Contains(found.Body, marker) { return found.Number, found.URL, nil }
 				}
 			}
-			return createErr
+			return 0, "", createErr
 		}
-		item.ResultNumber, item.ResultURL = change.Number, change.URL
-		return nil
+		return change.Number, change.URL, nil
 	case domain.HubSyncUpdateChange:
-		_, err := client.UpdateChange(ctx, string(token), remote, item.ChangeNumber, item.Title, item.Body)
-		return err
+		change, err := client.UpdateChange(ctx, string(token), remote, item.ChangeNumber, item.Title, item.Body)
+		return change.Number, change.URL, err
 	case domain.HubSyncPublishRelease:
 		draft, prerelease := item.Draft, item.Prerelease
-		_, err := client.UpsertRelease(ctx, string(token), remote, repositoryhub.Release{
+		release, err := client.UpsertRelease(ctx, string(token), remote, repositoryhub.Release{
 			TagName: item.TagName, Name: item.ReleaseName, Body: item.ReleaseNotes,
 			Draft: &draft, Prerelease: &prerelease,
 		})
-		return err
+		return 0, release.URL, err
 	default:
-		return fmt.Errorf("%w: unsupported Hub Sync operation %q", domain.ErrUnsupported, item.Type)
+		return 0, "", fmt.Errorf("%w: unsupported Hub Sync operation %q", domain.ErrUnsupported, item.Type)
 	}
 }
-
 func validateProviderCloneURL(providerHost, cloneURL string) error {
 	hostURL, err := url.Parse(strings.TrimSpace(providerHost))
 	if err != nil || hostURL.Host == "" { return fmt.Errorf("%w: linked provider host is invalid", domain.ErrInvalid) }
