@@ -79,6 +79,9 @@ func (s *HubSyncService) EnqueueBranchPush(ctx context.Context, hubRepositoryID,
 	if err != nil {
 		return domain.HubSyncOperation{}, err
 	}
+	if remote.Provider == domain.RepositoryProviderSourceForge {
+		return domain.HubSyncOperation{}, fmt.Errorf("%w: SourceForge Git publishing is not yet supported by the configured Local Git authentication flow", domain.ErrUnsupported)
+	}
 	localBranch, remoteBranch = strings.TrimSpace(localBranch), strings.TrimSpace(remoteBranch)
 	if err := s.validateLocalBranch(ctx, localRepositoryID, localBranch); err != nil {
 		return domain.HubSyncOperation{}, err
@@ -133,6 +136,9 @@ func (s *HubSyncService) EnqueueTagPush(ctx context.Context, hubRepositoryID, co
 	remote, connection, err := s.resolveTarget(ctx, hubRepositoryID, connectionID)
 	if err != nil {
 		return domain.HubSyncOperation{}, err
+	}
+	if remote.Provider == domain.RepositoryProviderSourceForge {
+		return domain.HubSyncOperation{}, fmt.Errorf("%w: SourceForge Git publishing is not yet supported by the configured Local Git authentication flow", domain.ErrUnsupported)
 	}
 	tags, err := s.localGit.Tags(ctx, localRepositoryID)
 	if err != nil {
