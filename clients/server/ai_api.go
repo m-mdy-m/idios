@@ -393,6 +393,69 @@ func (s *Server) cancelAITask(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "cancellation_requested"})
 }
 
+type aiAgentMemoryInput struct {
+	AgentID string `json:"agent_id,omitempty"`
+	Content string `json:"content"`
+}
+
+func (s *Server) listAIAgentMemories(w http.ResponseWriter, r *http.Request) {
+	manager, err := s.aiManager()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
+		return
+	}
+	writeJSON(w, http.StatusOK, manager.AgentMemories(strings.TrimSpace(r.URL.Query().Get("agent_id"))))
+}
+
+func (s *Server) createAIAgentMemory(w http.ResponseWriter, r *http.Request) {
+	manager, err := s.aiManager()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
+		return
+	}
+	var input aiAgentMemoryInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	memory, err := manager.CreateAgentMemory(input.AgentID, input.Content)
+	if err != nil {
+		writeAIError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, memory)
+}
+
+func (s *Server) updateAIAgentMemory(w http.ResponseWriter, r *http.Request) {
+	manager, err := s.aiManager()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
+		return
+	}
+	var input aiAgentMemoryInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	memory, err := manager.UpdateAgentMemory(r.PathValue("id"), input.Content)
+	if err != nil {
+		writeAIError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, memory)
+}
+
+func (s *Server) deleteAIAgentMemory(w http.ResponseWriter, r *http.Request) {
+	manager, err := s.aiManager()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
+		return
+	}
+	if err := manager.DeleteAgentMemory(r.PathValue("id")); err != nil {
+		writeAIError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
 func (s *Server) listAIAgents(w http.ResponseWriter, r *http.Request) {
 	manager, err := s.aiManager()
 	if err != nil {

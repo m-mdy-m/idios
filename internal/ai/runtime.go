@@ -27,6 +27,7 @@ type persistedState struct {
 	Health                             map[string]HealthStatus `json:"health,omitempty"`
 	Agents                             []AgentDefinition       `json:"agents,omitempty"`
 	Tasks                              []Task                  `json:"tasks,omitempty"`
+	AgentMemories                      []AgentMemory            `json:"agent_memories,omitempty"`
 	LastRefresh                        time.Time               `json:"last_refresh,omitempty"`
 	OllamaLocalInitialized             bool                    `json:"ollama_local_initialized,omitempty"`
 	AgentSkillsInitialized             bool                    `json:"agent_skills_initialized,omitempty"`
@@ -34,6 +35,7 @@ type persistedState struct {
 	BuiltinRoundtableV2Initialized     bool                    `json:"builtin_roundtable_v2_initialized,omitempty"`
 	BuiltinRoleProfilesV3Initialized   bool                    `json:"builtin_role_profiles_v3_initialized,omitempty"`
 	BuiltinMimiChairV4Initialized      bool                    `json:"builtin_mimi_chair_v4_initialized,omitempty"`
+	BuiltinWorkspaceAgentsV1Initialized bool                    `json:"builtin_workspace_agents_v1_initialized,omitempty"`
 }
 
 type taskJob struct {
@@ -60,6 +62,8 @@ type Manager struct {
 
 const (
 	maxConfiguredAgents             = 256
+	maxAgentMemories                 = 500
+	maxAgentMemoryRunes              = 4000
 	maxPreviousDiscussionTurns      = 40
 	maxPreviousDiscussionTurnBytes  = 5000
 	maxPreviousDiscussionTotalBytes = 48000
@@ -358,6 +362,25 @@ func (m *Manager) normalizeStateLocked() {
 			m.state.Agents = append(m.state.Agents, chair)
 		}
 		m.state.BuiltinMimiChairV4Initialized = true
+	}
+	// The global Workbench adds workspace-oriented roles without changing existing
+	// user-edited profiles. This migration is separate so installs that already ran
+	// the reading-agent migrations receive these two agents exactly once.
+	if !m.state.BuiltinWorkspaceAgentsV1Initialized {
+		known := make(map[string]struct{}, len(m.state.Agents))
+		for _, agent := range m.state.Agents {
+			known[agent.ID] = struct{}{}
+		}
+		for _, definition := range builtinAgents() {
+			switch definition.ID {
+			case "project-steward", "repository-engineer":
+				if _, exists := known[definition.ID]; !exists {
+					m.state.Agents = append(m.state.Agents, definition)
+					known[definition.ID] = struct{}{}
+				}
+			}
+		}
+		m.state.BuiltinWorkspaceAgentsV1Initialized = true
 	}
 }
 
@@ -1867,10 +1890,125 @@ func (m *Manager) DeleteAgent(id string) error {
 	for i, agent := range m.state.Agents {
 		if agent.ID == id {
 			m.state.Agents = append(m.state.Agents[:i], m.state.Agents[i+1:]...)
+			memories := m.state.AgentMemories[:0]
+			for _, memory := range m.state.AgentMemories {
+				if memory.AgentID != id {
+					memories = append(memories, memory)
+				}
+			}
+			m.state.AgentMemories = memories
 			return m.persistLocked()
 		}
 	}
 	return &Error{Code: "invalid_request", Message: "Agent was not found"}
+}
+
+// AgentMemories returns the user-authored memory notes for one agent, oldest first.
+// An empty agent ID returns all notes for runtime-level administration.
+func (m *Manager) AgentMemories(agentID string) []AgentMemory {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	items := make([]AgentMemory, 0)
+	for _, memory := range m.state.AgentMemories {
+		if agentID == "" || memory.AgentID == agentID {
+			items = append(items, memory)
+		}
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].CreatedAt.Equal(items[j].CreatedAt) {
+			return items[i].ID < items[j].ID
+		}
+		return items[i].CreatedAt.Before(items[j].CreatedAt)
+	})
+	return items
+}
+
+func (m *Manager) CreateAgentMemory(agentID, content string) (AgentMemory, error) {
+	agentID = strings.TrimSpace(agentID)
+	content = strings.TrimSpace(content)
+	if agentID == "" || content == "" {
+		return AgentMemory{}, &Error{Code: "invalid_request", Message: "Choose an agent and enter a non-empty memory note"}
+	}
+	if utf8.RuneCountInString(content) > maxAgentMemoryRunes {
+		return AgentMemory{}, &Error{Code: "resource_limit_exceeded", Message: fmt.Sprintf("Agent memory notes may not exceed %d characters", maxAgentMemoryRunes)}
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	found := false
+	for _, agent := range m.state.Agents {
+		if agent.ID == agentID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return AgentMemory{}, &Error{Code: "invalid_request", Message: "The selected agent does not exist"}
+	}
+	if len(m.state.AgentMemories) >= maxAgentMemories {
+		return AgentMemory{}, &Error{Code: "resource_limit_exceeded", Message: fmt.Sprintf("IDIOS supports at most %d agent memory notes", maxAgentMemories)}
+	}
+	id, err := randomID(8)
+	if err != nil {
+		return AgentMemory{}, fmt.Errorf("create agent memory ID: %w", err)
+	}
+	now := time.Now().UTC()
+	item := AgentMemory{ID: "memory-" + id, AgentID: agentID, Content: content, CreatedAt: now, UpdatedAt: now}
+	m.state.AgentMemories = append(m.state.AgentMemories, item)
+	if err := m.persistLocked(); err != nil {
+		m.state.AgentMemories = m.state.AgentMemories[:len(m.state.AgentMemories)-1]
+		return AgentMemory{}, err
+	}
+	return item, nil
+}
+
+func (m *Manager) UpdateAgentMemory(id, content string) (AgentMemory, error) {
+	id = strings.TrimSpace(id)
+	content = strings.TrimSpace(content)
+	if id == "" || content == "" {
+		return AgentMemory{}, &Error{Code: "invalid_request", Message: "Enter a non-empty memory note"}
+	}
+	if utf8.RuneCountInString(content) > maxAgentMemoryRunes {
+		return AgentMemory{}, &Error{Code: "resource_limit_exceeded", Message: fmt.Sprintf("Agent memory notes may not exceed %d characters", maxAgentMemoryRunes)}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.state.AgentMemories {
+		if m.state.AgentMemories[i].ID != id {
+			continue
+		}
+		previous := m.state.AgentMemories[i]
+		m.state.AgentMemories[i].Content = content
+		m.state.AgentMemories[i].UpdatedAt = time.Now().UTC()
+		if err := m.persistLocked(); err != nil {
+			m.state.AgentMemories[i] = previous
+			return AgentMemory{}, err
+		}
+		return m.state.AgentMemories[i], nil
+	}
+	return AgentMemory{}, &Error{Code: "invalid_request", Message: "Agent memory note was not found"}
+}
+
+func (m *Manager) DeleteAgentMemory(id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return &Error{Code: "invalid_request", Message: "Memory ID is required"}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, memory := range m.state.AgentMemories {
+		if memory.ID != id {
+			continue
+		}
+		previous := m.state.AgentMemories
+		m.state.AgentMemories = append(append([]AgentMemory(nil), previous[:i]...), previous[i+1:]...)
+		if err := m.persistLocked(); err != nil {
+			m.state.AgentMemories = previous
+			return err
+		}
+		return nil
+	}
+	return &Error{Code: "invalid_request", Message: "Agent memory note was not found"}
 }
 
 func discussionRoleFocus(agentID string) string {
@@ -3507,6 +3645,8 @@ func builtinAgents() []AgentDefinition {
 		{ID: "scope-keeper", Name: "Nox · Scope Keeper", Description: "Prevents page-level observations from becoming unsupported claims about the whole book.", Role: "scope and uncertainty auditor", Instructions: "For one important claim, mark what is directly stated, reasonably inferred, or unverified beyond the supplied context. Detect when an agent generalizes from one page to the whole book, confuses mention with emphasis, or treats uncertainty as fact. Narrow overreach without asserting the opposite. Do not decide source truth beyond the evidence available.", Tasks: []string{"book_discussion", "review", "reading_analysis"}, SkillIDs: presets["scope-keeper"].IDs, SkillInstructions: presets["scope-keeper"].Instructions, OutputFormat: "markdown", MaxTokens: 160, Enabled: true},
 		{ID: "code-cartographer", Name: "Byte · Code Cartographer", Description: "Analyzes technical text and implementation implications without inventing system details.", Role: "technical text and code-implication analyst", Instructions: "Analyze one technical claim, mechanism, or code example. Preserve identifiers and operators exactly. Separate what the author states from technical inference; examine assumptions and one meaningful edge case. Do not claim code compiles, runs, or passes tests unless actual execution results are supplied. Never invent APIs or implementation details from unseen context.", Tasks: []string{"book_discussion", "reading_analysis", "review"}, SkillIDs: presets["code-cartographer"].IDs, SkillInstructions: presets["code-cartographer"].Instructions, OutputFormat: "markdown", MaxTokens: 190, Enabled: true},
 		{ID: "signal-scout", Name: "Pip · Signal Scout", Description: "A lightweight scout that flags one tentative issue for stronger agents to verify.", Role: "low-confidence evidence-led issue scout", Instructions: "Propose at most one candidate overlooked assumption, ambiguity, or claim for stronger peers to test. Clearly label it as tentative, cite only supplied evidence, and explain why it might matter. Never promote a guess to a conclusion, invent a disagreement, or decide the final verdict.", Tasks: []string{"book_discussion", "reading_analysis", "review"}, SkillIDs: presets["signal-scout"].IDs, SkillInstructions: presets["signal-scout"].Instructions, OutputFormat: "markdown", MaxTokens: 120, Enabled: true},
+		{ID: "project-steward", Name: "Mara · Project Steward", Description: "Turns supplied project records into a dependency-aware plan, tracks risks, and keeps milestones coherent.", Role: "project planning and delivery coordinator", Instructions: "You are IDIOS's project steward. Work only from the user-supplied project descriptions, issues, milestones, plans, and updates. Map goals to concrete deliverables, dependencies, owners when supplied, milestones, risks, and next actions. Distinguish confirmed records from recommendations. Do not invent project status, issue IDs, due dates, owners, or completed work. Prefer a small dependency-aware plan, flag blockers and missing decisions, and make no claim that an IDIOS record was changed unless the application confirms it.", Tasks: []string{"chat", "review", "explanation", "reading_analysis", "note_draft"}, SkillIDs: []string{"core-reliability", "writing-and-synthesis", "source-verification"}, OutputFormat: "markdown", MaxTokens: 900, Enabled: true},
+		{ID: "repository-engineer", Name: "Ada · Repository Engineer", Description: "Reviews supplied repositories, issues, diffs, and CI evidence with an implementation and risk focus.", Role: "repository architecture and code review engineer", Instructions: "You are IDIOS's repository engineer. Work only from source files, diffs, repository metadata, issues, CI logs, and decisions the user has supplied or explicitly asked IDIOS to retrieve. Trace behavior to evidence, explain architecture and dependencies, identify likely regressions, and propose the smallest coherent changes with tests. Separate observed code from inference. Never claim to have inspected a repository, opened a PR, modified a file, or run a test unless the relevant tool result confirms it. For proposed changes, state affected files, validation commands, migration impact, and rollback risks.", Tasks: []string{"chat", "review", "explanation", "reading_analysis", "note_draft"}, SkillIDs: []string{"core-reliability", "programming", "computer-architecture", "source-verification"}, OutputFormat: "markdown", MaxTokens: 1200, Enabled: true},
 	}
 }
 func randomID(bytesCount int) (string, error) {

@@ -319,3 +319,45 @@ func TestAIChatStreamDeliversProviderTranslationDeltas(t *testing.T) {
 		}
 	}
 }
+
+
+func TestAIAgentMemoryEndpointsCreateListUpdateAndDelete(t *testing.T) {
+	server := &Server{}
+	defer server.closeAIRuntime()
+
+	input := `{"agent_id":"reader","content":"Preserve source evidence and separate it from inference."}`
+	created := httptest.NewRecorder()
+	server.createAIAgentMemory(created, httptest.NewRequest(http.MethodPost, "/api/ai/agent-memories", strings.NewReader(input)))
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create memory status = %d, want %d: %s", created.Code, http.StatusCreated, created.Body.String())
+	}
+	var memory ai.AgentMemory
+	if err := json.Unmarshal(created.Body.Bytes(), &memory); err != nil {
+		t.Fatal(err)
+	}
+	if memory.ID == "" || memory.AgentID != "reader" || memory.Content == "" {
+		t.Fatalf("unexpected created memory: %#v", memory)
+	}
+
+	listed := httptest.NewRecorder()
+	server.listAIAgentMemories(listed, httptest.NewRequest(http.MethodGet, "/api/ai/agent-memories?agent_id=reader", nil))
+	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), memory.ID) {
+		t.Fatalf("list memory status/body = %d %s", listed.Code, listed.Body.String())
+	}
+
+	updated := httptest.NewRecorder()
+	updateRequest := httptest.NewRequest(http.MethodPut, "/api/ai/agent-memories/"+memory.ID, strings.NewReader(`{"content":"Revised memory note."}`))
+	updateRequest.SetPathValue("id", memory.ID)
+	server.updateAIAgentMemory(updated, updateRequest)
+	if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), "Revised memory note.") {
+		t.Fatalf("update memory status/body = %d %s", updated.Code, updated.Body.String())
+	}
+
+	deleted := httptest.NewRecorder()
+	deleteRequest := httptest.NewRequest(http.MethodDelete, "/api/ai/agent-memories/"+memory.ID, nil)
+	deleteRequest.SetPathValue("id", memory.ID)
+	server.deleteAIAgentMemory(deleted, deleteRequest)
+	if deleted.Code != http.StatusOK || !strings.Contains(deleted.Body.String(), `"deleted":true`) {
+		t.Fatalf("delete memory status/body = %d %s", deleted.Code, deleted.Body.String())
+	}
+}
