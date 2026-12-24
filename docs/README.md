@@ -33,6 +33,7 @@ IDIOS is a local workspace for learning and development. You can use it from the
 | Set up the source tree | [Developer guide](develop/README.md) |
 | Build and run IDIOS | [Build and run](develop/build-and-run.md) |
 | Run the tests and understand the checks | [Testing](develop/testing.md) |
+| Validate Shelf Reader behavior in a real browser | [Shelf Reader validation](develop/shelf-reader-validation.md) |
 | Add a feature without coupling unrelated modules | [Adding a feature](develop/adding-a-feature.md) |
 | Work on the Web client | [Web development](develop/web.md) |
 | Work on Go services and HTTP handlers | [Backend development](develop/backend.md) |
