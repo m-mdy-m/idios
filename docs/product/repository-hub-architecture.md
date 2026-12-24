@@ -35,6 +35,14 @@ The final route names must be reconciled with the current React Router tree befo
 - Pinning, aliases, private notes and collection membership are IDIOS-local preferences.
 - Provider operations are capability-gated. The UI must not show a mutation as available if the adapter cannot perform it.
 
+## Public repository Explore boundary
+
+Public Explore results are ephemeral discovery data, not linked repository records. Public GitHub/GitLab searches must not require or send saved account credentials. Preview reads the provider's public root tree and README without importing the repository. Link is explicit and requires a matching provider connection; Clone creates a separate local Git working copy; Fork must call the selected provider and must be capability- and permission-gated. Never report a simulated fork as successful.
+
+Unauthenticated provider responses may omit optional metadata. Preserve missing counts as unavailable rather than replacing them with zero. GitHub fork availability comes from the repository's `allow_forking` field. GitLab fork availability comes from `forking_access_level`; only an explicit `enabled` value is treated as generally available. Provider errors remain authoritative.
+
+SourceForge Allura's documented REST surface is project/tool scoped and has no documented global public repository-search endpoint. Explore must link to SourceForge's official Directory search until a supported public search contract exists; it must not fabricate SourceForge results.
+
 ## Local Git boundary
 
 The current simulated IDIOS repository workflow model must remain distinct from a real Git working copy. Do not silently map simulated completion records to Git commits.
