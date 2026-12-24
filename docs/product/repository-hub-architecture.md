@@ -74,3 +74,16 @@ The current `CLIEngine` is a desktop backend and requires a system Git executabl
 - #66 — provider-first navigation and dedicated repository pages.
 - #67 — dialog-driven Issues and Change Request workflows.
 - #68 — real Local Git working copies and offline branch/commit workflows.
+
+## Offline provider publishing boundary
+
+The Sync Center writes remote-operation intent to a separate SQLite outbox. Outbox rows intentionally have no foreign keys to linked remote repositories or provider connections: disconnecting an account or unlinking a remote must not cascade-delete queued intent. Each operation stores an immutable remote identity snapshot and a client-generated idempotency key. Repeating the same key with the same intent returns the original row; reusing it for different intent is a conflict.
+
+The outbox state machine is `queued -> running -> succeeded|blocked|failed`, with explicit `discarded` as a user terminal state. An operation is claimed in a write transaction and increments its attempt counter. At service startup and during scheduler ticks, stale `running` operations are recovered to `queued`. Dependent operations are claimable only after their prerequisite succeeds; failed/blocked/discarded prerequisites block dependents.
+
+Provider tokens are decrypted only at execution time and cleared from memory after the operation. Git HTTPS authentication is injected as a process-scoped `http.extraHeader`; credentials must never be written to Git config, URL arguments, logs or the outbox. SSH uses the user's local SSH agent. A publish must verify that the working copy's `origin` host/path matches the remote identity snapshot.
+
+Branch/tag publication uses ordinary non-force Git push. Non-fast-forward rejection is a conflict, not a reason to overwrite remote history. Conflict resolution fetches first and performs an explicit rebase or merge only when the local working tree is clean. The push is re-queued only after the local resolution succeeds.
+
+Change Request creation carries an idempotency marker in its body and checks the provider for an existing marker before creating. Release publication is idempotent by provider tag: GitHub updates the existing release for a tag, GitLab updates the release by tag, otherwise the provider creates it. Provider capabilities remain authoritative; unsupported operations fail explicitly.
+
