@@ -8,6 +8,12 @@ import { createTranslationBenchmarkReport, evaluateTranslationBenchmarkCandidate
 
 const source = 'A careful reader follows the argument. The result is not guaranteed.';
 const readerPageSource = await readFile(new URL('../src/features/shelf/ShelfPDFReaderPage.tsx', import.meta.url), 'utf8');
+const checkScriptSource = await readFile(new URL(import.meta.url), 'utf8');
+assert.equal(
+  (checkScriptSource.match(/from ['\"]node:fs\\/promises['\"]/g) ?? []).length,
+  1,
+  'the Reader check must use a single node:fs/promises import',
+);
 
 assert.ok(
   readerPageSource.includes(String.raw`Reader annotations (supporting context only):\n`),
