@@ -10,25 +10,27 @@ const source = 'A careful reader follows the argument. The result is not guarant
 const readerPageSource = await readFile(new URL('../src/features/shelf/ShelfPDFReaderPage.tsx', import.meta.url), 'utf8');
 const checkScriptSource = await readFile(new URL(import.meta.url), 'utf8');
 assert.equal(
-  (checkScriptSource.match(/from ['\"]node:fs\\/promises['\"]/g) ?? []).length,
+  checkScriptSource.split('\n').filter((line) =>
+    line.includes("from 'node:fs/promises'") || line.includes('from "node:fs/promises"'),
+  ).length,
   1,
   'the Reader check must use a single node:fs/promises import',
 );
 
 assert.ok(
-  readerPageSource.includes(String.raw`Reader annotations (supporting context only):\n`),
+  readerPageSource.includes(String.raw\`Reader annotations (supporting context only):\n\`),
   'annotation context must use a real newline escape in the prompt source',
 );
 assert.ok(
-  !readerPageSource.includes(String.raw`Reader annotations (supporting context only):\\n`),
+  !readerPageSource.includes(String.raw\`Reader annotations (supporting context only):\\n\`),
   'annotation context must not emit a literal backslash-n sequence',
 );
 assert.ok(
-  readerPageSource.includes(String.raw`.filter(Boolean).join('\\n\\n')`),
+  readerPageSource.includes(String.raw\`.filter(Boolean).join('\n\n')\`),
   'prompt sections must be separated by real blank lines',
 );
 assert.ok(
-  !readerPageSource.includes(String.raw`.filter(Boolean).join('\\\\n\\\\n')`),
+  !readerPageSource.includes(String.raw\`.filter(Boolean).join('\\n\\n')\`),
   'prompt assembly must not use double-escaped newline separators',
 );
 assert.ok(!/task:\s*'translation',[\s\S]{0,100}reasoning_effort\s*:/.test(readerPageSource), 'Shelf translation must not force a reasoning/thinking request on the selected model.');
@@ -412,7 +414,7 @@ const readerStyles = await readFile(new URL('../src/features/shelf/components/Sh
 // Structural assertions are a last resort for UI wiring that has no isolated pure helper.
 // Compacting whitespace makes these contracts insensitive to ordinary formatting changes;
 // behavior itself is exercised above through the translation and job-manager APIs.
-const compactSource = (value) => value.replace(/\\s+/g, '');
+const compactSource = (value) => value.replace(/\s+/g, '');
 const compactReaderSource = compactSource(readerSource);
 const compactCompanionSource = compactSource(companionSource);
 const compactPanelStyles = compactSource(panelStyles);
@@ -421,7 +423,7 @@ const compactReaderStyles = compactSource(readerStyles);
 assert.ok(compactReaderSource.includes('translationJobs.subscribe(setTranslationJobSnapshots)'));
 assert.ok(compactReaderSource.includes("requestTranslation(currentPageText,'page',signal,jobID)"));
 const pageTranslationEffect = compactReaderSource.match(
-  /useEffect\\(\\(\\)=>\\{if\\(!translationOpen\\|\\|!currentPageText\\.trim\\(\\)\\|\\|!pdf\\|\\|!translationModel\\)return;[\\s\\S]*?\\},\\[([^\\]]+)\\]\\);/,
+  /useEffect\(\(\)=>\{if\(!translationOpen\|\|!currentPageText\.trim\(\)\|\|!pdf\|\|!translationModel\)return;[\s\S]*?\},\[([^\]]+)\]\);/,
 );
 assert.ok(pageTranslationEffect, 'the page translation effect must remain discoverable as a focused lifecycle block');
 assert.match(pageTranslationEffect[1], /translationOpen/, 'opening the companion after mount must re-run the page effect');
