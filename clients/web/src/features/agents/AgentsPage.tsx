@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Bot, BrainCircuit, ChevronRight, CirclePlus, MessageSquare, Plus, Save, Send, ShieldCheck, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { Bot, BrainCircuit, ChevronRight, CirclePlus, MessageSquare, Plus, Save, Search, Send, ShieldCheck, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { api, type AIAgent, type AIAgentMemory, type AIStatus, type AIRuntimeConfig } from '@/lib/api';
 import { READING_SKILLS } from '@/features/reading-skills';
 import { Badge, Button, Card, EmptyState, Field, LoadingState, PageHeading } from '@/design-system';
@@ -9,14 +9,113 @@ type Scope = 'workspace' | 'books' | 'repositories' | 'notes' | 'knowledge-graph
 type RunMode = 'single' | 'panel';
 type ChatMessage = { id: string; role: 'user' | 'assistant'; content: string; created_at: string };
 type Conversation = { id: string; agent_id: string; title: string; scope: Scope; messages: ChatMessage[]; updated_at: string };
+type ContextSource = { id: string; label: string; summary: string; load: () => Promise<string> };
+const MAX_ATTACHED_CONTEXT = 32000;
+function boundedJSON(value: unknown, limit = 12000): string {
+  const serialized = JSON.stringify(value, null, 2);
+  return serialized.length > limit ? serialized.slice(0, limit) + String.fromCharCode(10) + '…[context truncated to stay within the request limit]' : serialized;
+}
+async function listContextSources(scope: Scope): Promise<ContextSource[]> {
+  switch (scope) {
+    case 'workspace': {
+      const dashboard = await api.dashboard();
+      return [{
+        id: 'workspace:overview',
+        label: 'Workspace overview',
+        summary: `${dashboard.repositories.length} repositories · ${dashboard.issues.length} issues · ${dashboard.projects.length} projects · ${dashboard.notes.length} notes`,
+        load: async () => boundedJSON({
+          profile: dashboard.profile, metrics: dashboard.metrics, repositories: dashboard.repositories,
+          issues: dashboard.issues, projects: dashboard.projects, notes: dashboard.notes,
+        }, MAX_ATTACHED_CONTEXT),
+      }];
+    }
+    case 'books': {
+      const shelf = await api.shelf();
+      return shelf.books.map((book) => ({
+        id: 'book:' + book.id,
+        label: book.title,
+        summary: [book.reading_status, book.total_pages ? `page ${book.current_page}/${book.total_pages}` : '', book.tags.join(', ')].filter(Boolean).join(' · ') || 'Shelf book',
+        load: async () => {
+          const [readme, annotations, notes, asks] = await Promise.allSettled([
+            api.shelfReadme(book.id), api.shelfAnnotations(book.id), api.shelfBookNotes(book.id), api.shelfBookAsks(book.id),
+          ]);
+          return boundedJSON({
+            book,
+            readme: readme.status === 'fulfilled' ? readme.value.content : undefined,
+            annotations: annotations.status === 'fulfilled' ? annotations.value : [],
+            notes: notes.status === 'fulfilled' ? notes.value : [],
+            openQuestions: asks.status === 'fulfilled' ? asks.value : [],
+            unavailableSources: [
+              readme.status === 'rejected' ? 'optional README' : '',
+              annotations.status === 'rejected' ? 'annotations' : '',
+              notes.status === 'rejected' ? 'book notes' : '',
+              asks.status === 'rejected' ? 'book questions' : '',
+            ].filter(Boolean),
+          }, MAX_ATTACHED_CONTEXT);
+        },
+      }));
+    }
+    case 'repositories': {
+      const repositories = await api.repositories();
+      return repositories.map((repository) => ({
+        id: 'repository:' + repository.id,
+        label: repository.name,
+        summary: repository.description || 'Local IDIOS repository',
+        load: async () => {
+          const files = await api.repositoryFiles(repository.id);
+          const selectedFiles = files.slice(0, 12).map((file) => ({ path: file.path, content: file.content.slice(0, 2400) }));
+          return boundedJSON({
+            repository, files: selectedFiles, omittedFileCount: Math.max(0, files.length - selectedFiles.length),
+            note: 'Only the first 12 files are included; each file is individually truncated. Attach specific excerpts manually for deeper review.',
+          }, MAX_ATTACHED_CONTEXT);
+        },
+      }));
+    }
+    case 'notes': {
+      const notes = await api.notes();
+      return notes.map((note) => ({
+        id: 'note:' + note.id,
+        label: note.title || 'Untitled note',
+        summary: note.content.slice(0, 150).replace(/\s+/g, ' '),
+        load: async () => boundedJSON(note, MAX_ATTACHED_CONTEXT),
+      }));
+    }
+    case 'knowledge-graph': {
+      const graph = await api.graph();
+      return [{
+        id: 'knowledge-graph:all',
+        label: 'Knowledge graph',
+        summary: `${graph.nodes.length} nodes · ${graph.edges.length} relationships`,
+        load: async () => boundedJSON(graph, MAX_ATTACHED_CONTEXT),
+      }];
+    }
+    case 'projects': {
+      const projects = await api.projects();
+      return projects.map((project) => ({
+        id: 'project:' + project.id,
+        label: project.name,
+        summary: project.description || 'IDIOS project',
+        load: async () => {
+          const [issues, repositories] = await Promise.allSettled([
+            api.projectIssues(project.id), api.projectRepositories(project.id),
+          ]);
+          return boundedJSON({
+            project, issues: issues.status === 'fulfilled' ? issues.value : [],
+            repositories: repositories.status === 'fulfilled' ? repositories.value : [],
+          }, MAX_ATTACHED_CONTEXT);
+        },
+      }));
+    }
+  }
+}
 const STORAGE_KEY = 'idios.agent-workbench.v1';
 const scopes: { id: Scope; label: string; description: string }[] = [
-  { id: 'workspace', label: 'Whole workspace', description: 'General questions. No workspace records are attached automatically.' },
-  { id: 'books', label: 'Books & Shelf', description: 'Paste passages, annotations, or book notes into shared context.' },
-  { id: 'repositories', label: 'Repositories', description: 'Paste repository files, diffs, issues, or PR context.' },
-  { id: 'notes', label: 'Notes', description: 'Paste the notes or excerpts you want the agent to use.' },
-  { id: 'knowledge-graph', label: 'Knowledge graph', description: 'Paste graph nodes, edges, or concept descriptions.' },
-  { id: 'projects', label: 'Projects', description: 'Paste project status, tasks, and milestones.' },
+  { id: 'workspace', label: 'Whole workspace', description: 'Workspace overview, repository, issue, project, and note summaries. Choose the sources to attach.' },
+  { id: 'books', label: 'Books & Shelf', description: 'Select a Shelf book to attach its metadata, README, saved highlights, notes, and questions.' },
+  { id: 'repositories', label: 'Repositories', description: 'Select a local repository to attach its metadata and a bounded sample of stored files.' },
+  { id: 'notes', label: 'Notes', description: 'Select notes to attach their full saved content.' },
+  { id: 'knowledge-graph', label: 'Knowledge graph', description: 'Attach a bounded snapshot of the workspace knowledge graph and its relationships.' },
+  { id: 'projects', label: 'Projects', description: 'Select a project to attach its description, linked issues, and linked repositories.' },
 ];
 const nowISO = () => new Date().toISOString();
 const localID = (prefix: string) => prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
@@ -78,6 +177,10 @@ export function AgentsPage() {
   const [runMode, setRunMode] = useState<RunMode>('single');
   const [scope, setScope] = useState<Scope>('workspace');
   const [context, setContext] = useState('');
+  const [contextSources, setContextSources] = useState<ContextSource[]>([]);
+  const [selectedContextIDs, setSelectedContextIDs] = useState<string[]>([]);
+  const [loadingContext, setLoadingContext] = useState(false);
+  const [attachingContext, setAttachingContext] = useState(false);
   const [message, setMessage] = useState('');
   const [memoryDraft, setMemoryDraft] = useState('');
   const [loading, setLoading] = useState(true);
@@ -215,12 +318,47 @@ export function AgentsPage() {
       setError(cause instanceof Error ? cause.message : 'Could not delete this agent memory.');
     }
   }
+  async function browseContext() {
+    setLoadingContext(true); setError(''); setNotice('');
+    setContextSources([]); setSelectedContextIDs([]);
+    try {
+      const sources = await listContextSources(scope);
+      setContextSources(sources);
+      setNotice(sources.length ? `Found ${sources.length} selectable source(s). Nothing is sent until you attach your selection.` : 'No records were found in this module.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load records from this IDIOS module.');
+    } finally { setLoadingContext(false); }
+  }
+  function toggleContextSource(id: string) {
+    setSelectedContextIDs((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  }
+  async function attachSelectedContext() {
+    const newline = String.fromCharCode(10);
+    const failedSources: string[] = [];
+    const selected = contextSources.filter((source) => selectedContextIDs.includes(source.id));
+    if (!selected.length) return;
+    setAttachingContext(true); setError('');
+    try {
+      const sections = await Promise.all(selected.map(async (source) => {
+        try {
+          return '## ' + source.label + newline + source.summary + newline + newline + await source.load();
+        } catch (cause) {
+          failedSources.push(source.label);
+          return '## ' + source.label + newline + 'Source could not be loaded: ' + (cause instanceof Error ? cause.message : 'unknown error');
+        }
+      }));
+      const existing = context.trim();
+      const combined = [existing, ...sections].filter(Boolean).join(newline + newline + '---' + newline + newline);
+      setContext(combined.slice(0, MAX_ATTACHED_CONTEXT));
+      setNotice(`Attached ${selected.length - failedSources.length} source(s) as read-only context.${failedSources.length ? ' Failed: ' + failedSources.join(', ') + '.' : ''}${combined.length > MAX_ATTACHED_CONTEXT ? ' The total was truncated to the 32,000-character limit.' : ''}`);
+    } finally { setAttachingContext(false); }
+  }
   function setConversationMessages(id: string, updater: (items: ChatMessage[]) => ChatMessage[]) {
     setConversations((current) => current.map((item) => item.id === id ? { ...item, messages: updater(item.messages), updated_at: nowISO() } : item));
   }
   function chatRequest(agent: AIAgent, history: ChatMessage[], userText: string) {
     const route = routeForAgent(agent, config, status);
-    const system = systemPrompt(agent, memories, scope, context) + '\n\n## Conversation continuity\nUse the prior turns below as conversation context. Correct earlier mistakes when needed; do not treat your earlier answer as evidence.';
+    const system = systemPrompt(agent, memories, scope, context.slice(0, MAX_ATTACHED_CONTEXT)) + '\n\n## Conversation continuity\nUse the prior turns below as conversation context. Correct earlier mistakes when needed; do not treat your earlier answer as evidence.';
     return {
       ...route,
       task: 'chat',
@@ -332,12 +470,30 @@ export function AgentsPage() {
           <Card className="agents-chat">
             <div className="agents-chat-heading"><div><span className="eyebrow">WORKSPACE SESSION</span><h2>{activeConversation?.title || 'New conversation'}</h2><p>{activeConversation ? 'Saved locally · updated ' + new Date(activeConversation.updated_at).toLocaleString() : 'Start a new thread with this agent.'}</p></div><div className="agents-chat-heading-actions"><Button className="agents-button--small" variant="secondary" onClick={newConversation}><Plus size={14} /> New thread</Button><select aria-label="Conversation history" value={conversationID} onChange={(event) => setConversationID(event.target.value)}><option value="">Current / new</option>{conversations.filter((item) => item.agent_id === selectedAgent.id).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></div></div>
             <div className="agents-context-bar">
-              <label><span>Working scope</span><select value={scope} onChange={(event) => setScope(event.target.value as Scope)}>{scopes.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}</select></label>
+              <label><span>Working scope</span><select value={scope} onChange={(event) => { setScope(event.target.value as Scope); setContextSources([]); setSelectedContextIDs([]); }}><option value="workspace">Whole workspace</option><option value="books">Books & Shelf</option><option value="repositories">Repositories</option><option value="notes">Notes</option><option value="knowledge-graph">Knowledge graph</option><option value="projects">Projects</option></select></label>
               <label><span>Execution</span><select value={runMode} onChange={(event) => setRunMode(event.target.value as RunMode)}><option value="single">Single agent</option><option value="panel">Parallel review panel</option></select></label>
-              <span className="agents-context-note"><ShieldCheck size={14} /> Local-first runtime policy applies</span>
+              <span className="agents-context-note"><ShieldCheck size={14} /> Read-only · explicit selection</span>
             </div>
             {runMode === 'panel' && <div className="agents-panel-roster"><Users size={15} /><strong>Parallel panel</strong><span>Independent agents receive the same prompt and context.</span>{selectedPanelAgents.map((agent) => <Badge key={agent.id}>{agent.name}</Badge>)}</div>}
-            <Field label="Context to attach" hint="IDIOS module data is not read automatically yet. Paste the exact note, passage, repository excerpt, or graph data to share with this run."><textarea className="agents-context-input" rows={3} value={context} onChange={(event) => setContext(event.target.value)} placeholder="Paste selected text, a diff, a note, graph nodes, or project details…" /></Field>
+            <div className="agents-context-browser">
+              <div className="agents-context-browser__heading">
+                <div><strong>Choose IDIOS context</strong><p>Browse real records in this module. Only checked sources are attached to the model request.</p></div>
+                <Button className="agents-button--small" variant="secondary" onClick={() => void browseContext()} loading={loadingContext}><Search size={14} /> Browse records</Button>
+              </div>
+              {contextSources.length > 0 && <>
+                <div className="agents-context-sources">
+                  {contextSources.map((source) => <label key={source.id} className="agents-context-source">
+                    <input type="checkbox" checked={selectedContextIDs.includes(source.id)} onChange={() => toggleContextSource(source.id)} />
+                    <span><strong>{source.label}</strong><small>{source.summary}</small></span>
+                  </label>)}
+                </div>
+                <div className="agents-context-browser__actions">
+                  <span>{selectedContextIDs.length} selected of {contextSources.length}</span>
+                  <Button className="agents-button--small" onClick={() => void attachSelectedContext()} loading={attachingContext} disabled={!selectedContextIDs.length}><Plus size={14} /> Attach selected</Button>
+                </div>
+              </>}
+            </div>
+            <Field label="Context sent with this run" hint={`Read-only source snapshots plus any text you add manually. Maximum ${MAX_ATTACHED_CONTEXT.toLocaleString()} characters per request.`}><textarea className="agents-context-input" rows={5} value={context} onChange={(event) => setContext(event.target.value.slice(0, MAX_ATTACHED_CONTEXT))} placeholder="Browse module records above, or paste a passage, diff, note, or graph excerpt…" /></Field>
             <div className="agents-message-list" aria-live="polite">
               {activeConversation?.messages.map((item) => <article className={'agents-message agents-message--' + item.role} key={item.id}><span className="agents-message-label">{item.role === 'user' ? 'YOU' : selectedAgent.name.toUpperCase()}</span><div className="agents-message-content">{item.content || (busy ? 'Thinking…' : '')}</div></article>)}
               {!activeConversation?.messages.length && <div className="agents-empty-chat"><MessageSquare size={22} /><strong>Start with a question or task</strong><p>Choose a workspace scope, attach only the context you intend to share, and ask this agent for an analysis or a second opinion.</p></div>}
