@@ -138,12 +138,14 @@ func (s *Store) EnqueueHubSyncOperation(ctx context.Context, item domain.HubSync
 		return domain.HubSyncOperation{}, err
 	}
 	existing := hubSyncOperationFrom(row)
-	if existing.LocalRepositoryID != item.LocalRepositoryID || existing.Type != item.Type ||
-		existing.Provider != item.Provider || existing.Host != item.Host || existing.ExternalID != item.ExternalID ||
-		existing.LocalBranch != item.LocalBranch || existing.RemoteBranch != item.RemoteBranch ||
-		existing.TargetBranch != item.TargetBranch || existing.ChangeNumber != item.ChangeNumber ||
-		existing.Title != item.Title || existing.Body != item.Body || existing.TagName != item.TagName ||
-		existing.ReleaseName != item.ReleaseName || existing.ReleaseNotes != item.ReleaseNotes {
+	if existing.LocalRepositoryID != item.LocalRepositoryID || existing.HubRepositoryID != item.HubRepositoryID ||
+		existing.ConnectionID != item.ConnectionID || existing.DependsOnID != item.DependsOnID ||
+		existing.Type != item.Type || existing.Provider != item.Provider || existing.Host != item.Host ||
+		existing.ExternalID != item.ExternalID || existing.LocalBranch != item.LocalBranch ||
+		existing.RemoteBranch != item.RemoteBranch || existing.TargetBranch != item.TargetBranch ||
+		existing.ChangeNumber != item.ChangeNumber || existing.Title != item.Title || existing.Body != item.Body ||
+		existing.TagName != item.TagName || existing.ReleaseName != item.ReleaseName ||
+		existing.ReleaseNotes != item.ReleaseNotes || existing.Draft != item.Draft || existing.Prerelease != item.Prerelease {
 		return domain.HubSyncOperation{}, fmt.Errorf("%w: idempotency key is already assigned to a different operation", domain.ErrConflict)
 	}
 	return existing, nil
