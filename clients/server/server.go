@@ -167,8 +167,8 @@ func (s *Server) Run(ctx context.Context) error {
 }
 
 func (s *Server) runScheduler(ctx context.Context) {
-	// Jobs respect the configured polling interval. Quote reminders are due-time based,
-	// so a small scheduler tick keeps them independent of whether the Web client is open.
+	// Scheduled jobs, plan reminders and quote reminders run in this headless server loop.
+	// The short tick bounds reminder latency independently of Web client visibility.
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -234,6 +234,10 @@ func (s *Server) notificationSnapshot(ctx context.Context) map[string]struct{} {
 // native notification adapter. The SQLite inbox remains the durable source of truth if delivery
 // fails or the platform has no notification service.
 func (s *Server) deliverNewNotifications(ctx context.Context, previous map[string]struct{}) {
+	if previous == nil {
+		// The pre-pass snapshot failed. Do not risk replaying old inbox entries as fresh alerts.
+		return
+	}
 	items, err := s.app.ListNotifications(ctx, 500)
 	if err != nil {
 		diagnostics.Write("ERROR", "load scheduled notifications for desktop delivery: "+err.Error(), s.debugEnabled())
