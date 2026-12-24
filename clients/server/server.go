@@ -237,29 +237,69 @@ func (s *Server) notificationSnapshot(ctx context.Context) map[string]struct{} {
 	return ids
 }
 
-// deliverNewNotifications forwards only newly persisted scheduled-job notifications to the
-// native notification adapter. The SQLite inbox remains the durable source of truth if delivery
-// fails or the platform has no notification service.
+const pendingNativeNotificationsSetting = "notifications.native_pending.v1"
+
+type pendingNativeNotification struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
+
+// deliverNewNotifications retries the durable native-delivery outbox and adds notifications
+// created by the current due-job pass. A failed OS notification remains queued across restarts.
 func (s *Server) deliverNewNotifications(ctx context.Context, previous map[string]struct{}) {
-	if previous == nil {
-		// The pre-pass snapshot failed. Do not risk replaying old inbox entries as fresh alerts.
-		return
-	}
-	items, err := s.app.ListNotifications(ctx, 500)
+	pending := make([]pendingNativeNotification, 0)
+	raw, err := s.app.GetAppSetting(ctx, pendingNativeNotificationsSetting)
 	if err != nil {
-		diagnostics.Write("ERROR", "load scheduled notifications for desktop delivery: "+err.Error(), s.debugEnabled())
+		diagnostics.Write("WARN", "load pending native notifications: "+err.Error(), s.debugEnabled())
+	} else if strings.TrimSpace(raw) != "" {
+		if decodeErr := json.Unmarshal([]byte(raw), &pending); decodeErr != nil {
+			diagnostics.Write("ERROR", "decode pending native notifications: "+decodeErr.Error(), s.debugEnabled())
+			pending = nil
+		}
+	}
+
+	seen := make(map[string]struct{}, len(pending))
+	for _, item := range pending {
+		seen[item.ID] = struct{}{}
+	}
+	if previous != nil {
+		items, listErr := s.app.ListNotifications(ctx, 500)
+		if listErr != nil {
+			diagnostics.Write("ERROR", "load scheduled notifications for desktop delivery: "+listErr.Error(), s.debugEnabled())
+		} else {
+			for _, item := range items {
+				if _, existed := previous[item.ID]; existed {
+					continue
+				}
+				if _, queued := seen[item.ID]; queued {
+					continue
+				}
+				pending = append(pending, pendingNativeNotification{
+					ID: item.ID, Title: "IDIOS · " + item.Title, Body: item.Body,
+				})
+				seen[item.ID] = struct{}{}
+			}
+		}
+	}
+
+	if s.sendDesktopNotification == nil {
 		return
 	}
-	for _, item := range items {
-		if _, existed := previous[item.ID]; existed {
-			continue
-		}
-		if s.sendDesktopNotification == nil {
-			continue
-		}
-		if err := s.sendDesktopNotification(ctx, "IDIOS · "+item.Title, item.Body); err != nil {
+	remaining := make([]pendingNativeNotification, 0, len(pending))
+	for _, item := range pending {
+		if err := s.sendDesktopNotification(ctx, item.Title, item.Body); err != nil {
 			diagnostics.Write("WARN", "native reminder notification failed: "+err.Error(), s.debugEnabled())
+			remaining = append(remaining, item)
 		}
+	}
+	encoded, err := json.Marshal(remaining)
+	if err != nil {
+		diagnostics.Write("ERROR", "encode pending native notifications: "+err.Error(), s.debugEnabled())
+		return
+	}
+	if err := s.app.SetAppSetting(ctx, pendingNativeNotificationsSetting, string(encoded)); err != nil {
+		diagnostics.Write("ERROR", "save pending native notifications: "+err.Error(), s.debugEnabled())
 	}
 }
 
