@@ -331,7 +331,7 @@ const referenceNumberRegression = evaluateTranslationBenchmarkCandidate(
   philosophyFixture.proposedPersianReference.replace('بند ۹', 'بند ۱۰'),
 );
 assert.ok(referenceNumberRegression.findings.some((finding) => finding.code === 'missing-meaning-marker'), 'changed section references must be flagged');
-const rawlsSentences = philosophyFixture.proposedPersianReference.split(/(?<=[.!؟?])\\s+/u);
+const rawlsSentences = philosophyFixture.proposedPersianReference.split(/(?<=[.!؟?])\s+/u);
 const omittedSentence = evaluateTranslationBenchmarkCandidate(
   philosophyFixture,
   rawlsSentences.slice(1).join(' '),
