@@ -18,19 +18,19 @@ assert.equal(
 );
 
 assert.ok(
-  readerPageSource.includes(String.raw\`Reader annotations (supporting context only):\n\`),
+  readerPageSource.includes("Reader annotations (supporting context only):\\n"),
   'annotation context must use a real newline escape in the prompt source',
 );
 assert.ok(
-  !readerPageSource.includes(String.raw\`Reader annotations (supporting context only):\\n\`),
+  !readerPageSource.includes("Reader annotations (supporting context only):\\\\n"),
   'annotation context must not emit a literal backslash-n sequence',
 );
 assert.ok(
-  readerPageSource.includes(String.raw\`.filter(Boolean).join('\n\n')\`),
+  readerPageSource.includes(".filter(Boolean).join('\\n\\n')"),
   'prompt sections must be separated by real blank lines',
 );
 assert.ok(
-  !readerPageSource.includes(String.raw\`.filter(Boolean).join('\\n\\n')\`),
+  !readerPageSource.includes(".filter(Boolean).join('\\\\n\\\\n')"),
   'prompt assembly must not use double-escaped newline separators',
 );
 assert.ok(!/task:\s*'translation',[\s\S]{0,100}reasoning_effort\s*:/.test(readerPageSource), 'Shelf translation must not force a reasoning/thinking request on the selected model.');
