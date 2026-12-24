@@ -199,6 +199,35 @@ func (s *HubSyncService) Discard(ctx context.Context, id string) error {
 	return s.store.DiscardHubSyncOperation(ctx, id)
 }
 
+func (s *HubSyncService) ResolveConflict(ctx context.Context, id, strategy string) (domain.HubSyncOperation, error) {
+	item, err := s.store.GetHubSyncOperation(ctx, id)
+	if err != nil {
+		return domain.HubSyncOperation{}, err
+	}
+	if item.Status != domain.HubSyncBlocked || item.Type != domain.HubSyncPushBranch {
+		return domain.HubSyncOperation{}, fmt.Errorf("%w: only a blocked branch push can be resolved with rebase or merge", domain.ErrInvalidTransition)
+	}
+	token, connection, err := s.hub.ProviderCredential(ctx, item.ConnectionID)
+	if err != nil {
+		return domain.HubSyncOperation{}, err
+	}
+	defer zeroBytes(token)
+	if connection.Provider != item.Provider || !strings.EqualFold(connection.Host, item.Host) || connection.Status != "connected" {
+		return domain.HubSyncOperation{}, fmt.Errorf("%w: reconnect the matching provider account before resolving the conflict", domain.ErrPermission)
+	}
+	remoteURL := strings.TrimSpace(item.CloneURL)
+	if remoteURL == "" {
+		remoteURL = strings.TrimSpace(item.CloneSSHURL)
+	}
+	if err := validateProviderCloneURL(item.Host, remoteURL); err != nil {
+		return domain.HubSyncOperation{}, err
+	}
+	if err := s.localGit.ResolvePublishConflict(ctx, item.LocalRepositoryID, string(item.Provider), remoteURL, string(token), item.LocalBranch, item.RemoteBranch, strategy); err != nil {
+		return domain.HubSyncOperation{}, err
+	}
+	return s.store.RetryHubSyncOperation(ctx, item.ID)
+}
+
 func (s *HubSyncService) ReassignConnection(ctx context.Context, id, connectionID string) (domain.HubSyncOperation, error) {
 	item, err := s.store.GetHubSyncOperation(ctx, id)
 	if err != nil {
