@@ -93,19 +93,34 @@ async function listContextSources(scope: Scope): Promise<ContextSource[]> {
             .filter((item) => item.type === 'blob' && item.size >= 0 && item.size <= 64000)
             .slice(0, 8);
           const results = await Promise.allSettled(candidateFiles.map((file) => api.hubFile(repository.id, file.path, branch)));
-          const fileContents = results.flatMap((result, index) => {
+          const fileContents: Array<{
+            path: string;
+            size?: number;
+            encoding?: string;
+            content?: string;
+            unavailable?: string;
+          }> = [];
+          results.forEach((result, index) => {
             if (result.status !== 'fulfilled') {
-              return [{ path: candidateFiles[index].path, unavailable: 'Could not load this file through the connected provider API.' }];
+              fileContents.push({
+                path: candidateFiles[index].path,
+                unavailable: 'Could not load this file through the connected provider API.',
+              });
+              return;
             }
             if (result.value.encoding === 'base64') {
-              return [{ path: result.value.path, unavailable: 'Binary/base64 content is omitted from agent context.' }];
+              fileContents.push({
+                path: result.value.path,
+                unavailable: 'Binary/base64 content is omitted from agent context.',
+              });
+              return;
             }
-            return [{
+            fileContents.push({
               path: result.value.path,
               size: result.value.size,
               encoding: result.value.encoding,
               content: result.value.content.slice(0, 2400),
-            }];
+            });
           });
           return boundedJSON({
             repository,
