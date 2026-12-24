@@ -87,6 +87,13 @@ type File struct {
 	Encoding     string `json:"encoding"`
 }
 
+type RepositoryPreview struct {
+	Repository      RemoteRepository `json:"repository"`
+	Tree            TreePage         `json:"tree"`
+	Readme          *File            `json:"readme,omitempty"`
+	ReadmeTruncated bool             `json:"readme_truncated,omitempty"`
+}
+
 type CommitStats struct {
 	Additions int `json:"additions"`
 	Deletions int `json:"deletions"`
@@ -454,7 +461,7 @@ func (p *Provider) request(ctx context.Context, token, method, path string, quer
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	if p.kind == domain.RepositoryProviderGitLab {
+	if p.kind == domain.RepositoryProviderGitLab && token != "" {
 		req.Header.Set("PRIVATE-TOKEN", token)
 	}
 	if p.kind == domain.RepositoryProviderGitHub {
