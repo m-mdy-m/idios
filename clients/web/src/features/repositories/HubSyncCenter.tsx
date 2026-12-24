@@ -54,6 +54,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
   const [tags, setTags] = useState<LocalGitTag[]>([]);
   const [localRepositoryID, setLocalRepositoryID] = useState('');
   const [remoteRepositoryID, setRemoteRepositoryID] = useState('');
+  const [syncConnectionID, setSyncConnectionID] = useState('');
   const [localBranch, setLocalBranch] = useState('');
   const [remoteBranch, setRemoteBranch] = useState('');
   const [targetBranch, setTargetBranch] = useState('');
@@ -140,6 +141,16 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
 
   useEffect(() => {
     if (!selectedRemote) {
+      setSyncConnectionID('');
+      return;
+    }
+    setSyncConnectionID((current) => matchingConnections.some((item) => item.id === current)
+      ? current
+      : matchingConnections.find((item) => item.id === selectedRemote.connection_id)?.id ?? matchingConnections[0]?.id ?? '');
+  }, [selectedRemote?.id, selectedRemote?.connection_id, matchingConnections]);
+
+  useEffect(() => {
+    if (!selectedRemote) {
       setRemoteBranch('');
       setTargetBranch('');
       return;
@@ -177,6 +188,7 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
     await perform(async () => {
       await api.enqueueHubSyncBranch({
         hub_repository_id: selectedRemote.id,
+        connection_id: syncConnectionID,
         local_repository_id: selectedLocal.id,
         local_branch: localBranch.trim(),
         remote_branch: remoteBranch.trim(),
@@ -324,12 +336,18 @@ export function HubSyncCenter({ compact = false }: SyncCenterProps) {
           <Field label="Remote branch">
             <input value={remoteBranch} onChange={(event) => setRemoteBranch(event.target.value)} placeholder={localBranch || 'feature/branch'} disabled={busy}/>
           </Field>
+          <Field label="Provider account">
+            <select value={syncConnectionID} onChange={(event) => setSyncConnectionID(event.target.value)} disabled={busy || !matchingConnections.length}>
+              <option value="">Choose connected account…</option>
+              {matchingConnections.map((item) => <option key={item.id} value={item.id}>{item.account_name} · {item.display_name}</option>)}
+            </select>
+          </Field>
           <Field label="Target branch">
             <input value={targetBranch} onChange={(event) => setTargetBranch(event.target.value)} placeholder={selectedRemote?.default_branch || 'main'} disabled={busy || !selectedRemote}/>
           </Field>
         </div>
         <div className="hub-sync__compose-actions">
-          <Button type="button" variant="secondary" disabled={busy || !selectedLocal || !selectedRemote || selectedRemote.provider === 'sourceforge' || !localBranch || !remoteBranch.trim() || matchingConnections.length === 0} onClick={() => void queueBranchPush()}><GitBranch size={13}/> Queue branch push</Button>
+          <Button type="button" variant="secondary" disabled={busy || !selectedLocal || !selectedRemote || selectedRemote.provider === 'sourceforge' || !localBranch || !remoteBranch.trim() || !syncConnectionID} onClick={() => void queueBranchPush()}><GitBranch size={13}/> Queue branch push</Button>
         </div>
 
         <details className="hub-sync__details">
