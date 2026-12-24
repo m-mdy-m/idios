@@ -724,6 +724,9 @@ func (s *RepositoryHubService) ForkPublicRepository(ctx context.Context, connect
 	if strings.EqualFold(source.Visibility, "private") {
 		return repositoryhub.RemoteRepository{}, fmt.Errorf("%w: fork action is restricted to public Explore results", domain.ErrPermission)
 	}
+	if !source.ForkSupported {
+		return repositoryhub.RemoteRepository{}, fmt.Errorf("%w: the provider does not advertise forking for this repository", domain.ErrUnsupported)
+	}
 	return client.ForkRepository(ctx, string(token), source)
 }
 
