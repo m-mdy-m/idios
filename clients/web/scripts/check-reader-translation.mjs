@@ -285,45 +285,85 @@ for (let index = 0; index < 60; index += 1) {
 }
 assert.ok(manager.list().length <= 40);
 assert.equal(translationBenchmarkFixtures.length, 3);
-assert.equal(translationBenchmarkRubric.length, 6);
+assert.equal(translationBenchmarkRubric.length, 8);
 const benchmarkReport = createTranslationBenchmarkReport();
 assert.equal(benchmarkReport.fixtureCount, 3);
 assert.deepEqual(benchmarkReport.domainCounts, { philosophy: 1, technical: 1, general: 1 });
-assert.equal(benchmarkReport.deterministicChecks, 'structural-and-required-meaning-markers');
+assert.equal(benchmarkReport.deterministicChecks, 'structure-markers-contamination-and-repetition');
 assert.equal(benchmarkReport.semanticReview.status, 'pending-maintainer-review');
 assert.equal(benchmarkReport.semanticReview.noQualityScoreClaimed, true);
+assert.equal(benchmarkReport.semanticReview.reviewedFixtures, 0, 'automation must never count proposed translations as human-reviewed');
+assert.deepEqual(benchmarkReport.semanticReview.pendingFixtureIDs, translationBenchmarkFixtures.map((fixture) => fixture.id));
+assert.deepEqual(benchmarkReport.semanticReview.reviewDimensions, ['semantic-fidelity', 'readability', 'ambiguity-handling']);
+assert.ok(benchmarkReport.semanticReview.reviewRecords.every((record) => record.status === 'pending'));
+
 for (const fixture of translationBenchmarkFixtures) {
   const baseline = evaluateTranslationBenchmarkCandidate(fixture, fixture.proposedPersianReference);
-  assert.equal(baseline.passed, true, fixture.id + ' proposed baseline must satisfy its own deterministic contract');
+  assert.equal(baseline.passed, true, fixture.id + ' proposed baseline must satisfy its deterministic contract');
   assert.equal(baseline.deterministicOnly, true);
   assert.equal(baseline.semanticReviewRequired, true);
 }
+
 const philosophyFixture = translationBenchmarkFixtures.find((fixture) => fixture.id === 'rawls-preface-justice-theory');
-assert.ok(philosophyFixture, 'the Rawls preface fixture must be present');
+assert.ok(philosophyFixture, 'the Rawls page-21 preface fixture must be present');
+assert.ok(philosophyFixture.source.startsWith('The section headings, the remarks that preface each chapter'));
+assert.ok(philosophyFixture.source.includes('considered judgments'));
+assert.ok(philosophyFixture.source.includes('especially of utilitarianism'));
+assert.ok(philosophyFixture.forbiddenTargetMeaningChecks?.includes('اینترنت'));
+
+const emptyCandidate = evaluateTranslationBenchmarkCandidate(philosophyFixture, '  \\n  ');
+assert.deepEqual(emptyCandidate.findings.map((finding) => finding.code), ['empty-output'], 'empty output should report only its root cause');
+
 const negationRegression = evaluateTranslationBenchmarkCandidate(
   philosophyFixture,
   philosophyFixture.proposedPersianReference.replace('به این معنا نیست', 'این یعنی'),
 );
-assert.ok(
-  negationRegression.findings.some((finding) => finding.code === 'missing-meaning-marker'),
-  'the benchmark must flag a changed negation marker',
+assert.ok(negationRegression.findings.some((finding) => finding.code === 'missing-meaning-marker'), 'a reversed negation must be flagged');
+
+const qualifierRegression = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference.replace('صرفاً کاربردی', 'کاربردی'),
 );
+assert.ok(qualifierRegression.findings.some((finding) => finding.code === 'missing-meaning-marker'), 'a dropped qualifier must be flagged');
+
+const referenceNumberRegression = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference.replace('بند ۹', 'بند ۱۰'),
+);
+assert.ok(referenceNumberRegression.findings.some((finding) => finding.code === 'missing-meaning-marker'), 'changed section references must be flagged');
+
 const paragraphRegression = evaluateTranslationBenchmarkCandidate(
   philosophyFixture,
-  philosophyFixture.proposedPersianReference.replace(/\n\s*\n/g, ' '),
+  philosophyFixture.proposedPersianReference.replace(/\\n\\s*\\n/g, ' '),
 );
-assert.ok(
-  paragraphRegression.findings.some((finding) => finding.code === 'paragraph-count'),
-  'the benchmark must flag collapsed paragraph boundaries',
-);
+assert.ok(paragraphRegression.findings.some((finding) => finding.code === 'paragraph-count'), 'collapsed paragraph boundaries must be flagged');
+
 const terminologyRegression = evaluateTranslationBenchmarkCandidate(
   philosophyFixture,
   philosophyFixture.proposedPersianReference.replace('نظریهٔ محتوایی', 'نظریه'),
 );
-assert.ok(
-  terminologyRegression.findings.some((finding) => finding.code === 'missing-terminology'),
-  'the benchmark must flag a missing preferred glossary equivalent',
+assert.ok(terminologyRegression.findings.some((finding) => finding.code === 'missing-terminology'), 'a missing preferred glossary equivalent must be flagged');
+
+const unrelatedWrongSource = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  'در ارائه نظریه عدالت، سعی کردم عدالت اینترنتی را توضیح دهم.',
 );
+assert.ok(unrelatedWrongSource.findings.some((finding) => finding.code === 'forbidden-target-content'), 'known unrelated/wrong-source content must be flagged');
+assert.ok(unrelatedWrongSource.findings.some((finding) => finding.code === 'missing-meaning-marker'), 'wrong-source output must also fail the expected proposition markers');
+
+const firstRawlsSentence = philosophyFixture.proposedPersianReference.split(/(?<=[.!؟?])\\s+/u)[0];
+const repeatedSentence = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference.replace(firstRawlsSentence, firstRawlsSentence + ' ' + firstRawlsSentence),
+);
+assert.ok(repeatedSentence.findings.some((finding) => finding.code === 'repeated-sentence'), 'verbatim sentence loops must be flagged');
+
+const firstRawlsParagraph = philosophyFixture.proposedPersianReference.split(/\\n\\s*\\n/)[0];
+const repeatedParagraph = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference + '\\n\\n' + firstRawlsParagraph,
+);
+assert.ok(repeatedParagraph.findings.some((finding) => finding.code === 'repeated-paragraph'), 'verbatim paragraph loops must be flagged');
 
 for (const fixture of translationBenchmarkFixtures) {
   assert.equal(fixture.proposedPersianReference.split(/\n\s*\n/).length, fixture.source.split(/\n\s*\n/).length);
