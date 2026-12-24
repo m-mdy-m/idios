@@ -1,0 +1,103 @@
+name: Agent, theme and notification contracts
+
+on:
+  pull_request:
+    paths:
+      - "internal/desktopnotify/**"
+      - "internal/ai/**"
+      - "clients/server/**"
+      - "clients/web/src/features/agents/**"
+      - "clients/web/src/features/ai-settings/**"
+      - "clients/web/src/features/settings/**"
+      - "clients/web/src/styles/**"
+      - "clients/web/src/lib/web-theme.ts"
+      - "clients/web/src/lib/api.ts"
+      - "clients/web/package.json"
+      - "clients/web/scripts/check-theme-contract.mjs"
+      - "clients/web/scripts/check-agent-workbench.mjs"
+      - "clients/web/src/app/**"
+      - "docs/arch/agent-platform.md"
+      - "docs/user/agents.md"
+      - "docs/README.md"
+      - "docs/arch/README.md"
+      - "docs/testing/themes-and-notifications.md"
+      - ".github/workflows/agent-platform-matrix.yml"
+  push:
+    branches: [main]
+    paths:
+      - "internal/desktopnotify/**"
+      - "internal/ai/**"
+      - "clients/server/**"
+      - "clients/web/src/features/agents/**"
+      - "clients/web/src/features/ai-settings/**"
+      - "clients/web/src/features/settings/**"
+      - "clients/web/src/styles/**"
+      - "clients/web/src/lib/web-theme.ts"
+      - "clients/web/src/lib/api.ts"
+      - "clients/web/package.json"
+      - "clients/web/scripts/check-theme-contract.mjs"
+      - "clients/web/scripts/check-agent-workbench.mjs"
+      - "clients/web/src/app/**"
+      - "docs/arch/agent-platform.md"
+      - "docs/user/agents.md"
+      - "docs/README.md"
+      - "docs/arch/README.md"
+      - "docs/testing/themes-and-notifications.md"
+      - ".github/workflows/agent-platform-matrix.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-adapter-contract:
+    name: Native adapter contract (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test all platform command plans on this native runner
+        run: go test ./internal/desktopnotify -count=1 -v
+      - name: Verify theme token contract
+        run: node clients/web/scripts/check-theme-contract.mjs
+      - name: Verify global agent workbench contract
+        run: node clients/web/scripts/check-agent-workbench.mjs
+
+  web-build:
+    name: Web typecheck and production build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - name: Install web dependencies
+        working-directory: clients/web
+        run: pnpm install --frozen-lockfile
+      - name: Build Web workspace
+        working-directory: clients/web
+        run: pnpm build
+
+  workspace-agent-migration:
+    name: Workspace agent profile migration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Preserve customized agents and add workspace roles once
+        run: go test ./internal/ai -run 'TestWorkspaceAgentMigrationAddsBuiltinsWithoutOverwritingCustomProfiles|TestAgentMemoryLifecyclePersistsAndScopesNotes|TestAgentMemoryRequiresKnownAgentAndBoundsContent|TestDeletingAgentAlsoDeletesItsMemory' -count=1 -v
+      - name: Verify agent memory HTTP API
+        run: go test ./clients/server -run TestAIAgentMemoryEndpointsCreateListUpdateAndDelete -count=1 -v

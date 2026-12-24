@@ -2805,3 +2805,99 @@ func TestBuiltinMimiChairV4MigrationPreservesUserCustomization(t *testing.T) {
 		})
 	}
 }
+
+
+func TestAgentMemoryLifecyclePersistsAndScopesNotes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ai-runtime.json")
+	manager, err := NewManager(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := manager.CreateAgentMemory("reader", "The author distinguishes direct evidence from interpretation.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := manager.CreateAgentMemory("tutor", "Prefer short explanations with one bounded example.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID == "" || first.AgentID != "reader" || second.AgentID != "tutor" {
+		t.Fatalf("unexpected memory records: %#v / %#v", first, second)
+	}
+	if got := len(manager.AgentMemories("reader")); got != 1 {
+		t.Fatalf("reader memory count = %d, want 1", got)
+	}
+	if got := len(manager.AgentMemories("")); got != 2 {
+		t.Fatalf("global memory count = %d, want 2", got)
+	}
+
+	updated, err := manager.UpdateAgentMemory(first.ID, "Preserve the distinction between evidence and inference.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Content != "Preserve the distinction between evidence and inference." || !updated.UpdatedAt.After(first.CreatedAt) && !updated.UpdatedAt.Equal(first.CreatedAt) {
+		t.Fatalf("memory update was not applied: %#v", updated)
+	}
+	if err := manager.DeleteAgentMemory(second.ID); err != nil {
+		t.Fatal(err)
+	}
+	manager.Close()
+
+	reopened, err := NewManager(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	memories := reopened.AgentMemories("reader")
+	if len(memories) != 1 || memories[0].ID != first.ID || memories[0].Content != updated.Content {
+		t.Fatalf("persisted agent memory = %#v", memories)
+	}
+	if got := len(reopened.AgentMemories("tutor")); got != 0 {
+		t.Fatalf("deleted memory reappeared after restart: %d", got)
+	}
+}
+
+func TestAgentMemoryRequiresKnownAgentAndBoundsContent(t *testing.T) {
+	manager, err := NewManager("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+
+	if _, err := manager.CreateAgentMemory("missing-agent", "Some memory"); err == nil {
+		t.Fatal("memory for an unknown agent should be rejected")
+	}
+	if _, err := manager.CreateAgentMemory("reader", strings.Repeat("x", maxAgentMemoryRunes+1)); err == nil {
+		t.Fatal("oversized agent memory should be rejected")
+	}
+	if _, err := manager.CreateAgentMemory("reader", "   "); err == nil {
+		t.Fatal("blank agent memory should be rejected")
+	}
+}
+
+func TestDeletingAgentAlsoDeletesItsMemory(t *testing.T) {
+	manager, err := NewManager("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	agent, err := manager.UpsertAgent(AgentDefinition{
+		ID: "custom-memory-owner", Name: "Memory owner", Role: "custom test role",
+		Instructions: "Keep one memory note.", Tasks: []string{"chat"}, Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	note, err := manager.CreateAgentMemory(agent.ID, "Delete me with the agent.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.DeleteAgent(agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range manager.AgentMemories("") {
+		if item.ID == note.ID {
+			t.Fatal("agent deletion left orphaned memory")
+		}
+	}
+}

@@ -21,6 +21,7 @@ IDIOS is a local workspace for learning and development. You can use it from the
 | Connect GitHub, GitLab, and SourceForge repositories | [Connected Repository Hub](user/repository-hub.md) |
 | Add books, filter your library, and read PDFs | [Shelf guide](user/shelf.md) |
 | Add AI providers and refresh one provider's models | [AI guide](user/ai.md) |
+| Configure agents, assign skills, and keep local agent memories | [Agents workspace](user/agents.md) |
 | Create plans, reminders, and scheduled jobs | [Plans and jobs](user/plans-and-jobs.md) |
 | Change settings and back up your data | [Settings and data](user/settings-and-data.md) |
 | Use IDIOS from a terminal | [CLI guide](user/cli.md) |
@@ -48,11 +49,13 @@ IDIOS is a local workspace for learning and development. You can use it from the
 - [Service boundaries](arch/service-boundaries.md)
 - [Storage model](arch/storage.md)
 - [AI and Shelf design](arch/ai-and-shelf.md)
+- [Global agent platform](arch/agent-platform.md)
 - [HTTP API](arch/http-api.md)
 - [CLI reference](reference/cli.md)
 - [Configuration reference](reference/configuration.md)
 - [Routes reference](reference/routes.md)
 - [AI provider refresh contract](reference/provider-refresh.md)
+- [Theme and cross-platform notification verification](testing/themes-and-notifications.md)
 
 ## Documentation rules
 

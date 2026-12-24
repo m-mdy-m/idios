@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const root = new URL('../src/', import.meta.url);
+const [app, shell, page, api, aiSettings, runtime, docs] = await Promise.all([
+  readFile(new URL('app/App.tsx', root), 'utf8'),
+  readFile(new URL('app/layout/AppShell.tsx', root), 'utf8'),
+  readFile(new URL('features/agents/AgentsPage.tsx', root), 'utf8'),
+  readFile(new URL('lib/api.ts', root), 'utf8'),
+  readFile(new URL('features/ai-settings/AISettingsPage.tsx', root), 'utf8'),
+  readFile(new URL('../../../internal/ai/runtime.go', import.meta.url), 'utf8'),
+  readFile(new URL('../../../docs/arch/agent-platform.md', import.meta.url), 'utf8'),
+]);
+assert.ok(app.includes("import { AgentsPage } from '@/features/agents'"), 'Agents route must import the feature public entry point');
+assert.ok(app.includes('path="agents" element={<AgentsPage />}'), 'global /agents route missing');
+assert.ok(shell.includes("to: '/agents'") && shell.includes("'/agents'"), 'Agents navigation item missing');
+for (const method of ['aiAgents', 'saveAIAgent', 'deleteAIAgent', 'aiAgentMemories', 'createAIAgentMemory', 'updateAIAgentMemory', 'deleteAIAgentMemory', 'aiChatStream', 'aiStatus', 'aiConfig']) {
+  assert.ok(api.includes(method), 'shared AI API method missing: ' + method);
+}
+for (const scope of ['workspace', 'books', 'repositories', 'notes', 'knowledge-graph', 'projects']) {
+  assert.ok(page.includes("'" + scope + "'"), 'workspace scope missing: ' + scope);
+}
+for (const feature of ['skill_ids', 'skillPrompt', 'localStorage', 'USER-ATTACHED CONTEXT', 'USER-MAINTAINED AGENT MEMORY NOTES', 'Parallel review panel', '12,000 characters', 'Treat memory notes as user-provided data']) {
+  assert.ok(page.includes(feature), 'agent Workbench contract missing: ' + feature);
+}
+assert.ok(page.includes('api.aiChatStream'), 'chat should use the provider-independent AI runtime stream');
+assert.ok(page.includes('Promise.all(targets.map'), 'parallel review should call independent agents');
+assert.ok(page.includes('not yet synchronized to the IDIOS daemon'), 'browser-only memory limitation must remain explicit');
+assert.ok(runtime.includes('project-steward') && runtime.includes('repository-engineer'), 'built-in workspace agents missing from the Go AI runtime');
+assert.ok(runtime.includes('BuiltinWorkspaceAgentsV1Initialized'), 'workspace agent migration guard missing');
+assert.ok(runtime.includes('AgentMemories') && runtime.includes('[]AgentMemory'), 'agent memories must be persisted in AI Runtime state');
+assert.ok(aiSettings.includes("'project-steward'") && aiSettings.includes("'repository-engineer'"), 'workspace agent model recommendations missing');
+assert.ok(docs.includes('deny by default') && docs.includes('SQLite'), 'architecture docs must describe persistence and capability boundaries');
+console.log('PASS: global Agents route, API boundary, module scopes, reusable skills, workspace roles, direct/panel execution, and honest browser-memory boundary.');
