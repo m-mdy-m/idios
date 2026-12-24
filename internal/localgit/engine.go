@@ -461,10 +461,13 @@ func (e *CLIEngine) PushBranch(ctx context.Context, directory, provider, remoteU
 		return fmt.Errorf("local branch %q does not exist: %w", localBranch, err)
 	}
 	username := ""
+	authToken := token
 	if parsed, parseErr := url.Parse(remoteURL); parseErr == nil && parsed.Scheme == "https" {
 		username = providerUsername(provider)
+	} else {
+		authToken = ""
 	}
-	_, err = e.runRemote(ctx, directory, username, token,
+	_, err = e.runRemote(ctx, directory, username, authToken,
 		"push", "--porcelain", "origin", "refs/heads/"+localBranch+":refs/heads/"+remoteBranch)
 	return err
 }
@@ -495,10 +498,13 @@ func (e *CLIEngine) PushTag(ctx context.Context, directory, provider, remoteURL,
 		return fmt.Errorf("local tag %q does not exist: %w", tagName, err)
 	}
 	username := ""
+	authToken := token
 	if parsed, parseErr := url.Parse(remoteURL); parseErr == nil && parsed.Scheme == "https" {
 		username = providerUsername(provider)
+	} else {
+		authToken = ""
 	}
-	_, err = e.runRemote(ctx, directory, username, token,
+	_, err = e.runRemote(ctx, directory, username, authToken,
 		"push", "--porcelain", "origin", "refs/tags/"+tagName+":refs/tags/"+tagName)
 	return err
 }
@@ -523,10 +529,13 @@ func (e *CLIEngine) FetchBranch(ctx context.Context, directory, provider, remote
 		return err
 	}
 	username := ""
+	authToken := token
 	if parsed, parseErr := url.Parse(remoteURL); parseErr == nil && parsed.Scheme == "https" {
 		username = providerUsername(provider)
+	} else {
+		authToken = ""
 	}
-	_, err = e.runRemote(ctx, directory, username, token,
+	_, err = e.runRemote(ctx, directory, username, authToken,
 		"fetch", "--no-tags", "origin", "+refs/heads/"+remoteBranch+":refs/remotes/origin/"+remoteBranch)
 	return err
 }
