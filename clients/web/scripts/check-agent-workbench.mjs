@@ -25,7 +25,7 @@ for (const feature of ['skill_ids', 'skillPrompt', 'localStorage', 'USER-ATTACHE
 }
 assert.ok(page.includes('api.aiChatStream'), 'chat should use the provider-independent AI runtime stream');
 assert.ok(page.includes('Promise.all(targets.map'), 'parallel review should call independent agents');
-assert.ok(page.includes('not yet synchronized to the IDIOS daemon'), 'browser-only memory limitation must remain explicit');
+assert.ok(page.includes('Conversation history stays in this browser profile') && page.includes('not synchronized to remote devices yet'), 'conversation and memory storage boundaries must remain explicit');
 assert.ok(runtime.includes('project-steward') && runtime.includes('repository-engineer'), 'built-in workspace agents missing from the Go AI runtime');
 assert.ok(runtime.includes('BuiltinWorkspaceAgentsV1Initialized'), 'workspace agent migration guard missing');
 assert.ok(runtime.includes('AgentMemories') && runtime.includes('[]AgentMemory'), 'agent memories must be persisted in AI Runtime state');
