@@ -13,6 +13,7 @@ import type {
 import { Badge, Button, EmptyState, Field, Modal } from '@/design-system';
 import './RepositoryHubPanel.css';
 import { RemoteReadmePreview, RemoteTreeView } from './RepositoryBrowser';
+import { HubSyncCenter } from './HubSyncCenter';
 
 type RemoteTab = 'Overview' | 'Code' | 'Issues' | 'Change Requests' | 'Commits' | 'Releases' | 'Tags' | 'Settings';
 
@@ -976,6 +977,8 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
         </div>)}</div>}
       </section>
 
+      <HubSyncCenter />
+      
       <section className="hub-section">
         <div className="hub-section-heading"><div><h3>Discover repositories</h3><p>Choose a connection and search. Nothing is imported until you click Link.</p></div></div>
         {connections.length > 0 ? <>
