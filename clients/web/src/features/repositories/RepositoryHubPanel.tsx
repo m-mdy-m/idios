@@ -1127,7 +1127,11 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
         {explorePreview && <div className="hub-explore-preview">
           <div className="hub-section-heading">
             <div><h4>{explorePreview.repository.full_path}</h4><p>Public preview · {explorePreview.repository.default_branch || 'default branch unavailable'}</p></div>
-            <a href={explorePreview.repository.web_url} target="_blank" rel="noreferrer">Open provider <ExternalLink size={13}/></a>
+            <div className="hub-explore-preview__actions">
+              <a href={explorePreview.repository.web_url} target="_blank" rel="noreferrer">Open provider <ExternalLink size={13}/></a>
+              {explorePreview.repository.fork_supported && <Button type="button" variant="secondary" disabled={busy || !exploreConnection} onClick={() => void forkPublicRepository(explorePreview.repository)}><GitFork size={13}/> Fork</Button>}
+              <Button type="button" disabled={busy || !exploreConnection || repositories.some((saved) => saved.provider === explorePreview.repository.provider && saved.host === explorePreview.repository.host && saved.external_id === explorePreview.repository.external_id)} onClick={() => void linkPublicRepository(explorePreview.repository)}><Plus size={13}/> Link to IDIOS</Button>
+            </div>
           </div>
           <div className="hub-explore-preview__columns">
             <div><strong>README</strong>
