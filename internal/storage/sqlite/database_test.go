@@ -183,8 +183,8 @@ func TestConcurrentOpenStoreAppliesMigrationsOnce(t *testing.T) {
 	}
 	defer store.Close()
 	row, ok, err := store.p().row(context.Background(), `PRAGMA user_version`)
-	if err != nil || !ok || i64(row["user_version"]) != 17 {
-		t.Fatalf("schema version after concurrent open = %v, ok=%v err=%v; want 17", row, ok, err)
+	if err != nil || !ok || i64(row["user_version"]) != 18 {
+		t.Fatalf("schema version after concurrent open = %v, ok=%v err=%v; want 18", row, ok, err)
 	}
 }
 
