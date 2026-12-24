@@ -40,3 +40,16 @@ Use PowerShell and run `make` from the repository root. The Makefile uses PowerS
 ## Reporting results
 
 For a pull request or release note, list the exact commands run. Use **NOT RUN** for checks that could not run because a toolchain, dependency, platform, or service was unavailable. Do not describe a static check as a full build.
+
+## Shelf Reader verification
+
+From `clients/web`, run the focused translation and PDF-render checks, then the full Web build:
+
+```sh
+node --experimental-strip-types scripts/check-reader-translation.mjs
+node --experimental-strip-types scripts/check-pdf-render-quality.mjs
+pnpm run build
+pnpm run lint
+```
+
+The Web build runs both focused scripts before TypeScript compilation and the Vite production build. These checks cover deterministic behavior and build integrity; they do not prove browser interactions. Use the [Shelf Reader manual validation checklist](shelf-reader-validation.md) for companion hide/reopen, explicit Stop, Persian/Arabic layout, PDF hover/selection, annotations and display-density checks. Record browser-only items as **NOT RUN** until they have actually been exercised.
