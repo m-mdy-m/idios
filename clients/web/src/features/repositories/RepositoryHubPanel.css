@@ -311,3 +311,20 @@
   .hub-explore-controls { grid-template-columns: minmax(0, 1fr); }
   .hub-explore-account { align-items: stretch; flex-direction: column; }
 }
+
+.hub-explore-preview__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hub-explore-preview__actions > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--primary, #4f7ce8);
+  text-decoration: none;
+  white-space: nowrap;
+  font-size: 11px;
+}
