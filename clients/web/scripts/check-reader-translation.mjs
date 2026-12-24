@@ -4,7 +4,7 @@ import { extractPartialReaderTranslation, extractReaderPDFText, normalizeReaderS
 import { buildFaithfulTranslationInstructions, buildTranslationContext } from '../src/features/shelf/model/translation/context.ts';
 import { validateRawTranslationAlignment, validateTranslationIntegrity } from '../src/features/shelf/model/translation/source-integrity.ts';
 import { translationJobs } from '../src/features/shelf/model/translation/job-manager.ts';
-import { createTranslationBenchmarkReport, translationBenchmarkFixtures, translationBenchmarkRubric } from '../src/features/shelf/model/translation/benchmarks.ts';
+import { createTranslationBenchmarkReport, evaluateTranslationBenchmarkCandidate, translationBenchmarkFixtures, translationBenchmarkRubric } from '../src/features/shelf/model/translation/benchmarks.ts';
 
 const source = 'A careful reader follows the argument. The result is not guaranteed.';
 const readerPageSource = await readFile(new URL('../src/features/shelf/ShelfPDFReaderPage.tsx', import.meta.url), 'utf8');
@@ -292,6 +292,39 @@ assert.deepEqual(benchmarkReport.domainCounts, { philosophy: 1, technical: 1, ge
 assert.equal(benchmarkReport.deterministicChecks, 'structural-and-required-meaning-markers');
 assert.equal(benchmarkReport.semanticReview.status, 'pending-maintainer-review');
 assert.equal(benchmarkReport.semanticReview.noQualityScoreClaimed, true);
+for (const fixture of translationBenchmarkFixtures) {
+  const baseline = evaluateTranslationBenchmarkCandidate(fixture, fixture.proposedPersianReference);
+  assert.equal(baseline.passed, true, fixture.id + ' proposed baseline must satisfy its own deterministic contract');
+  assert.equal(baseline.deterministicOnly, true);
+  assert.equal(baseline.semanticReviewRequired, true);
+}
+const philosophyFixture = translationBenchmarkFixtures.find((fixture) => fixture.id === 'rawls-preface-justice-theory');
+assert.ok(philosophyFixture, 'the Rawls preface fixture must be present');
+const negationRegression = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference.replace('به این معنا نیست', 'این یعنی'),
+);
+assert.ok(
+  negationRegression.findings.some((finding) => finding.code === 'missing-meaning-marker'),
+  'the benchmark must flag a changed negation marker',
+);
+const paragraphRegression = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference.replace(/\\n\\s*\\n/g, ' '),
+);
+assert.ok(
+  paragraphRegression.findings.some((finding) => finding.code === 'paragraph-count'),
+  'the benchmark must flag collapsed paragraph boundaries',
+);
+const terminologyRegression = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference.replace('نظریهٔ محتوایی', 'نظریه'),
+);
+assert.ok(
+  terminologyRegression.findings.some((finding) => finding.code === 'missing-terminology'),
+  'the benchmark must flag a missing preferred glossary equivalent',
+);
+
 for (const fixture of translationBenchmarkFixtures) {
   assert.equal(fixture.proposedPersianReference.split(/\n\s*\n/).length, fixture.source.split(/\n\s*\n/).length);
   assert.equal(fixture.reviewStatus, 'maintainer-review-required');
