@@ -551,8 +551,18 @@ export interface HubDiscoveredRepository {
   open_change_request_count: number;
   tracker_mount_point?: string;
   discussion_mount_point?: string;
+  stars?: number;
+  forks?: number;
+  fork_supported: boolean;
 }
 export interface HubDiscoveryResult { items: HubDiscoveredRepository[]; page: number }
+export interface HubPublicExploreResult { items: HubDiscoveredRepository[]; page: number; has_more: boolean }
+export interface HubRepositoryPreview {
+  repository: HubDiscoveredRepository;
+  tree: HubTreePage;
+  readme?: HubFile;
+  readme_truncated?: boolean;
+}
 export interface HubBranch { name: string; commit_sha: string; protected: boolean; default: boolean }
 export interface HubTreeEntry { path: string; name: string; type: 'tree' | 'blob' | string; size: number; sha?: string; url?: string }
 export interface HubTreePage { items: HubTreeEntry[]; page: number; has_more: boolean }

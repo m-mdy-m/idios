@@ -627,6 +627,109 @@ func (s *RepositoryHubService) DiscoverProviderRepositories(ctx context.Context,
 	return client.ListRepositories(ctx, string(token), search, page)
 }
 
+
+const maxPublicReadmePreviewBytes = 128 * 1024
+
+// ExplorePublicRepositories searches a provider's public catalogue without requiring
+// or reading a saved account connection.
+func (s *RepositoryHubService) ExplorePublicRepositories(ctx context.Context, provider domain.RepositoryProvider, host, query string, page int) ([]repositoryhub.RemoteRepository, error) {
+	if strings.TrimSpace(host) == "" {
+		switch provider {
+		case domain.RepositoryProviderGitHub:
+			host = "https://github.com"
+		case domain.RepositoryProviderGitLab:
+			host = "https://gitlab.com"
+		case domain.RepositoryProviderSourceForge:
+			host = "https://sourceforge.net"
+		}
+	}
+	client, err := repositoryhub.New(provider, host)
+	if err != nil {
+		return nil, err
+	}
+	return client.SearchPublicRepositories(ctx, query, page)
+}
+
+// PreviewPublicRepository reads a public repository's root tree and README without
+// importing it into the user's linked-repository collection.
+func (s *RepositoryHubService) PreviewPublicRepository(ctx context.Context, provider domain.RepositoryProvider, host, fullPath string) (repositoryhub.RepositoryPreview, error) {
+	if strings.TrimSpace(host) == "" {
+		switch provider {
+		case domain.RepositoryProviderGitHub:
+			host = "https://github.com"
+		case domain.RepositoryProviderGitLab:
+			host = "https://gitlab.com"
+		case domain.RepositoryProviderSourceForge:
+			host = "https://sourceforge.net"
+		}
+	}
+	client, err := repositoryhub.New(provider, host)
+	if err != nil {
+		return repositoryhub.RepositoryPreview{}, err
+	}
+	repository, err := client.GetRepository(ctx, "", "", strings.TrimSpace(fullPath))
+	if err != nil {
+		return repositoryhub.RepositoryPreview{}, err
+	}
+	if strings.EqualFold(repository.Visibility, "private") {
+		return repositoryhub.RepositoryPreview{}, fmt.Errorf("%w: Explore preview is limited to public repositories", domain.ErrPermission)
+	}
+	tree, err := client.ListTree(ctx, "", repository, repository.DefaultBranch, "", "", 1)
+	if err != nil {
+		return repositoryhub.RepositoryPreview{}, err
+	}
+	preview := repositoryhub.RepositoryPreview{Repository: repository, Tree: tree}
+	for _, entry := range tree.Items {
+		if entry.Type != "blob" || strings.Contains(entry.Path, "/") {
+			continue
+		}
+		name := strings.ToUpper(entry.Name)
+		if name != "README" && !strings.HasPrefix(name, "README.") {
+			continue
+		}
+		readme, readErr := client.ReadFile(ctx, "", repository, entry.Path, repository.DefaultBranch)
+		if readErr != nil {
+			continue
+		}
+		if len(readme.Content) > maxPublicReadmePreviewBytes {
+			runes := []rune(readme.Content)
+			limit := maxPublicReadmePreviewBytes / 4
+			if len(runes) > limit {
+				readme.Content = string(runes[:limit])
+				preview.ReadmeTruncated = true
+			}
+		}
+		preview.Readme = &readme
+		break
+	}
+	return preview, nil
+}
+
+// ForkPublicRepository forks a public repository through the explicitly selected,
+// authenticated provider connection. Source repositories are never modified.
+func (s *RepositoryHubService) ForkPublicRepository(ctx context.Context, connectionID, fullPath string) (repositoryhub.RemoteRepository, error) {
+	token, connection, err := s.ProviderCredential(ctx, connectionID)
+	if err != nil {
+		return repositoryhub.RemoteRepository{}, err
+	}
+	defer zeroBytes(token)
+	client, err := repositoryhub.New(connection.Provider, connection.Host)
+	if err != nil {
+		return repositoryhub.RemoteRepository{}, err
+	}
+	source, err := client.GetRepository(ctx, string(token), "", strings.TrimSpace(fullPath))
+	if err != nil {
+		return repositoryhub.RemoteRepository{}, err
+	}
+	if strings.EqualFold(source.Visibility, "private") {
+		return repositoryhub.RemoteRepository{}, fmt.Errorf("%w: fork action is restricted to public Explore results", domain.ErrPermission)
+	}
+	if !source.ForkSupported {
+		return repositoryhub.RemoteRepository{}, fmt.Errorf("%w: the provider does not advertise forking for this repository", domain.ErrUnsupported)
+	}
+	return client.ForkRepository(ctx, string(token), source)
+}
+
 func (s *RepositoryHubService) ImportSelectedProviderRepository(ctx context.Context, connectionID, externalID, fullPath string) (domain.HubRepository, error) {
 	token, connection, err := s.ProviderCredential(ctx, connectionID)
 	if err != nil {

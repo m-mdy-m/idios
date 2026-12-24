@@ -3,12 +3,13 @@ import { useNavigate } from 'react-router';
 import {
   ArrowUpRight, Check, ChevronDown, Copy, FileCode2, GitBranch, GitCommitHorizontal,
   Link2, LockKeyhole, MoreHorizontal, Pin, Plus, RefreshCw, Search, ShieldCheck, Trash2, Unplug,
+  Eye, GitFork, Download, ExternalLink,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import type {
   HubBranch, HubChangeRequest, HubCollection, HubCommit, HubConnection, HubDiscoveredRepository, HubFile,
   HubIssue, HubProjectRepository, HubProvider, HubRelease, HubRepository, HubRepositoryRelation,
-  HubStatus, HubTag, HubTagComparison, HubTreeEntry, Project,
+  HubStatus, HubTag, HubTagComparison, HubTreeEntry, HubRepositoryPreview, Project,
 } from '@/types/idios';
 import { Badge, Button, EmptyState, Field, Modal } from '@/design-system';
 import './RepositoryHubPanel.css';
@@ -137,6 +138,17 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
   const [discoveryBusy, setDiscoveryBusy] = useState(false);
   const [discoveryPage, setDiscoveryPage] = useState(1);
   const [discoveryHasMore, setDiscoveryHasMore] = useState(false);
+  const [exploreProvider, setExploreProvider] = useState<HubProvider>('github');
+  const [exploreHost, setExploreHost] = useState('https://github.com');
+  const [exploreSearch, setExploreSearch] = useState('');
+  const [exploreConnection, setExploreConnection] = useState('');
+  const [exploreResults, setExploreResults] = useState<HubDiscoveredRepository[]>([]);
+  const [explorePage, setExplorePage] = useState(1);
+  const [exploreHasMore, setExploreHasMore] = useState(false);
+  const [exploreBusy, setExploreBusy] = useState(false);
+  const [explorePreview, setExplorePreview] = useState<HubRepositoryPreview | null>(null);
+  const [explorePreviewBusy, setExplorePreviewBusy] = useState(false);
+  const exploreRequestSequence = useRef(0);
   const [collectionFilter, setCollectionFilter] = useState('');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [collectionName, setCollectionName] = useState('');
@@ -464,6 +476,11 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
     items: filteredRepositories.filter((item) => item.connection_id === connection.id),
   })).filter((group) => group.items.length > 0), [connections, filteredRepositories]);
 
+  useEffect(() => {
+    const eligible = connections.filter((item) => item.provider === exploreProvider && item.status === 'connected');
+    setExploreConnection((current) => eligible.some((item) => item.id === current) ? current : eligible[0]?.id ?? '');
+  }, [connections, exploreProvider]);
+
   const filteredIssues = useMemo(() => {
     const query = issueSearch.trim().toLowerCase();
     return issues.filter((item) => {
@@ -590,6 +607,80 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
       setTab('Overview');
       setDiscovery((items) => items.filter((item) => item.external_id !== remote.external_id));
     }, 'Repository explicitly linked to IDIOS.');
+  }
+
+
+  async function searchPublicRepositories(page = 1) {
+    const query = exploreSearch.trim();
+    if (!query) { setError('Enter a search term to explore public repositories.'); return; }
+    if (exploreBusy || explorePreviewBusy) return;
+    if (exploreProvider === 'sourceforge') {
+      window.open(`https://sourceforge.net/directory/?q=${encodeURIComponent(query)}`, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const requestSequence = ++exploreRequestSequence.current;
+    setExploreBusy(true);
+    setError('');
+    if (page === 1) {
+      setExploreResults([]);
+      setExplorePreview(null);
+      setExploreHasMore(false);
+      setExplorePage(1);
+    }
+    try {
+      const result = await api.explorePublicHubRepositories(exploreProvider, query, page, exploreHost);
+      if (requestSequence !== exploreRequestSequence.current) return;
+      setExploreResults((current) => page === 1 ? result.items : [...current, ...result.items]);
+      setExplorePage(result.page);
+      setExploreHasMore(result.has_more);
+      if (page === 1 && !result.items.length) setNotice('No public repositories matched this search.');
+    } catch (err) {
+      if (requestSequence === exploreRequestSequence.current) setError(messageFrom(err));
+    } finally {
+      if (requestSequence === exploreRequestSequence.current) setExploreBusy(false);
+    }
+  }
+  async function previewPublicRepository(remote: HubDiscoveredRepository) {
+    setExplorePreviewBusy(true); setExplorePreview(null); setError('');
+    try {
+      setExplorePreview(await api.previewPublicHubRepository(remote.provider, remote.full_path, remote.host));
+    } catch (err) { setError(messageFrom(err)); }
+    finally { setExplorePreviewBusy(false); }
+  }
+
+  async function linkPublicRepository(remote: HubDiscoveredRepository) {
+    const connection = connections.find((item) => item.id === exploreConnection && item.provider === remote.provider && item.host === remote.host);
+    if (!connection) { setError('Connect the matching provider account before linking this repository.'); return; }
+    await perform(async () => {
+      const linked = await api.importHubRepository({ connection_id: connection.id, external_id: remote.external_id, full_path: remote.full_path });
+      await reload();
+      setSelected(linked);
+      setTab('Overview');
+      setExploreResults((items) => items.filter((item) => item.external_id !== remote.external_id));
+    }, 'Public repository explicitly linked to IDIOS.');
+  }
+
+  async function forkPublicRepository(remote: HubDiscoveredRepository) {
+    const connection = connections.find((item) => item.id === exploreConnection && item.provider === remote.provider && item.host === remote.host);
+    if (!connection) { setError('Connect the matching provider account before forking.'); return; }
+    await perform(async () => {
+      const fork = await api.forkPublicHubRepository({ connection_id: connection.id, full_path: remote.full_path });
+      setExploreResults((items) => [fork, ...items.filter((item) => item.full_path !== fork.full_path)]);
+      setExplorePreview(null);
+    }, 'The provider created your fork. It is now available in the Explore results to preview, clone or link.');
+  }
+
+  async function clonePublicRepository(remote: HubDiscoveredRepository) {
+    const remoteURL = remote.clone_url || remote.clone_ssh_url;
+    if (!remoteURL) { setError('This provider did not return a clone URL for the repository.'); return; }
+    await perform(async () => {
+      const localName = remote.full_path.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120);
+      const local = await api.createRepository({
+        name: localName || remote.name,
+        description: remote.description || `Local clone of ${remote.full_path}`,
+      });
+      await api.cloneLocalGit(local.id, { remote_url: remoteURL, branch: remote.default_branch || undefined });
+    }, 'Repository cloned into a new local IDIOS repository. Check Local Repositories to open the working copy.');
   }
 
   async function savePreferences(event: FormEvent<HTMLFormElement>) {
@@ -974,6 +1065,116 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
             if (confirmed) void perform(async () => { await api.deleteHubConnection(item.id); await reload(); }, 'Provider disconnected. Upstream repositories and local Git working copies were not deleted.');
           }}><Unplug size={13}/> Disconnect</Button>
         </div>)}</div>}
+      </section>
+
+      <section className="hub-section hub-explore">
+        <div className="hub-section-heading">
+          <div><h3>Explore public repositories</h3><p>Search public provider catalogues before connecting or linking an account. Results stay outside your Hub until you choose Link.</p></div>
+        </div>
+        <div className="hub-explore-controls">
+          <Field label="Provider">
+            <select value={exploreProvider} disabled={exploreBusy || explorePreviewBusy} onChange={(event) => {
+              const next = event.target.value as HubProvider;
+              exploreRequestSequence.current += 1;
+              setExploreBusy(false);
+              setExploreProvider(next);
+              setExploreHost(next === 'github' ? 'https://github.com' : next === 'sourceforge' ? 'https://sourceforge.net' : 'https://gitlab.com');
+              setExploreResults([]);
+              setExplorePage(1);
+              setExploreHasMore(false);
+              setExplorePreview(null);
+            }}>
+              <option value="github">GitHub</option><option value="gitlab">GitLab</option><option value="sourceforge">SourceForge</option>
+            </select>
+          </Field>
+          {exploreProvider === 'gitlab' && <Field label="GitLab host" hint="Use GitLab.com or an origin allowed by the server administrator.">
+            <input value={exploreHost} onChange={(event) => {
+              exploreRequestSequence.current += 1;
+              setExploreBusy(false);
+              setExploreHost(event.target.value);
+              setExploreResults([]);
+              setExplorePage(1);
+              setExploreHasMore(false);
+              setExplorePreview(null);
+            }} placeholder="https://gitlab.com" disabled={exploreBusy || explorePreviewBusy} />
+          </Field>}
+          <Field label="Search public repositories">
+            <input value={exploreSearch} onChange={(event) => {
+              exploreRequestSequence.current += 1;
+              setExploreBusy(false);
+              setExploreSearch(event.target.value);
+              setExploreResults([]);
+              setExplorePage(1);
+              setExploreHasMore(false);
+              setExplorePreview(null);
+            }} onKeyDown={(event) => {
+              if (event.key === 'Enter') { event.preventDefault(); void searchPublicRepositories(); }
+            }} placeholder="Name, description, language or topic" disabled={exploreBusy || explorePreviewBusy} />
+          </Field>
+          <Button onClick={() => void searchPublicRepositories()} disabled={exploreBusy || explorePreviewBusy || !exploreSearch.trim()}>
+            <Search size={14}/> {exploreBusy ? 'Searching…' : 'Explore'}
+          </Button>
+        </div>
+        {exploreProvider === 'sourceforge' && <div className="hub-explore-note">
+          <p>SourceForge's documented Allura REST API does not provide global public repository search. Continue with the official directory search; results are not imported into IDIOS.</p>
+          <a href={`https://sourceforge.net/directory/?q=${encodeURIComponent(exploreSearch)}`} target="_blank" rel="noreferrer">Search SourceForge Directory <ExternalLink size={13}/></a>
+        </div>}
+        {exploreProvider !== 'sourceforge' && <div className="hub-explore-account">
+          <Field label="Account for Link / Fork">
+            <select value={exploreConnection} onChange={(event) => setExploreConnection(event.target.value)}>
+              <option value="">Connect an account to enable Link and Fork…</option>
+              {connections.filter((item) => item.provider === exploreProvider && item.host === exploreHost && item.status === 'connected').map((item) =>
+                <option key={item.id} value={item.id}>{item.account_name} · {item.host}</option>)}
+            </select>
+          </Field>
+          {!exploreConnection && <button type="button" className="hub-explore-connect" onClick={() => {
+            setProvider(exploreProvider);
+            setHost(exploreHost);
+            setSelected(null);
+            setProviderSetupOpen(true);
+          }}>Manage provider connections</button>}
+        </div>}
+        <div className="hub-explore-results">
+          {exploreResults.map((item) => {
+            const alreadyLinked = repositories.some((saved) => saved.provider === item.provider && saved.host === item.host && saved.external_id === item.external_id);
+            const matchingConnection = connections.some((connection) => connection.id === exploreConnection && connection.provider === item.provider && connection.host === item.host && connection.status === 'connected');
+            return <article className="hub-explore-result" key={`${item.provider}:${item.host}:${item.external_id}`}>
+              <div className="hub-explore-result__main">
+                <strong>{item.full_path}</strong>
+                <span>{item.description || 'No description supplied by the provider.'}</span>
+                <small>{item.language || 'Language unavailable'} · {item.default_branch || 'Default branch unavailable'} · {item.stars === undefined ? 'Stars unavailable' : `${item.stars.toLocaleString()} stars`} · {item.forks === undefined ? 'Forks unavailable' : `${item.forks.toLocaleString()} forks`}</small>
+              </div>
+              <div className="hub-explore-result__actions">
+                <Button type="button" variant="secondary" disabled={explorePreviewBusy} onClick={() => void previewPublicRepository(item)}><Eye size={13}/> Preview</Button>
+                <Button type="button" variant="secondary" disabled={busy || (!item.clone_url && !item.clone_ssh_url)} onClick={() => void clonePublicRepository(item)}><Download size={13}/> Clone</Button>
+                <Button type="button" disabled={busy || alreadyLinked || !matchingConnection} onClick={() => void linkPublicRepository(item)}><Plus size={13}/> {alreadyLinked ? 'Linked' : 'Link'}</Button>
+                {item.fork_supported && <Button type="button" variant="secondary" disabled={busy || !matchingConnection} onClick={() => void forkPublicRepository(item)}><GitFork size={13}/> Fork</Button>}
+                <a href={item.web_url} target="_blank" rel="noreferrer" aria-label={`Open ${item.full_path} at provider`}><ExternalLink size={14}/></a>
+              </div>
+            </article>;
+          })}
+          {!exploreResults.length && exploreProvider !== 'sourceforge' && <p className="hub-muted">Search to explore public repositories. Results are not linked automatically.</p>}
+          {exploreHasMore && <Button type="button" variant="secondary" disabled={exploreBusy} onClick={() => void searchPublicRepositories(explorePage + 1)}>{exploreBusy ? 'Loading…' : 'Load more public repositories'}</Button>}
+        </div>
+        {explorePreviewBusy && <p className="hub-muted">Loading README and repository tree…</p>}
+        {explorePreview && <div className="hub-explore-preview">
+          <div className="hub-section-heading">
+            <div><h4>{explorePreview.repository.full_path}</h4><p>Public preview · {explorePreview.repository.default_branch || 'default branch unavailable'}</p></div>
+            <div className="hub-explore-preview__actions">
+              <a href={explorePreview.repository.web_url} target="_blank" rel="noreferrer">Open provider <ExternalLink size={13}/></a>
+              {explorePreview.repository.fork_supported && <Button type="button" variant="secondary" disabled={busy || !exploreConnection} onClick={() => void forkPublicRepository(explorePreview.repository)}><GitFork size={13}/> Fork</Button>}
+              <Button type="button" disabled={busy || !exploreConnection || repositories.some((saved) => saved.provider === explorePreview.repository.provider && saved.host === explorePreview.repository.host && saved.external_id === explorePreview.repository.external_id)} onClick={() => void linkPublicRepository(explorePreview.repository)}><Plus size={13}/> Link to IDIOS</Button>
+            </div>
+          </div>
+          <div className="hub-explore-preview__columns">
+            <div><strong>README</strong>
+              {explorePreview.readme ? <><pre>{explorePreview.readme.content}</pre>{explorePreview.readme_truncated && <small>README preview shortened. Open the provider for the full file.</small>}</> : <p className="hub-muted">No root README was available through the provider API.</p>}
+            </div>
+            <div><strong>Root files and folders</strong>
+              <ul>{explorePreview.tree.items.slice(0, 40).map((entry) => <li key={entry.path}><span>{entry.type === 'tree' ? '▸' : '·'}</span> {entry.name}</li>)}</ul>
+            </div>
+          </div>
+        </div>}
       </section>
 
       <section className="hub-section">

@@ -48,6 +48,9 @@ type RemoteRepository struct {
 	Permission           string                    `json:"permission,omitempty"`
 	Capabilities         []string                  `json:"capabilities"`
 	OpenIssueCount       int                       `json:"open_issue_count"`
+	Stars                *int64                    `json:"stars,omitempty"`
+	Forks                *int64                    `json:"forks,omitempty"`
+	ForkSupported        bool                      `json:"fork_supported"`
 	OpenChangeCount      int                       `json:"open_change_request_count"`
 	TrackerMountPoint    string                    `json:"tracker_mount_point,omitempty"`
 	DiscussionMountPoint string                    `json:"discussion_mount_point,omitempty"`
@@ -82,6 +85,13 @@ type File struct {
 	LastCommitID string `json:"last_commit_id,omitempty"`
 	Size         int64  `json:"size"`
 	Encoding     string `json:"encoding"`
+}
+
+type RepositoryPreview struct {
+	Repository      RemoteRepository `json:"repository"`
+	Tree            TreePage         `json:"tree"`
+	Readme          *File            `json:"readme,omitempty"`
+	ReadmeTruncated bool             `json:"readme_truncated,omitempty"`
 }
 
 type CommitStats struct {
@@ -451,7 +461,7 @@ func (p *Provider) request(ctx context.Context, token, method, path string, quer
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	if p.kind == domain.RepositoryProviderGitLab {
+	if p.kind == domain.RepositoryProviderGitLab && token != "" {
 		req.Header.Set("PRIVATE-TOKEN", token)
 	}
 	if p.kind == domain.RepositoryProviderGitHub {
@@ -878,6 +888,254 @@ func (p *Provider) ListRepositories(ctx context.Context, token, search string, p
 	}
 }
 
+
+const publicSearchPageSize = 30
+
+// SearchPublicRepositories searches public repositories without using account credentials.
+func (p *Provider) SearchPublicRepositories(ctx context.Context, search string, page int) ([]RemoteRepository, error) {
+	search = strings.TrimSpace(search)
+	if search == "" || len(search) > 256 {
+		return nil, fmt.Errorf("%w: public repository search must contain 1 to 256 characters", domain.ErrInvalid)
+	}
+	if page < 1 || page > 1000 {
+		return nil, fmt.Errorf("%w: public repository search page is out of range", domain.ErrInvalid)
+	}
+
+	query := url.Values{
+		"per_page": {strconv.Itoa(publicSearchPageSize)},
+		"page":     {strconv.Itoa(page)},
+	}
+	switch p.kind {
+	case domain.RepositoryProviderGitHub:
+		query.Set("q", search+" is:public")
+		query.Set("sort", "stars")
+		query.Set("order", "desc")
+
+		var result struct {
+			Items []struct {
+				ID          int64  `json:"id"`
+				Name        string `json:"name"`
+				FullName    string `json:"full_name"`
+				Description string `json:"description"`
+				HTML        string `json:"html_url"`
+				Clone       string `json:"clone_url"`
+				SSH         string `json:"ssh_url"`
+				Default     string `json:"default_branch"`
+				Language    string `json:"language"`
+				Visibility  string `json:"visibility"`
+				OpenIssues  int    `json:"open_issues_count"`
+				Stars       *int64 `json:"stargazers_count"`
+				Forks       *int64 `json:"forks_count"`
+				AllowForking bool  `json:"allow_forking"`
+				Private     bool   `json:"private"`
+			} `json:"items"`
+		}
+		if err := p.json(ctx, "", http.MethodGet, "search/repositories", query, nil, &result); err != nil {
+			return nil, err
+		}
+
+		items := make([]RemoteRepository, 0, len(result.Items))
+		for _, row := range result.Items {
+			fullPath := strings.TrimSpace(row.FullName)
+			parts := strings.SplitN(fullPath, "/", 2)
+			if row.Private || len(parts) != 2 || row.ID <= 0 {
+				continue
+			}
+			items = append(items, RemoteRepository{
+				Provider:      p.kind,
+				Host:          p.host,
+				ExternalID:    strconv.FormatInt(row.ID, 10),
+				Namespace:     parts[0],
+				Name:          row.Name,
+				FullPath:      fullPath,
+				Description:   row.Description,
+				WebURL:        row.HTML,
+				CloneURL:      row.Clone,
+				CloneSSHURL:   row.SSH,
+				DefaultBranch: row.Default,
+				Language:      row.Language,
+				Visibility:    "public",
+				RepositoryType: "git",
+				Permission:    "read",
+				Capabilities:  []string{"code.read", "branches.read", "commits.read", "releases.read", "tags.read", "tags.compare"},
+				OpenIssueCount: row.OpenIssues,
+				Stars:          row.Stars,
+				Forks:          row.Forks,
+				ForkSupported:  row.AllowForking,
+			})
+		}
+		return items, nil
+
+	case domain.RepositoryProviderGitLab:
+		query.Set("search", search)
+		query.Set("visibility", "public")
+		query.Set("search_namespaces", "true")
+		query.Set("order_by", "star_count")
+		query.Set("sort", "desc")
+
+		var rows []struct {
+			ID                 int64  `json:"id"`
+			Name               string `json:"name"`
+			FullPath           string `json:"path_with_namespace"`
+			Description        string `json:"description"`
+			Web                string `json:"web_url"`
+			Clone              string `json:"http_url_to_repo"`
+			SSH                string `json:"ssh_url_to_repo"`
+			Default            string `json:"default_branch"`
+			Visibility         string `json:"visibility"`
+			Language           string `json:"programming_language"`
+			OpenIssues         int    `json:"open_issues_count"`
+			Stars              *int64 `json:"star_count"`
+			Forks              *int64 `json:"forks_count"`
+			ForkingAccessLevel string `json:"forking_access_level"`
+		}
+		if err := p.json(ctx, "", http.MethodGet, "projects", query, nil, &rows); err != nil {
+			return nil, err
+		}
+
+		items := make([]RemoteRepository, 0, len(rows))
+		for _, row := range rows {
+			fullPath := strings.TrimSpace(row.FullPath)
+			parts := strings.SplitN(fullPath, "/", 2)
+			if len(parts) != 2 || row.ID <= 0 || row.Visibility != "public" {
+				continue
+			}
+			items = append(items, RemoteRepository{
+				Provider:      p.kind,
+				Host:          p.host,
+				ExternalID:    strconv.FormatInt(row.ID, 10),
+				Namespace:     parts[0],
+				Name:          row.Name,
+				FullPath:      fullPath,
+				Description:   row.Description,
+				WebURL:        row.Web,
+				CloneURL:      row.Clone,
+				CloneSSHURL:   row.SSH,
+				DefaultBranch: row.Default,
+				Language:      row.Language,
+				Visibility:    "public",
+				RepositoryType: "git",
+				Permission:    "read",
+				Capabilities:  []string{"code.read", "branches.read", "commits.read", "releases.read", "tags.read", "tags.compare"},
+				OpenIssueCount: row.OpenIssues,
+				Stars:          row.Stars,
+				Forks:          row.Forks,
+				ForkSupported:  row.ForkingAccessLevel == "enabled",
+			})
+		}
+		return items, nil
+
+	case domain.RepositoryProviderSourceForge:
+		return nil, fmt.Errorf("%w: SourceForge's documented Allura REST API does not expose a global public repository-search endpoint", domain.ErrUnsupported)
+	default:
+		return nil, fmt.Errorf("%w: unsupported repository provider", domain.ErrUnsupported)
+	}
+}
+
+// ForkRepository asks the selected provider to create a fork under the authenticated account.
+func (p *Provider) ForkRepository(ctx context.Context, token string, repo RemoteRepository) (RemoteRepository, error) {
+	if strings.TrimSpace(token) == "" {
+		return RemoteRepository{}, fmt.Errorf("%w: connect a provider account before forking", domain.ErrPermission)
+	}
+
+	switch p.kind {
+	case domain.RepositoryProviderGitHub:
+		owner, name := splitFullPath(repo.FullPath)
+		if owner == "" || name == "" {
+			return RemoteRepository{}, fmt.Errorf("%w: repository owner/name is required", domain.ErrInvalid)
+		}
+		var fork struct {
+			ID          int64  `json:"id"`
+			Name        string `json:"name"`
+			FullName    string `json:"full_name"`
+			Description string `json:"description"`
+			HTML        string `json:"html_url"`
+			Clone       string `json:"clone_url"`
+			SSH         string `json:"ssh_url"`
+			Default     string `json:"default_branch"`
+			Language    string `json:"language"`
+			Visibility  string `json:"visibility"`
+		}
+		path := "repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/forks"
+		if err := p.json(ctx, token, http.MethodPost, path, nil, map[string]any{}, &fork); err != nil {
+			return RemoteRepository{}, err
+		}
+		parts := strings.SplitN(fork.FullName, "/", 2)
+		if fork.ID <= 0 || len(parts) != 2 {
+			return RemoteRepository{}, fmt.Errorf("%w: GitHub did not return the created fork identity", domain.ErrUnavailable)
+		}
+		return RemoteRepository{
+			Provider:       p.kind,
+			Host:           p.host,
+			ExternalID:     strconv.FormatInt(fork.ID, 10),
+			Namespace:      parts[0],
+			Name:           fork.Name,
+			FullPath:       fork.FullName,
+			Description:    fork.Description,
+			WebURL:         fork.HTML,
+			CloneURL:       fork.Clone,
+			CloneSSHURL:    fork.SSH,
+			DefaultBranch:  fork.Default,
+			Language:       fork.Language,
+			Visibility:     "public",
+			RepositoryType: "git",
+			Permission:     "admin",
+			Capabilities:   []string{"code.read", "code.write", "branches.read", "commits.read", "issues.read", "issues.write", "changes.read", "changes.write", "changes.merge", "releases.read", "tags.read", "tags.compare"},
+			ForkSupported:  true,
+		}, nil
+
+	case domain.RepositoryProviderGitLab:
+		if strings.TrimSpace(repo.ExternalID) == "" {
+			return RemoteRepository{}, fmt.Errorf("%w: GitLab project ID is required", domain.ErrInvalid)
+		}
+		var fork struct {
+			ID          int64  `json:"id"`
+			Name        string `json:"name"`
+			FullPath    string `json:"path_with_namespace"`
+			Description string `json:"description"`
+			Web         string `json:"web_url"`
+			Clone       string `json:"http_url_to_repo"`
+			SSH         string `json:"ssh_url_to_repo"`
+			Default     string `json:"default_branch"`
+			Visibility  string `json:"visibility"`
+			Language    string `json:"programming_language"`
+			Stars       *int64 `json:"star_count"`
+			Forks       *int64 `json:"forks_count"`
+		}
+		path := "projects/" + url.PathEscape(repo.ExternalID) + "/fork"
+		if err := p.json(ctx, token, http.MethodPost, path, nil, nil, &fork); err != nil {
+			return RemoteRepository{}, err
+		}
+		parts := strings.SplitN(fork.FullPath, "/", 2)
+		if fork.ID <= 0 || len(parts) != 2 {
+			return RemoteRepository{}, fmt.Errorf("%w: GitLab did not return the created fork identity", domain.ErrUnavailable)
+		}
+		return RemoteRepository{
+			Provider:       p.kind,
+			Host:           p.host,
+			ExternalID:     strconv.FormatInt(fork.ID, 10),
+			Namespace:      parts[0],
+			Name:           fork.Name,
+			FullPath:       fork.FullPath,
+			Description:    fork.Description,
+			WebURL:         fork.Web,
+			CloneURL:       fork.Clone,
+			CloneSSHURL:    fork.SSH,
+			DefaultBranch:  fork.Default,
+			Language:       fork.Language,
+			Visibility:     fork.Visibility,
+			RepositoryType: "git",
+			Permission:     "admin",
+			Capabilities:   []string{"code.read", "code.write", "branches.read", "commits.read", "issues.read", "issues.write", "changes.read", "changes.write", "changes.merge", "releases.read", "tags.read", "tags.compare"},
+			Stars:          fork.Stars,
+			Forks:          fork.Forks,
+			ForkSupported:  true,
+		}, nil
+	default:
+		return RemoteRepository{}, fmt.Errorf("%w: %s does not support provider-backed repository forks", domain.ErrUnsupported, p.kind)
+	}
+}
+
 func filterRepositories(items []RemoteRepository, search string) []RemoteRepository {
 	search = strings.ToLower(strings.TrimSpace(search))
 	if search == "" {
@@ -910,6 +1168,7 @@ func (p *Provider) GetRepository(ctx context.Context, token, externalID, fullPat
 			Default     string `json:"default_branch"`
 			Language    string `json:"language"`
 			Visibility  string `json:"visibility"`
+			AllowForking bool `json:"allow_forking"`
 			OpenIssues  int    `json:"open_issues_count"`
 			Owner       struct {
 				Login string `json:"login"`
@@ -941,7 +1200,7 @@ func (p *Provider) GetRepository(ctx context.Context, token, externalID, fullPat
 		if canWriteCode {
 			caps = append(caps, "code.write", "changes.write", "changes.merge")
 		}
-		return RemoteRepository{Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(r.ID, 10), Namespace: r.Owner.Login, Name: r.Name, FullPath: r.FullName, Description: r.Description, WebURL: r.HTML, CloneURL: r.Clone, CloneSSHURL: r.SSH, DefaultBranch: r.Default, Language: r.Language, Visibility: r.Visibility, RepositoryType: "git", Permission: permission, Capabilities: caps, OpenIssueCount: r.OpenIssues}, nil
+		return RemoteRepository{Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(r.ID, 10), Namespace: r.Owner.Login, Name: r.Name, FullPath: r.FullName, Description: r.Description, WebURL: r.HTML, CloneURL: r.Clone, CloneSSHURL: r.SSH, DefaultBranch: r.Default, Language: r.Language, Visibility: r.Visibility, RepositoryType: "git", Permission: permission, Capabilities: caps, OpenIssueCount: r.OpenIssues, ForkSupported: r.AllowForking}, nil
 	case domain.RepositoryProviderGitLab:
 		id := externalID
 		if id == "" {
@@ -957,6 +1216,7 @@ func (p *Provider) GetRepository(ctx context.Context, token, externalID, fullPat
 			SSH         string `json:"ssh_url_to_repo"`
 			Default     string `json:"default_branch"`
 			Visibility  string `json:"visibility"`
+			ForkingAccessLevel string `json:"forking_access_level"`
 			OpenIssues  int    `json:"open_issues_count"`
 			Namespace   struct {
 				FullPath string `json:"full_path"`
@@ -995,7 +1255,7 @@ func (p *Provider) GetRepository(ctx context.Context, token, externalID, fullPat
 		if access >= 30 {
 			capabilities = append(capabilities, "code.write", "changes.write", "changes.merge")
 		}
-		return RemoteRepository{Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(r.ID, 10), Namespace: namespace, Name: r.Name, FullPath: r.FullPath, Description: r.Description, WebURL: r.Web, CloneURL: r.Clone, CloneSSHURL: r.SSH, DefaultBranch: r.Default, Visibility: r.Visibility, RepositoryType: "git", Permission: permission, Capabilities: capabilities, OpenIssueCount: r.OpenIssues}, nil
+		return RemoteRepository{Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(r.ID, 10), Namespace: namespace, Name: r.Name, FullPath: r.FullPath, Description: r.Description, WebURL: r.Web, CloneURL: r.Clone, CloneSSHURL: r.SSH, DefaultBranch: r.Default, Visibility: r.Visibility, RepositoryType: "git", Permission: permission, Capabilities: capabilities, OpenIssueCount: r.OpenIssues, ForkSupported: r.ForkingAccessLevel == "enabled"}, nil
 	case domain.RepositoryProviderSourceForge:
 		parts := strings.SplitN(fullPath, "/", 2)
 		if len(parts) != 2 {
