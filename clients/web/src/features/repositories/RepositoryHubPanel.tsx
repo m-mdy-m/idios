@@ -977,9 +977,7 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
         </div>)}</div>}
       </section>
 
-      <HubSyncCenter />
-      
-      <section className="hub-section">
+            <section className="hub-section">
         <div className="hub-section-heading"><div><h3>Discover repositories</h3><p>Choose a connection and search. Nothing is imported until you click Link.</p></div></div>
         {connections.length > 0 ? <>
           <div className="hub-discovery-controls">
@@ -998,6 +996,8 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
         </> : <div className="hub-discovery-locked"><GitBranch size={18}/><div><strong>Connect a provider first</strong><p>Once GitHub, GitLab or SourceForge is connected, search its account and link only the repositories you choose.</p></div></div>}
       </section>
     </div>}
+
+    {!selected && !standalone && <HubSyncCenter />}
 
     {repositories.length > 0 && (standalone || !loading) && <div className={standalone ? 'hub-browser hub-browser--standalone' : 'hub-browser'}>
       <aside className="hub-sidebar">
