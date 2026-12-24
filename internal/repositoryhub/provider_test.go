@@ -856,19 +856,19 @@ func TestSearchPublicRepositoriesUsesAnonymousProviderSearch(t *testing.T) {
 			base: server.URL,
 			http: server.Client(),
 		}
-		items, err := provider.SearchPublicRepositories(context.Background(), "idios", 2)
+		result, err := provider.SearchPublicRepositories(context.Background(), "idios", 2)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if gotQuery != "idios is:public" {
 			t.Fatalf("unexpected search query: %q", gotQuery)
 		}
-		if len(items) != 1 || items[0].FullPath != "m-mdy-m/idios" || items[0].Visibility != "public" {
+		if len(result.Items) != 1 || result.Items[0].FullPath != "m-mdy-m/idios" || result.Items[0].Visibility != "public" {
 			t.Fatalf("unexpected public search result: %#v", items)
 		}
-		if items[0].Stars == nil || *items[0].Stars != 11 ||
-			items[0].Forks == nil || *items[0].Forks != 2 || !items[0].ForkSupported {
-			t.Fatalf("public metadata/capabilities were not mapped: %#v", items[0])
+		if result.Items[0].Stars == nil || *result.Items[0].Stars != 11 ||
+			result.Items[0].Forks == nil || *result.Items[0].Forks != 2 || !result.Items[0].ForkSupported {
+			t.Fatalf("public metadata/capabilities were not mapped: %#v", result.Items[0])
 		}
 	})
 
@@ -905,7 +905,7 @@ func TestSearchPublicRepositoriesUsesAnonymousProviderSearch(t *testing.T) {
 			base: server.URL + "/api/v4",
 			http: server.Client(),
 		}
-		items, err := provider.SearchPublicRepositories(context.Background(), "idios", 1)
+		result, err := provider.SearchPublicRepositories(context.Background(), "idios", 1)
 		if err != nil {
 			t.Fatal(err)
 		}
