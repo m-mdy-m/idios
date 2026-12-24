@@ -157,6 +157,7 @@ export type TranslationBenchmarkFinding = {
   code:
     | 'empty-output'
     | 'paragraph-count'
+    | 'sentence-count'
     | 'missing-meaning-marker'
     | 'missing-terminology'
     | 'forbidden-target-content'
@@ -198,6 +199,13 @@ function findRepeatedSegments(value: string, separator: RegExp, minimumLength: n
   return [...segments.values()].filter((segment) => segment.count > 1);
 }
 
+function countBenchmarkSentences(value: string): number {
+  return value
+    .split(/(?<=[.!?؟۔])\\s+/u)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean).length;
+}
+
 /**
  * Apply deterministic checks to a candidate translation for a fixture.
  *
@@ -231,6 +239,15 @@ export function evaluateTranslationBenchmarkCandidate(
     findings.push({
       code: 'paragraph-count',
       detail: `Expected ${expectedParagraphs} paragraphs, received ${actualParagraphs}.`,
+    });
+  }
+
+  const expectedSentences = countBenchmarkSentences(fixture.proposedPersianReference);
+  const actualSentences = countBenchmarkSentences(output);
+  if (actualSentences !== expectedSentences) {
+    findings.push({
+      code: 'sentence-count',
+      detail: `Expected ${expectedSentences} sentences, received ${actualSentences}.`,
     });
   }
 
