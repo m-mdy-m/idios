@@ -33,7 +33,18 @@ The Persian references are proposed baselines and are explicitly marked `maintai
 
 The rubric evaluates proposition fidelity, negation/qualification, completeness, terminology consistency, readability and unsupported additions. Deterministic tests can check source alignment, paragraph preservation and required markers. They cannot prove semantic equivalence for arbitrary model output; that still requires human review of sampled translations.
 
-
 ## Candidate regression gate
 
-`evaluateTranslationBenchmarkCandidate` applies fixture-specific deterministic checks to a candidate Persian translation. It reports empty output, paragraph-count changes, missing required meaning markers and missing preferred glossary equivalents. These are explicit regression signals, not a general semantic metric: a candidate that passes must still be reviewed by a human, and the benchmark report continues to mark every proposed reference as pending maintainer review.
+The offline benchmark is exercised by `scripts/check-reader-translation.mjs`, which is part of the Web build. It requires no network calls. The deterministic evaluator checks:
+
+- Empty candidates and paragraph-count drift.
+- Required target-language markers for propositions, negation, qualifiers and section references.
+- Preferred glossary equivalents.
+- Explicit fixture-specific contamination markers for known wrong-source or unrelated additions.
+- Verbatim repeated sentences and paragraphs, which catch common streaming/repetition loops.
+
+The Rawls page-21 preface fixture records the source passage, a proposed Persian reference, terminology expectations and known unrelated-output signals. These checks are deliberately narrow: they catch regressions already represented in a fixture; they do not prove that arbitrary additions are absent or that a translation is semantically equivalent.
+
+## Human semantic review
+
+Every fixture has a separate review record. A human reviewer must record their name, review date, semantic-fidelity outcome, readability outcome, ambiguity-handling outcome and notes. The report lists pending fixture IDs and review dimensions. The current records remain pending; passing CI or the deterministic gate must never change them to reviewed or imply a translation-quality score.
