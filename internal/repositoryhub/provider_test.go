@@ -968,6 +968,36 @@ func TestSearchPublicRepositoriesRejectsInvalidInputAndUnsupportedProvider(t *te
 	}
 }
 
+func TestSearchPublicRepositoriesHasMoreUsesRawProviderPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw := make([]map[string]any, publicSearchPageSize)
+		for index := range raw {
+			raw[index] = map[string]any{
+				"id": index + 1, "name": "private", "full_name": "secret/private",
+				"private": true,
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": raw})
+	}))
+	defer server.Close()
+
+	provider := &Provider{
+		kind: domain.RepositoryProviderGitHub,
+		host: server.URL,
+		base: server.URL,
+		http: server.Client(),
+	}
+	result, err := provider.SearchPublicRepositories(context.Background(), "private", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 0 {
+		t.Fatalf("private rows must be filtered from public results: %#v", result.Items)
+	}
+	if !result.HasMore {
+		t.Fatal("a full raw provider page must report has_more even when every row is filtered")
+	}
+}
 func TestForkRepositoryRequiresCredentialAndUsesProviderEndpoint(t *testing.T) {
 	var called bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
