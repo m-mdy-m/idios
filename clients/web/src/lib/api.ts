@@ -19,7 +19,7 @@ import type {
   Branch, CompletionRecord, Concept, Label, Milestone, PullRequest, ProtocolCatalog, ProtocolOption, LogPayload, Quote, RepositorySetting, RepositoryFile, RepositoryTag, RepositoryTagComparison, ScheduledJob, WorkspacePin, UpdateCheck, UpdateStatus, FeatureCatalog, MonitoringSnapshot, ShelfState, ShelfBook, ShelfBookRelation, ShelfAsk, ShelfAnnotation, ShelfAnnotationRect, ShelfReadingSession,
   HubStatus, HubConnection, HubRepository, HubCollection, HubRepositoryPreferences, HubRepositoryRelation,
   LocalGitStatus, LocalGitBranch, LocalGitCommit, LocalGitTag,
-  HubDiscoveryResult, HubBranch, HubTreePage, HubFile, HubCommit, HubIssue, HubChangeRequest, HubProvider, HubProjectRepository,
+  HubDiscoveryResult, HubPublicExploreResult, HubRepositoryPreview, HubBranch, HubTreePage, HubFile, HubCommit, HubIssue, HubChangeRequest, HubProvider, HubProjectRepository,
   HubReleasePage, HubTagPage, HubTagComparison,
 } from '@/types/idios';
 import { redactLocalPaths } from '@/lib/privacy';
@@ -224,6 +224,18 @@ export const api = {
     if (q.trim()) params.set('q', q.trim());
     return request<HubDiscoveryResult>(`/api/hub/discover?${params}`);
   },
+  explorePublicHubRepositories: (provider: HubProvider, q: string, page = 1, host = '') => {
+    const params = new URLSearchParams({ provider, q: q.trim(), page: String(page) });
+    if (host.trim()) params.set('host', host.trim());
+    return request<HubPublicExploreResult>(`/api/hub/explore?${params}`);
+  },
+  previewPublicHubRepository: (provider: HubProvider, fullPath: string, host = '') => {
+    const params = new URLSearchParams({ provider, full_path: fullPath });
+    if (host.trim()) params.set('host', host.trim());
+    return request<HubRepositoryPreview>(`/api/hub/explore/preview?${params}`);
+  },
+  forkPublicHubRepository: (body: { connection_id: string; full_path: string }) =>
+    request<HubDiscoveredRepository>('/api/hub/explore/fork', json('POST', body)),
   hubRepositories: (filters: { provider?: HubProvider; q?: string; collection_id?: string; pinned?: boolean } = {}) => {
     const params = new URLSearchParams();
     if (filters.provider) params.set('provider', filters.provider);
