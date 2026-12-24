@@ -31,7 +31,13 @@ Proposed boundaries:
 4. **Router / supervisor**: classify the task, select an agent or workflow, prepare the minimal context, and request approval before any write.
 5. **Delegated project workflow**: a supervisor decomposes a goal into scoped tasks, assigns specialists, checks dependencies, and returns a plan. Tasks must be cancellable, bounded, and recoverable.
 
-The first Workbench slice adds a global roster, direct conversations, a parallel review panel, and the built-in **Mara · Project Steward** and **Ada · Repository Engineer** profiles. These role agents can reason over supplied material but do not yet read or mutate workspace modules automatically. Existing Shelf discussions retain their sequential, source-grounded flow. A generalized supervisor and reusable module tools should be layered on after the session/memory stores and permission broker exist.
+The first Workbench slice adds a global roster, direct conversations, a parallel review panel, the built-in **Mara · Project Steward** and **Ada · Repository Engineer** profiles, and explicit read-only context adapters for workspace overview, Shelf metadata/README/highlights/notes/questions, local repository metadata and a bounded file sample, notes, the knowledge graph, and projects with linked issues/repositories. The user checks and attaches each source before the model request; the browser builds a bounded context snapshot and does not expose write tools. Raw PDF page extraction and remote-provider repository file content are not included yet. Existing Shelf discussions retain their sequential, source-grounded flow. A generalized supervisor and write-capable module tools should be layered on after the session/memory stores and permission broker exist.
+
+## Read-only module context
+
+The Workbench reads module records through the existing feature API client. A user first chooses a module scope, browses available records, checks selected sources, and attaches their snapshots. The initial adapters include: Shelf book metadata plus optional README, annotations, book notes and questions; local repositories plus at most 12 bounded stored files; note content; the current knowledge graph; project records plus linked issues and repositories; and a bounded workspace overview. Context attachment is capped at 32,000 characters per request. All adapters use read-only API calls. They do not read raw PDF page text, inspect remote provider files, execute shell commands, or modify workspace records.
+
+This explicit context manifest is the first safety boundary; a later server-side context assembler should record the selected object IDs and versions in the run audit trail.
 
 ## Memory lifecycle
 

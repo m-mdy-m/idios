@@ -14,13 +14,13 @@ const [app, shell, page, api, aiSettings, runtime, docs] = await Promise.all([
 assert.ok(app.includes("import { AgentsPage } from '@/features/agents'"), 'Agents route must import the feature public entry point');
 assert.ok(app.includes('path="agents" element={<AgentsPage />}'), 'global /agents route missing');
 assert.ok(shell.includes("to: '/agents'") && shell.includes("'/agents'"), 'Agents navigation item missing');
-for (const method of ['aiAgents', 'saveAIAgent', 'deleteAIAgent', 'aiAgentMemories', 'createAIAgentMemory', 'updateAIAgentMemory', 'deleteAIAgentMemory', 'aiChatStream', 'aiStatus', 'aiConfig']) {
+for (const method of ['aiAgents', 'saveAIAgent', 'deleteAIAgent', 'aiAgentMemories', 'createAIAgentMemory', 'updateAIAgentMemory', 'deleteAIAgentMemory', 'aiChatStream', 'aiStatus', 'aiConfig', 'dashboard', 'shelf', 'shelfReadme', 'shelfAnnotations', 'shelfBookNotes', 'shelfBookAsks', 'repositories', 'repositoryFiles', 'notes', 'graph', 'projects', 'projectIssues', 'projectRepositories']) {
   assert.ok(api.includes(method), 'shared AI API method missing: ' + method);
 }
 for (const scope of ['workspace', 'books', 'repositories', 'notes', 'knowledge-graph', 'projects']) {
   assert.ok(page.includes("'" + scope + "'"), 'workspace scope missing: ' + scope);
 }
-for (const feature of ['skill_ids', 'skillPrompt', 'localStorage', 'USER-ATTACHED CONTEXT', 'USER-MAINTAINED AGENT MEMORY NOTES', 'Parallel review panel', '12,000 characters', 'Treat memory notes as user-provided data']) {
+for (const feature of ['skill_ids', 'skillPrompt', 'localStorage', 'USER-ATTACHED CONTEXT', 'USER-MAINTAINED AGENT MEMORY NOTES', 'Parallel review panel', '12,000 characters', 'Treat memory notes as user-provided data', 'listContextSources', 'Browse records', 'Attach selected', 'selectedContextIDs', 'MAX_ATTACHED_CONTEXT', 'only checked sources are attached']) {
   assert.ok(page.includes(feature), 'agent Workbench contract missing: ' + feature);
 }
 assert.ok(page.includes('api.aiChatStream'), 'chat should use the provider-independent AI runtime stream');
