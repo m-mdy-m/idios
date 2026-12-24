@@ -112,7 +112,7 @@ func (s *Server) exploreHubRepositories(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	page := queryInt(r, "page", 1, 1000)
-	items, err := s.app.ExplorePublicRepositories(
+	result, err := s.app.ExplorePublicRepositories(
 		requestContext(r), provider, r.URL.Query().Get("host"),
 		r.URL.Query().Get("q"), page,
 	)
@@ -121,7 +121,7 @@ func (s *Server) exploreHubRepositories(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"items": items, "page": page, "has_more": len(items) == 30,
+		"items": result.Items, "page": page, "has_more": result.HasMore,
 	})
 }
 
