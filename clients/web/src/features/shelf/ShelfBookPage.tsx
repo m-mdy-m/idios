@@ -16,6 +16,8 @@ export function ShelfBookPage({ bookID }: { bookID: string }) {
   const [book, setBook] = useState<ShelfBook | null>(null);
   const [allBooks, setAllBooks] = useState<ShelfBook[]>([]);
   const [readme, setReadme] = useState('');
+  const [readmeDraft, setReadmeDraft] = useState('');
+  const [readmeEditOpen, setReadmeEditOpen] = useState(false);
   const [notes, setNotes] = useState<Note[]>([]);
   const [asks, setAsks] = useState<ShelfAsk[]>([]);
   const [relations, setRelations] = useState<ShelfBookRelation[]>([]);
@@ -64,7 +66,7 @@ export function ShelfBookPage({ bookID }: { bookID: string }) {
       ]);
       setReadingTimeSeconds(readingSessions.reduce((sum, item) => sum + Math.max(0, Number(item.duration_seconds) || 0), 0));
       setReadingSessionCount(readingSessions.length);
-      setBook(match); setAllBooks(shelf.books.filter((item) => item.available)); setReadme(readmeData.content);
+      setBook(match); setAllBooks(shelf.books.filter((item) => item.available)); setReadme(readmeData.content); setReadmeDraft(readmeData.content);
       setNotes(noteItems); setAsks(askItems); setRelations(relationItems); setRepositories(repoItems);
       setTagDraft(match.tags.join(', ')); setCurrentPage(String(match.current_page)); setTotalPages(String(match.total_pages)); setReadingStatus(match.reading_status);
       setExistingRepo(match.repository_id || '');
@@ -95,6 +97,14 @@ export function ShelfBookPage({ bookID }: { bookID: string }) {
       const updated = await api.setShelfBookProgress(book.id, { status: readingStatus, current_page: Math.max(0, Number(currentPage) || 0), total_pages: Math.max(0, Number(totalPages) || 0) });
       setBook(updated); setCurrentPage(String(updated.current_page)); setTotalPages(String(updated.total_pages)); setReadingStatus(updated.reading_status); setProgressOpen(false);
     } catch (err) { setError(err instanceof Error ? err.message : 'Unable to save progress.'); }
+    finally { setBusy(false); }
+  }
+  async function saveReadme(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!book) return; setBusy(true); setError('');
+    try {
+      const updated = await api.saveShelfReadme(book.id, readmeDraft);
+      setReadme(updated.content); setReadmeDraft(updated.content); setBook({ ...book, readme_file: 'README.md' }); setReadmeEditOpen(false);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to save this README.'); }
     finally { setBusy(false); }
   }
   async function createNote(event: FormEvent<HTMLFormElement>) {
@@ -183,12 +193,26 @@ export function ShelfBookPage({ bookID }: { bookID: string }) {
       <div className="shelf-v3-book-meta__topics"><div className="shelf-v3-book-meta__heading"><span><Tags size={14} /> Topics</span><button type="button" onClick={() => setTagEditOpen((open) => !open)}><Settings2 size={13} /> {tagEditOpen ? 'Cancel' : 'Edit'}</button></div>
         {tagEditOpen ? <form className="shelf-tag-editor" onSubmit={(event) => void saveTags(event)}><input className="input" value={tagDraft} onChange={(event) => setTagDraft(event.target.value)} placeholder="systems, philosophy, architecture" /><p>Separate tags with commas.</p><Button type="submit" loading={busy}><Check size={13} /> Save tags</Button></form> : <div className="shelf-chip-list">{book.tags.length ? book.tags.map((tag) => <span className="shelf-chip" key={tag}>#{tag}</span>) : <span className="shelf-empty-inline">No tags added</span>}</div>}
       </div>
-      <div className="shelf-v3-book-meta__source"><span><FolderOpen size={14} /> SOURCE</span><strong>{book.directory_name}/</strong><small>{book.readme_file || 'No README'} · {book.pdf_file || 'No PDF'}</small></div>
+      <div className="shelf-v3-book-meta__source"><span><FolderOpen size={14} /> SOURCE</span><strong>{book.managed ? 'IDIOS managed storage' : `${book.directory_name}/`}</strong><small>{book.readme_file || 'No README'} · {book.pdf_file || 'No PDF'}</small></div>
     </section>
 
     <nav className="shelf-v3-book-tabs" aria-label="Book workspace tabs">{([{ id: 'read', label: 'Overview', icon: BookOpen, detail: '' }, { id: 'notes', label: 'Notes', icon: FileText, detail: String(notes.length) }, { id: 'asks', label: 'Questions', icon: MessageCircleQuestion, detail: String(asks.filter((ask) => ask.status === 'open').length) }, { id: 'connections', label: 'Connections', icon: Network, detail: String(bookLinks.length) }] as const).map((item) => <button key={item.id} type="button" className={tab === item.id ? 'is-active' : ''} onClick={() => setTab(item.id)}><item.icon size={15} /><span>{item.label}</span>{item.detail && <small>{item.detail}</small>}</button>)}</nav>
 
-    {tab === 'read' && <section className="panel shelf-reader-panel shelf-book-readme"><div className="shelf-panel-heading"><div><span className="eyebrow">BOOK NOTES</span><h2><FileText size={16} /> README preview</h2></div><span className="shelf-panel-heading__meta">MARKDOWN</span></div><div className="shelf-reader-panel__body"><MarkdownPreview markdown={readme} /></div></section>}
+    {tab === 'read' && <section className="panel shelf-reader-panel shelf-book-readme">
+      <div className="shelf-panel-heading">
+        <div><span className="eyebrow">BOOK NOTES</span><h2><FileText size={16} /> README preview</h2></div>
+        <div className="shelf-panel-heading__meta">
+          <span>{book.readme_file ? 'MARKDOWN' : 'OPTIONAL'}</span>
+          {book.managed && <Button variant="secondary" onClick={() => { setReadmeDraft(readme); setReadmeEditOpen((open) => !open); }}>{readmeEditOpen ? 'Preview' : readme ? 'Edit README' : 'Add README'}</Button>}
+        </div>
+      </div>
+      {readmeEditOpen ? <form className="shelf-reader-panel__body shelf-inline-form" onSubmit={(event) => void saveReadme(event)}>
+        <Field label="README.md" hint="Markdown is optional. You can add or revise this later. Maximum size: 4 MB.">
+          <textarea className="input" rows={14} value={readmeDraft} onChange={(event) => setReadmeDraft(event.target.value)} maxLength={4 * 1024 * 1024} placeholder={`# ${book.title}\n\nAdd a description, links, or a reading guide…`} />
+        </Field>
+        <div className="shelf-inline-form__actions"><Button type="submit" loading={busy}><Check size={14} /> Save README</Button><Button variant="ghost" type="button" onClick={() => { setReadmeDraft(readme); setReadmeEditOpen(false); }}>Cancel</Button></div>
+      </form> : <div className="shelf-reader-panel__body">{readme ? <MarkdownPreview markdown={readme} /> : <p className="shelf-empty-inline">No README has been added. {book.managed ? 'Use “Add README” whenever you are ready.' : 'You can add README.md to the source book folder and rescan Shelf.'}</p>}</div>}
+    </section>}
 
     {tab === 'notes' && <section className="shelf-tab-section"><div className="shelf-tab-heading"><div><span className="eyebrow">THOUGHTS THAT STAY WITH THE BOOK</span><h2>Reading notes</h2><p>Notes are linked to this book and remain available in IDIOS Notes and the knowledge graph.</p></div><span className="shelf-total-badge">{notes.length} notes</span></div>
       <form className="panel shelf-compose-card" onSubmit={(event) => void createNote(event)}><div className="shelf-compose-card__label"><Plus size={14} /> Capture a thought</div><Field label="Note title"><input className="input" value={noteTitle} onChange={(event) => setNoteTitle(event.target.value)} placeholder="e.g. Why the pipeline stalls" required maxLength={200} /></Field><Field label="Your note"><textarea className="input" value={noteContent} onChange={(event) => setNoteContent(event.target.value)} placeholder="Write the idea, insight, quote, or implementation detail…" rows={4} /></Field><Field label="Tags (comma-separated)"><input className="input" value={noteLabels} onChange={(event) => setNoteLabels(event.target.value)} placeholder="architecture, follow-up, experiment" /></Field><div className="shelf-compose-card__footer"><span>Saved in IDIOS Notes and linked to this book</span><Button type="submit" loading={busy}><Plus size={14} /> Save note</Button></div></form>

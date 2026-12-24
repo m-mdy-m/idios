@@ -338,6 +338,27 @@ export const api = {
   deletePlan: (ref: string) => request<void>(`/api/plans/${encodeURIComponent(ref)}`, json('DELETE')),
   addPlanTask: (ref: string, title: string) => request<PlanTask>(`/api/plans/${encodeURIComponent(ref)}/tasks`, json('POST', { title })),
   setPlanTaskDone: (ref: string, task: string, done: boolean) => request<PlanTask>(`/api/plans/${encodeURIComponent(ref)}/tasks/${encodeURIComponent(task)}`, json('PATCH', { done })),
+  importShelfPDF: async (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await fetch('/api/shelf/import', {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+      body: form,
+    });
+    if (!response.ok) {
+      let message = `Request failed (${response.status})`;
+      try {
+        const payload = await response.json() as { error?: string | { message?: string }; message?: string };
+        const detail = typeof payload.error === 'string' ? payload.error : payload.error?.message;
+        message = redactLocalPaths(detail || payload.message || message);
+      } catch {
+        // Keep the HTTP status when the server did not return JSON.
+      }
+      throw new APIError(message, response.status);
+    }
+    return await response.json() as ShelfBook;
+  },
   shelf: () => request<ShelfState>('/api/shelf'),
   scanShelf: () => request<ShelfState>('/api/shelf/scan', json('POST', {})),
   setShelfRoot: (root_path: string) => request<ShelfState>('/api/shelf/settings', json('PUT', { root_path })),
@@ -346,6 +367,7 @@ export const api = {
   createShelfReadingSession: (body: { id?: string; book_id: string; started_at: string; ended_at: string; start_page: number; end_page: number }) => request<ShelfReadingSession>('/api/shelf/reading-sessions', json('POST', body)),
   shelfBook: (ref: string) => request<ShelfBook>(`/api/shelf/books/${encodeURIComponent(ref)}`),
   shelfReadme: (ref: string) => request<{ content: string }>(`/api/shelf/books/${encodeURIComponent(ref)}/readme`),
+  saveShelfReadme: (ref: string, content: string) => request<{ content: string }>(`/api/shelf/books/${encodeURIComponent(ref)}/readme`, json('PUT', { content })),
   shelfPDFURL: (ref: string) => `/api/shelf/books/${encodeURIComponent(ref)}/pdf`,
   shelfAnnotations: (ref: string) => request<ShelfAnnotation[]>(`/api/shelf/books/${encodeURIComponent(ref)}/annotations`),
   createShelfAnnotation: (ref: string, body: { page: number; quote: string; note?: string; color: ShelfAnnotation['color']; rectangles: ShelfAnnotationRect[] }) => request<ShelfAnnotation>(`/api/shelf/books/${encodeURIComponent(ref)}/annotations`, json('POST', body)),

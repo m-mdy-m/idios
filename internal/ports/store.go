@@ -188,6 +188,8 @@ type ShelfStore interface {
 	UpdateShelfAnnotation(context.Context, string, string, string) (domain.ShelfAnnotation, error)
 	DeleteShelfAnnotation(context.Context, string) error
 	GetShelfBook(context.Context, string) (domain.ShelfBook, error)
+	CreateImportedShelfBook(context.Context, domain.ShelfBook) (domain.ShelfBook, error)
+	SetShelfBookReadme(context.Context, string, string) error
 	SyncShelfBooks(context.Context, []domain.ShelfBook) error
 	SetShelfBookTags(context.Context, string, []string) error
 	SetShelfBookProgress(context.Context, string, string, int, int) (domain.ShelfBook, error)

@@ -58,6 +58,7 @@ export interface ShelfBook {
   directory_name: string
   readme_file?: string
   pdf_file?: string
+  managed?: boolean
   available: boolean
   reading_status: 'unread' | 'reading' | 'finished' | string
   current_page: number
