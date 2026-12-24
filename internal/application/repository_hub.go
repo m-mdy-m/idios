@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"idios/internal/domain"
 	"idios/internal/ports"
@@ -630,9 +631,46 @@ func (s *RepositoryHubService) DiscoverProviderRepositories(ctx context.Context,
 
 const maxPublicReadmePreviewBytes = 128 * 1024
 
+func validatePublicExploreHost(provider domain.RepositoryProvider, host string) error {
+	host = strings.TrimSpace(host)
+	switch provider {
+	case domain.RepositoryProviderGitHub:
+		if host != "https://github.com" && host != "github.com" {
+			return fmt.Errorf("%w: public GitHub Explore only supports github.com", domain.ErrInvalid)
+		}
+	case domain.RepositoryProviderGitLab:
+		// New() enforces this too; keeping the boundary explicit here prevents
+		// untrusted request hosts from reaching any provider network request.
+		if !repositoryhub.GitLabHostAllowed(host) {
+			return fmt.Errorf("%w: GitLab Explore host is not approved by the IDIOS server", domain.ErrInvalid)
+		}
+	case domain.RepositoryProviderSourceForge:
+		if host != "https://sourceforge.net" && host != "sourceforge.net" {
+			return fmt.Errorf("%w: SourceForge Explore only supports sourceforge.net", domain.ErrInvalid)
+		}
+	default:
+		return fmt.Errorf("%w: unsupported Explore provider %q", domain.ErrUnsupported, provider)
+	}
+	return nil
+}
+
+func truncateUTF8Bytes(value string, maxBytes int) (string, bool) {
+	if maxBytes <= 0 {
+		return "", len(value) > 0
+	}
+	if len(value) <= maxBytes {
+		return value, false
+	}
+	end := maxBytes
+	for end > 0 && !utf8.RuneStart(value[end]) {
+		end--
+	}
+	return value[:end], true
+}
+
 // ExplorePublicRepositories searches a provider's public catalogue without requiring
 // or reading a saved account connection.
-func (s *RepositoryHubService) ExplorePublicRepositories(ctx context.Context, provider domain.RepositoryProvider, host, query string, page int) ([]repositoryhub.RemoteRepository, error) {
+func (s *RepositoryHubService) ExplorePublicRepositories(ctx context.Context, provider domain.RepositoryProvider, host, query string, page int) (repositoryhub.PublicRepositorySearchPage, error) {
 	if strings.TrimSpace(host) == "" {
 		switch provider {
 		case domain.RepositoryProviderGitHub:
@@ -643,9 +681,12 @@ func (s *RepositoryHubService) ExplorePublicRepositories(ctx context.Context, pr
 			host = "https://sourceforge.net"
 		}
 	}
+	if err := validatePublicExploreHost(provider, host); err != nil {
+		return repositoryhub.PublicRepositorySearchPage{}, err
+	}
 	client, err := repositoryhub.New(provider, host)
 	if err != nil {
-		return nil, err
+		return repositoryhub.PublicRepositorySearchPage{}, err
 	}
 	return client.SearchPublicRepositories(ctx, query, page)
 }
@@ -662,6 +703,9 @@ func (s *RepositoryHubService) PreviewPublicRepository(ctx context.Context, prov
 		case domain.RepositoryProviderSourceForge:
 			host = "https://sourceforge.net"
 		}
+	}
+	if err := validatePublicExploreHost(provider, host); err != nil {
+		return repositoryhub.RepositoryPreview{}, err
 	}
 	client, err := repositoryhub.New(provider, host)
 	if err != nil {
@@ -691,14 +735,7 @@ func (s *RepositoryHubService) PreviewPublicRepository(ctx context.Context, prov
 		if readErr != nil {
 			continue
 		}
-		if len(readme.Content) > maxPublicReadmePreviewBytes {
-			runes := []rune(readme.Content)
-			limit := maxPublicReadmePreviewBytes / 4
-			if len(runes) > limit {
-				readme.Content = string(runes[:limit])
-				preview.ReadmeTruncated = true
-			}
-		}
+		readme.Content, preview.ReadmeTruncated = truncateUTF8Bytes(readme.Content, maxPublicReadmePreviewBytes)
 		preview.Readme = &readme
 		break
 	}
