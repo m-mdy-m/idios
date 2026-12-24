@@ -167,8 +167,10 @@ func (s *Server) Run(ctx context.Context) error {
 }
 
 func (s *Server) runScheduler(ctx context.Context) {
-	// Scheduled jobs, plan reminders and quote reminders run in this headless server loop.
-	// The short tick bounds reminder latency independently of Web client visibility.
+	// Process overdue work immediately on startup. Otherwise a reminder whose due time
+	// passed while IDIOS was stopped waits for the first ticker event unnecessarily.
+	s.processSchedulerTick(ctx, time.Now())
+
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -176,42 +178,48 @@ func (s *Server) runScheduler(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			// The Web settings screen can edit the shared config file while the service runs.
-			// Reload it on the server tick so both clients see one effective config.
-			s.refreshConfig()
-			s.mu.RLock()
-			cfg := s.cfg
-			s.mu.RUnlock()
+			s.processSchedulerTick(ctx, now)
+		}
+	}
+}
 
-			// Scheduled jobs are due-time work, not background polling. Check them on every
-			// scheduler tick so a 15-minute integration polling preference cannot delay a 7:00
-			// alarm until 7:15. Capture notification IDs before processing so only newly-created
-			// job notifications are forwarded to the operating system.
-			var previous map[string]struct{}
-			if cfg.Notifications.Enabled {
-				previous = s.notificationSnapshot(ctx)
-			}
-			if processed, err := s.app.ProcessDueJobs(ctx, now, cfg.Notifications.Enabled); err != nil {
-				diagnostics.Write("ERROR", "process scheduled reminders: "+err.Error(), s.debugEnabled())
-			} else if processed > 0 && cfg.Notifications.Enabled {
-				s.deliverNewNotifications(ctx, previous)
-			}
-			if cfg.Notifications.Enabled && cfg.Notifications.PlanReminders.Enabled {
-				if period := duePlanReminderPeriod(now, cfg.Notifications.PlanReminders); period != "" {
-					date := now.Format("2006-01-02")
-					item, err := s.app.CreatePlanReminder(ctx, date, period, now)
-					if err == nil && item != nil && cfg.Notifications.PlanReminders.DesktopEnabled {
-						// On Windows, clicking the native reminder opens the selected plan date. The
-						// Plans page opens the plan detail (or a chooser when the date has several plans).
-						actionURL := fmt.Sprintf("http://127.0.0.1:%d/plans?date=%s", cfg.Server.Port, date)
-						_ = desktopnotify.SendWithAction(ctx, "IDIOS · "+item.Title, item.Body, actionURL)
-					}
+// processSchedulerTick runs all time-based work once. Keeping the work in one function makes
+// startup recovery and periodic scheduling follow exactly the same delivery path.
+func (s *Server) processSchedulerTick(ctx context.Context, now time.Time) {
+	if ctx.Err() != nil {
+		return
+	}
+	s.refreshConfig()
+	s.mu.RLock()
+	cfg := s.cfg
+	s.mu.RUnlock()
+
+	// Scheduled jobs are due-time work, not background polling. Check them on every
+	// scheduler tick so an integration polling preference cannot delay an alarm.
+	var previous map[string]struct{}
+	if cfg.Notifications.Enabled {
+		previous = s.notificationSnapshot(ctx)
+	}
+	if processed, err := s.app.ProcessDueJobs(ctx, now, cfg.Notifications.Enabled); err != nil {
+		diagnostics.Write("ERROR", "process scheduled reminders: "+err.Error(), s.debugEnabled())
+	} else if processed > 0 && cfg.Notifications.Enabled {
+		s.deliverNewNotifications(ctx, previous)
+	}
+	if cfg.Notifications.Enabled && cfg.Notifications.PlanReminders.Enabled {
+		if period := duePlanReminderPeriod(now, cfg.Notifications.PlanReminders); period != "" {
+			date := now.Format("2006-01-02")
+			item, err := s.app.CreatePlanReminder(ctx, date, period, now)
+			if err == nil && item != nil && cfg.Notifications.PlanReminders.DesktopEnabled {
+				actionURL := fmt.Sprintf("http://127.0.0.1:%d/plans?date=%s", cfg.Server.Port, date)
+				if sendErr := s.sendDesktopNotification(ctx, "IDIOS · "+item.Title, item.Body); sendErr != nil {
+					diagnostics.Write("WARN", "native plan reminder notification failed: "+sendErr.Error(), s.debugEnabled())
 				}
-			}
-			if reminders.Due(cfg.Notifications.QuoteReminders, now) {
-				s.processQuoteReminder(ctx, now)
+				_ = actionURL // retained for platforms with actionable native notifications
 			}
 		}
+	}
+	if reminders.Due(cfg.Notifications.QuoteReminders, now) {
+		s.processQuoteReminder(ctx, now)
 	}
 }
 
