@@ -158,3 +158,58 @@ func TestSchedulerKeepsInboxWhenNativeNotificationFails(t *testing.T) {
 		t.Fatalf("native failure lost durable inbox notification: %#v", inbox)
 	}
 }
+
+
+func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "idios", "config.json"))
+	cfg := config.DefaultAppConfig()
+	cfg.Notifications.Enabled = true
+	if err := config.SaveAppConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "scheduler.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	due := time.Now().Add(-time.Minute)
+	_, err = store.CreateScheduledJob(ctx, domain.ScheduledJob{
+		Name: "Retry me", Description: "Retry after restart", ActionType: "custom-reminder",
+		ScheduleType: domain.ScheduleOnce, NextRunAt: &due, Enabled: true, Notify: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first := New(application.New(store), Options{Config: cfg})
+	first.sendDesktopNotification = func(context.Context, string, string) error {
+		return context.DeadlineExceeded
+	}
+	first.processSchedulerTick(ctx, time.Now())
+
+	persisted, err := first.app.GetAppSetting(ctx, pendingNativeNotificationsSetting)
+	if err != nil || persisted == "" {
+		t.Fatalf("failed notification was not persisted for retry: value=%q err=%v", persisted, err)
+	}
+
+	// A fresh Server instance simulates a service restart while sharing the same SQLite DB.
+	second := New(application.New(store), Options{Config: cfg})
+	var delivered int
+	second.sendDesktopNotification = func(_ context.Context, title, body string) error {
+		delivered++
+		if title != "IDIOS · Retry me" || body != "Retry after restart" {
+			t.Fatalf("retried notification = %q / %q", title, body)
+		}
+		return nil
+	}
+	second.processSchedulerTick(ctx, time.Now().Add(time.Minute))
+	if delivered != 1 {
+		t.Fatalf("retried native deliveries = %d, want 1", delivered)
+	}
+	persisted, err = second.app.GetAppSetting(ctx, pendingNativeNotificationsSetting)
+	if err != nil || persisted != "[]" {
+		t.Fatalf("successful retry did not clear pending outbox: value=%q err=%v", persisted, err)
+	}
+}
