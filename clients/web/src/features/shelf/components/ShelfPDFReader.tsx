@@ -15,6 +15,7 @@ import { extractPartialReaderTranslation, extractReaderPDFText, normalizeReaderS
 import { ShelfTranslationPanel, type ShelfTranslationTab } from './ShelfTranslationPanel';
 import { translationJobs, type TranslationJobSnapshot } from '../model/translation';
 import { ShelfAgentDiscussion } from './ShelfAgentDiscussion';
+import { getPDFRenderOutputScale } from '../model/pdf-render-quality';
 import './ShelfPDFReader.css';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -153,9 +154,9 @@ function acquirePDFBytes(url: string): { promise: Promise<Uint8Array>; release: 
 
 type RenderedPage = { canvas: HTMLCanvasElement; page: PDFPageProxy; viewport: PageViewport; parseMs: number; drawMs: number };
 type PageRender = { promise: Promise<RenderedPage>; cancel: () => void; readonly ready: boolean };
-// Very large scanned pages are drawn at a capped pixel count; the page is still shown at its
-// normal CSS size, so only the invisible oversampling is reduced.
-const maxCanvasPixels = 8_000_000;
+// The renderer supersamples PDF text even on standard-DPI screens, while keeping large pages
+// within a bounded raster budget. See model/pdf-render-quality.ts for the tested policy.
+const maxCanvasPixels = 12_000_000;
 
 // Renders one page into an off-screen canvas. Results are cached and neighbouring pages are
 // rendered ahead of time, so slow pages (large scans, JBIG2/JPEG 2000) are ready when the
@@ -170,9 +171,7 @@ function startPageRender(doc: PDFDocumentProxy, pageNumber: number, scale: numbe
     const parsed = performance.now();
     if (cancelled) throw new Error('Page render cancelled.');
     const viewport = page.getViewport({ scale });
-    let ratio = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
-    const pixels = viewport.width * viewport.height * ratio * ratio;
-    if (pixels > maxCanvasPixels) ratio = Math.sqrt(maxCanvasPixels / (viewport.width * viewport.height));
+    const ratio = getPDFRenderOutputScale(viewport.width, viewport.height, window.devicePixelRatio, maxCanvasPixels);
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.ceil(viewport.width * ratio));
     canvas.height = Math.max(1, Math.ceil(viewport.height * ratio));
