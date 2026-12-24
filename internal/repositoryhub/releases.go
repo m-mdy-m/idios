@@ -113,6 +113,104 @@ func validRemoteTagName(name string) bool {
 	return true
 }
 
+// UpsertRelease publishes a release for an existing provider tag. It first looks up
+// the tag so retrying an outbox operation after a lost response updates the same release
+// instead of creating duplicates.
+func (p *Provider) UpsertRelease(ctx context.Context, token string, repo RemoteRepository, input Release) (Release, error) {
+	input.TagName = strings.TrimSpace(input.TagName)
+	input.Name = strings.TrimSpace(input.Name)
+	if !validRemoteTagName(input.TagName) || input.Name == "" || len(input.Name) > 256 {
+		return Release{}, fmt.Errorf("%w: release tag and name are required", domain.ErrInvalid)
+	}
+	if p.kind == domain.RepositoryProviderSourceForge {
+		return Release{}, fmt.Errorf("%w: SourceForge Allura does not expose a provider-backed Releases API", domain.ErrUnsupported)
+	}
+	if p.kind != domain.RepositoryProviderGitHub && p.kind != domain.RepositoryProviderGitLab {
+		return Release{}, domain.ErrUnsupported
+	}
+
+	type releasePayload struct {
+		ID              int64      `json:"id"`
+		TagName         string     `json:"tag_name"`
+		Name            string     `json:"name"`
+		TargetCommitish string     `json:"target_commitish"`
+		Body            string     `json:"body"`
+		Description     string     `json:"description"`
+		Draft           bool       `json:"draft"`
+		Prerelease      bool       `json:"prerelease"`
+		CreatedAt       *time.Time `json:"created_at"`
+		PublishedAt     *time.Time `json:"published_at"`
+		ReleasedAt      *time.Time `json:"released_at"`
+		HTMLURL         string     `json:"html_url"`
+		WebURL          string     `json:"_links.web.href"`
+	}
+	if p.kind == domain.RepositoryProviderGitHub {
+		owner, name := splitFullPath(repo.FullPath)
+		if owner == "" || name == "" {
+			return Release{}, fmt.Errorf("%w: repository owner/name is required", domain.ErrInvalid)
+		}
+		endpoint := "repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/releases"
+		payload := map[string]any{
+			"tag_name": input.TagName, "name": input.Name, "body": input.Body,
+			"draft": input.Draft != nil && *input.Draft,
+			"prerelease": input.Prerelease != nil && *input.Prerelease,
+		}
+		if input.TargetCommitish != "" {
+			payload["target_commitish"] = input.TargetCommitish
+		}
+		var existing releasePayload
+		getErr := p.json(ctx, token, http.MethodGet, endpoint+"/tags/"+url.PathEscape(input.TagName), nil, nil, &existing)
+		method, target := http.MethodPost, endpoint
+		if getErr == nil {
+			method, target = http.MethodPatch, endpoint+"/"+strconv.FormatInt(existing.ID, 10)
+		} else if !errors.Is(getErr, domain.ErrNotFound) {
+			return Release{}, getErr
+		}
+		var result releasePayload
+		if err := p.json(ctx, token, method, target, nil, payload, &result); err != nil {
+			return Release{}, err
+		}
+		state := "published"
+		if result.Draft { state = "draft" } else if result.Prerelease { state = "prerelease" }
+		return Release{
+			ID: strconv.FormatInt(result.ID, 10), TagName: result.TagName, Name: result.Name,
+			TargetCommitish: result.TargetCommitish, Body: result.Body, Draft: boolPointer(result.Draft),
+			Prerelease: boolPointer(result.Prerelease), State: state, CreatedAt: result.CreatedAt,
+			PublishedAt: result.PublishedAt, URL: providerDownloadURL(result.HTMLURL),
+			AssetsAvailable: true, Assets: []ReleaseAsset{},
+		}, nil
+	}
+
+	endpoint := "projects/" + url.PathEscape(repo.ExternalID) + "/releases"
+	payload := map[string]any{
+		"tag_name": input.TagName, "name": input.Name, "description": input.Body,
+	}
+	if input.TargetCommitish != "" {
+		payload["ref"] = input.TargetCommitish
+	}
+	var existing releasePayload
+	getErr := p.json(ctx, token, http.MethodGet, endpoint+"/"+url.PathEscape(input.TagName), nil, nil, &existing)
+	method, target := http.MethodPost, endpoint
+	if getErr == nil {
+		method, target = http.MethodPut, endpoint+"/"+url.PathEscape(input.TagName)
+	} else if !errors.Is(getErr, domain.ErrNotFound) {
+		return Release{}, getErr
+	}
+	var result releasePayload
+	if err := p.json(ctx, token, method, target, nil, payload, &result); err != nil {
+		return Release{}, err
+	}
+	state := "published"
+	if result.ReleasedAt == nil { state = "upcoming" }
+	return Release{
+		TagName: result.TagName, Name: result.Name, TargetCommitish: input.TargetCommitish,
+		Body: result.Description, Draft: boolPointer(false), Prerelease: boolPointer(false),
+		State: state, CreatedAt: result.CreatedAt, PublishedAt: result.ReleasedAt,
+		URL: providerDownloadURL(strings.TrimRight(repo.WebURL, "/")+"/-/releases/"+url.PathEscape(input.TagName)),
+		AssetsAvailable: true, Assets: []ReleaseAsset{},
+	}, nil
+}
+
 // ListReleases returns one bounded page of provider releases. SourceForge Allura
 // does not expose a release API, so that limitation is returned as data instead
 // of being confused with an empty release history.
