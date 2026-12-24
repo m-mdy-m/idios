@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"idios/internal/domain"
 	"idios/internal/storage/sqlite"
@@ -117,5 +118,45 @@ func TestGitLabOAuthClientCredentialsAreScopedToInstanceHost(t *testing.T) {
 	}
 	if OAuthConfigured(domain.RepositoryProviderGitLab) != true {
 		t.Fatal("GitLab OAuth should be advertised when at least one instance client is configured")
+	}
+}
+
+func TestValidatePublicExploreHostRejectsUntrustedGitLabOrigins(t *testing.T) {
+	t.Setenv("IDIOS_GITLAB_ALLOWED_HOSTS", "git.example.test:8443")
+	t.Setenv("IDIOS_GITLAB_ALLOW_LOOPBACK", "false")
+	if err := validatePublicExploreHost(domain.RepositoryProviderGitLab, "https://git.example.test:8443"); err != nil {
+		t.Fatalf("explicitly allowed GitLab origin was rejected: %v", err)
+	}
+	for _, host := range []string{
+		"https://attacker.example",
+		"https://git.example.test.evil.invalid",
+		"https://user:pass@git.example.test:8443",
+		"https://git.example.test:8443/path",
+		"http://git.example.test:8443",
+	} {
+		if err := validatePublicExploreHost(domain.RepositoryProviderGitLab, host); err == nil {
+			t.Errorf("untrusted GitLab host %q was accepted", host)
+		}
+	}
+	if err := validatePublicExploreHost(domain.RepositoryProviderGitLab, "https://gitlab.com"); err != nil {
+		t.Fatalf("gitlab.com should be allowed: %v", err)
+	}
+}
+
+func TestTruncateUTF8BytesPreservesValidRuneBoundaries(t *testing.T) {
+	input := strings.Repeat("é", 5)
+	got, truncated := truncateUTF8Bytes(input, 7)
+	if !truncated {
+		t.Fatal("expected multibyte README to be truncated")
+	}
+	if len(got) > 7 || got != strings.Repeat("é", 3) {
+		t.Fatalf("UTF-8 truncation produced invalid or oversized prefix: %q (%d bytes)", got, len(got))
+	}
+	if !utf8.ValidString(got) {
+		t.Fatalf("truncated README is not valid UTF-8: %q", got)
+	}
+	unchanged, didTruncate := truncateUTF8Bytes("short", 128)
+	if didTruncate || unchanged != "short" {
+		t.Fatalf("short content should remain unchanged: %q truncated=%v", unchanged, didTruncate)
 	}
 }
