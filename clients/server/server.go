@@ -53,7 +53,7 @@ type Server struct {
 	requestErrorCount uint64
 	totalRequestNanos uint64
 	lastRequestAt     time.Time
-	sendDesktopNotification\tfunc(context.Context, string, string) error
+	sendDesktopNotification	func(context.Context, string, string) error
 }
 
 // New creates an HTTP adapter over the existing Application service.
