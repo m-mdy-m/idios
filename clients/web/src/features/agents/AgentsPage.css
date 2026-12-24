@@ -75,3 +75,6 @@
 @media (max-width: 1180px) { .agents-layout { grid-template-columns: minmax(190px, 225px) minmax(0, 1fr); } .agents-memory-column { grid-column: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .agents-layout { grid-template-columns: minmax(0, 1fr); } .agents-roster { position: static; } .agents-memory-column { grid-column: auto; display: flex; } .agents-editor-grid, .agents-skill-grid { grid-template-columns: minmax(0, 1fr); } .agents-chat-heading, .agents-profile-top { flex-direction: column; } .agents-chat-heading-actions { width: 100%; } .agents-chat-heading-actions select { flex: 1; max-width: none; } .agents-context-note { width: 100%; margin-left: 0; } .agents-composer { flex-direction: column; align-items: stretch; } .agents-composer button { align-self: flex-end; } }
 @media (prefers-reduced-motion: reduce) { .agents-page *, .agents-page *::before, .agents-page *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }
+
+.agents-button--small { min-height: 29px; padding: 5px 9px; font-size: 10px; }
+.agents-button--block { width: 100%; justify-content: center; }
