@@ -211,10 +211,9 @@ func (s *Server) processSchedulerTick(ctx context.Context, now time.Time) {
 			item, err := s.app.CreatePlanReminder(ctx, date, period, now)
 			if err == nil && item != nil && cfg.Notifications.PlanReminders.DesktopEnabled {
 				actionURL := fmt.Sprintf("http://127.0.0.1:%d/plans?date=%s", cfg.Server.Port, date)
-				if sendErr := s.sendDesktopNotification(ctx, "IDIOS · "+item.Title, item.Body); sendErr != nil {
+				if sendErr := desktopnotify.SendWithAction(ctx, "IDIOS · "+item.Title, item.Body, actionURL); sendErr != nil {
 					diagnostics.Write("WARN", "native plan reminder notification failed: "+sendErr.Error(), s.debugEnabled())
 				}
-				_ = actionURL // retained for platforms with actionable native notifications
 			}
 		}
 	}
