@@ -172,6 +172,7 @@ func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 	if err := config.SaveAppConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
+
 	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "scheduler.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
@@ -191,16 +192,23 @@ func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 	first.sendDesktopNotification = func(context.Context, string, string) error {
 		return context.DeadlineExceeded
 	}
-	first.processSchedulerTick(ctx, time.Now())
+	start := time.Now()
+	first.processSchedulerTick(ctx, start)
 
-	persisted, err := first.app.GetAppSetting(ctx, pendingNativeNotificationsSetting)
-	if err != nil || persisted == "" {
-		t.Fatalf("failed notification was not persisted for retry: value=%q err=%v", persisted, err)
+	persisted, err := first.app.ListNativeNotificationDeliveries(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(persisted) != 1 || persisted[0].Status != "retry" || persisted[0].AttemptCount != 1 {
+		t.Fatalf("failed delivery state = %+v, want one retry attempt", persisted)
+	}
+	if len(persisted[0].Attempts) != 1 || persisted[0].Attempts[0].Outcome != "failed" {
+		t.Fatalf("failed delivery attempt history = %+v", persisted[0].Attempts)
 	}
 
-	// A fresh Server instance simulates a service restart while sharing the same SQLite DB.
+	// A fresh Server instance simulates restart. Backoff prevents a retry before 30 seconds.
 	second := New(application.New(store), Options{Config: cfg})
-	var delivered int
+	delivered := 0
 	second.sendDesktopNotification = func(_ context.Context, title, body string) error {
 		delivered++
 		if title != "IDIOS · Retry me" || body != "Retry after restart" {
@@ -208,12 +216,23 @@ func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 		}
 		return nil
 	}
-	second.processSchedulerTick(ctx, time.Now().Add(time.Minute))
+	second.processSchedulerTick(ctx, start.Add(20*time.Second))
+	if delivered != 0 {
+		t.Fatalf("notification retried before backoff elapsed: %d", delivered)
+	}
+	second.processSchedulerTick(ctx, start.Add(31*time.Second))
 	if delivered != 1 {
 		t.Fatalf("retried native deliveries = %d, want 1", delivered)
 	}
-	persisted, err = second.app.GetAppSetting(ctx, pendingNativeNotificationsSetting)
-	if err != nil || persisted != "[]" {
-		t.Fatalf("successful retry did not clear pending outbox: value=%q err=%v", persisted, err)
+
+	persisted, err = second.app.ListNativeNotificationDeliveries(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(persisted) != 1 || persisted[0].Status != "delivered" || persisted[0].AttemptCount != 2 {
+		t.Fatalf("successful retry state = %+v", persisted)
+	}
+	if len(persisted[0].Attempts) != 2 || persisted[0].Attempts[0].Outcome != "failed" || persisted[0].Attempts[1].Outcome != "delivered" {
+		t.Fatalf("attempt history = %+v, want failed then delivered", persisted[0].Attempts)
 	}
 }
