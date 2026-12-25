@@ -4,7 +4,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Activity, ArrowRight, Bell, Blocks, BookOpen, LibraryBig, CalendarClock, CalendarCheck, CheckSquare, ChevronRight, CircleUserRound,
   Command, FolderKanban, GitBranch, GitPullRequest, Home, Menu, PanelLeftClose, PanelLeftOpen,
-  Plus, Quote, Search, Settings2, Sparkles, Tags, X, BrainCircuit, ScrollText, Trash2, CircleHelp, UserRound, ChevronDown,
+  Plus, Quote, Search, Settings2, Sparkles, Tags, X, BrainCircuit, ScrollText, Trash2, CircleHelp, UserRound, ChevronDown, FolderOpen,
 } from 'lucide-react';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { api } from '@/lib/api';
@@ -91,6 +91,7 @@ export function AppShell() {
     const fromCatalog = new Map([...nav.main.flatMap((group) => group.items), ...nav.bottom].map((item) => [item.to, item]));
     const defaults: NavigationItem[] = [
       { to: '/', label: 'Overview', icon: Home },
+      { to: '/mimi', label: 'Mimi', icon: FolderOpen },
       { to: '/shelf', label: 'Shelf', icon: LibraryBig },
       { to: '/agents', label: 'Agents', icon: BrainCircuit },
       { to: '/repositories', label: 'Repos', icon: Blocks },
