@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -46,25 +45,31 @@ type PathAccess struct {
 }
 
 // LaunchSpec is a security contract, not a hint. Paths are host paths.
+// The raw user workspace is deliberately NOT mounted into Nodecode: the only
+// way to access it is through the per-session Go broker, which applies IDIOS
+// path filtering, exact-resource grants, approvals, and revocation.
 // A compliant launcher must enforce exactly these filesystem grants, use
 // Environment as an allowlist (never inherit the parent environment), and
-// deny network access except for AllowedNetworkDestinations.
+// permit network access only to the loopback broker and model proxy.
 type LaunchSpec struct {
 	BinaryPath                 string
 	Arguments                  []string
-	WorkingDirectory           string
-	WorkspaceRoot              string
-	DistributionRoot           string
-	PrivateHome                string
-	StorePath                  string
-	Filesystem                 []PathAccess
-	Environment                map[string]string
-	AllowedNetworkDestinations []string
-	WorkspaceReadOnly          bool
-	NetworkPolicy              string
-	NoHostHome                 bool
-	NoHostCredentials          bool
-	NoUnapprovedMounts         bool
+	WorkingDirectory            string
+	DistributionRoot            string
+	PrivateHome                 string
+	StorePath                   string
+	Filesystem                  []PathAccess
+	Environment                 map[string]string
+	AllowedNetworkDestinations  []string
+	WorkspaceGrantID            string
+	WorkspaceBrokerEndpoint     string
+	WorkspaceBrokerToken        string
+	ModelProxyEndpoint          string
+	NetworkPolicy               string
+	NoHostHome                  bool
+	NoHostCredentials           bool
+	NoUnapprovedMounts          bool
+	RawWorkspaceMounted         bool
 }
 
 type SandboxLauncher interface {
@@ -85,11 +90,17 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 		return nil, errors.New("Nodecode executable path is required")
 	}
 	if !filepath.IsAbs(e.BinaryPath) || !filepath.IsAbs(e.DistributionRoot) ||
-		!filepath.IsAbs(spec.WorkspaceRoot) || !filepath.IsAbs(spec.PrivateHome) || !filepath.IsAbs(spec.StorePath) {
-		return nil, errors.New("Nodecode binary, distribution, workspace, private home, and store paths must be absolute")
+		!filepath.IsAbs(spec.DistributionRoot) || !filepath.IsAbs(spec.PrivateHome) || !filepath.IsAbs(spec.StorePath) {
+		return nil, errors.New("Nodecode binary, distribution, private home, and store paths must be absolute")
 	}
-	if strings.TrimSpace(spec.ID) == "" {
-		return nil, errors.New("a persistent Mimi session ID is required")
+	if strings.TrimSpace(spec.ID) == "" || strings.TrimSpace(spec.WorkspaceGrantID) == "" {
+		return nil, errors.New("a persistent Mimi session ID and workspace grant ID are required")
+	}
+	if strings.TrimSpace(spec.WorkspaceBrokerToken) == "" {
+		return nil, errors.New("a scoped workspace broker token is required")
+	}
+	if strings.TrimSpace(spec.WorkspaceBrokerEndpoint) == "" || strings.TrimSpace(spec.ModelProxyEndpoint) == "" {
+		return nil, errors.New("loopback workspace broker and model proxy endpoints are required")
 	}
 
 	binaryPath, err := canonicalExistingPath(e.BinaryPath, false)
@@ -100,9 +111,9 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 	if err != nil {
 		return nil, fmt.Errorf("resolve Nodecode distribution: %w", err)
 	}
-	workspaceRoot, err := canonicalExistingPath(spec.WorkspaceRoot, true)
-	if err != nil {
-		return nil, fmt.Errorf("resolve workspace root: %w", err)
+	specDistribution, err := canonicalExistingPath(spec.DistributionRoot, true)
+	if err != nil || !samePath(distributionRoot, specDistribution) {
+		return nil, errors.New("Nodecode release distribution does not match the pinned executable distribution")
 	}
 	privateHome, err := canonicalExistingPath(spec.PrivateHome, true)
 	if err != nil {
@@ -112,49 +123,64 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 	if err != nil {
 		return nil, fmt.Errorf("resolve Nodecode store path: %w", err)
 	}
-	if !withinRoot(privateHome, storePath) || samePath(privateHome, storePath) {
-		return nil, errors.New("Nodecode store must be a file inside its private home")
+	if !withinRoot(privateHome, storePath) {
+		return nil, errors.New("Nodecode store must be inside its private home")
 	}
 	if !withinRoot(distributionRoot, binaryPath) {
 		return nil, errors.New("Nodecode executable must be inside the pinned release distribution")
 	}
-	if err := validateNetworkDestinations(spec.AllowedNetworkDestinations); err != nil {
-		return nil, err
+	if pathsOverlap(privateHome, distributionRoot) {
+		return nil, errors.New("Nodecode private home must be separate from its read-only release distribution")
 	}
 
-	networkDestinations := append([]string(nil), spec.AllowedNetworkDestinations...)
-	sort.Strings(networkDestinations)
-	networkPolicy := "deny-by-default"
-	if len(networkDestinations) > 0 {
-		networkPolicy = "explicit-host-allowlist"
+	brokerOrigin, err := validateLoopbackEndpoint(spec.WorkspaceBrokerEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("workspace broker endpoint: %w", err)
 	}
-	environment := map[string]string{
-		"HOME":         privateHome,
-		"NODECODE_HOME": privateHome,
-		"TMPDIR":       filepath.Join(privateHome, "tmp"),
-		"TEMP":         filepath.Join(privateHome, "tmp"),
-		"TMP":          filepath.Join(privateHome, "tmp"),
+	proxyOrigin, err := validateLoopbackEndpoint(spec.ModelProxyEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("model proxy endpoint: %w", err)
+	}
+	if brokerOrigin == proxyOrigin {
+		return nil, errors.New("workspace broker and model proxy must use separate loopback origins")
+	}
+
+	tempDir := filepath.Join(privateHome, "tmp")
+	if err := os.MkdirAll(tempDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create private Nodecode temporary directory: %w", err)
 	}
 	launch := LaunchSpec{
-		BinaryPath:       binaryPath,
-		Arguments:        []string{"rpc", spec.ID, "--store", storePath},
-		WorkingDirectory: workspaceRoot,
-		WorkspaceRoot:    workspaceRoot,
+		BinaryPath:      binaryPath,
+		Arguments:       []string{"rpc", spec.ID, "--store", storePath},
+		WorkingDirectory: privateHome,
 		DistributionRoot: distributionRoot,
-		PrivateHome:      privateHome,
-		StorePath:        storePath,
+		PrivateHome:     privateHome,
+		StorePath:       storePath,
 		Filesystem: []PathAccess{
-			{Path: workspaceRoot, ReadOnly: true},
 			{Path: distributionRoot, ReadOnly: true},
 			{Path: privateHome, ReadWrite: true},
 		},
-		Environment:                environment,
-		AllowedNetworkDestinations: networkDestinations,
-		WorkspaceReadOnly:          true,
-		NetworkPolicy:              networkPolicy,
+		Environment: map[string]string{
+			"HOME":                      privateHome,
+			"NODECODE_HOME":             privateHome,
+			"TMPDIR":                    tempDir,
+			"TEMP":                      tempDir,
+			"TMP":                       tempDir,
+			"MIMI_WORKSPACE_BROKER":     brokerOrigin,
+			"MIMI_WORKSPACE_GRANT_ID":   spec.WorkspaceGrantID,
+			"MIMI_WORKSPACE_BROKER_TOKEN": spec.WorkspaceBrokerToken,
+			"NODECODE_ENDPOINT":         proxyOrigin,
+		},
+		AllowedNetworkDestinations: []string{brokerOrigin, proxyOrigin},
+		WorkspaceGrantID:           spec.WorkspaceGrantID,
+		WorkspaceBrokerEndpoint:    brokerOrigin,
+		WorkspaceBrokerToken:       spec.WorkspaceBrokerToken,
+		ModelProxyEndpoint:         proxyOrigin,
+		NetworkPolicy:              "loopback-brokers-only",
 		NoHostHome:                 true,
 		NoHostCredentials:          true,
 		NoUnapprovedMounts:         true,
+		RawWorkspaceMounted:        false,
 	}
 	process, err := e.Launcher.Launch(ctx, launch)
 	if err != nil {
@@ -205,6 +231,10 @@ func withinRoot(root, candidate string) bool {
 	return filepath.IsLocal(relative) && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
+func pathsOverlap(left, right string) bool {
+	return samePath(left, right) || withinRoot(left, right) || withinRoot(right, left)
+}
+
 func samePath(left, right string) bool {
 	left = filepath.Clean(left)
 	right = filepath.Clean(right)
@@ -214,26 +244,15 @@ func samePath(left, right string) bool {
 	return left == right
 }
 
-func validateNetworkDestinations(values []string) error {
-	seen := map[string]struct{}{}
-	for _, value := range values {
-		parsed, err := url.Parse(strings.TrimSpace(value))
-		if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-			return fmt.Errorf("invalid Nodecode network destination %q", value)
-		}
-		if parsed.Scheme != "https" && !(parsed.Scheme == "http" && isLoopbackHost(parsed.Hostname())) {
-			return fmt.Errorf("Nodecode network destinations must use HTTPS or a loopback HTTP endpoint: %q", value)
-		}
-		if parsed.Path != "" && parsed.Path != "/" {
-			return fmt.Errorf("Nodecode network destinations must identify an origin, not a path: %q", value)
-		}
-		origin := strings.ToLower(parsed.Scheme + "://" + parsed.Host)
-		if _, exists := seen[origin]; exists {
-			return fmt.Errorf("duplicate Nodecode network destination %q", origin)
-		}
-		seen[origin] = struct{}{}
+func validateLoopbackEndpoint(value string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(value))
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", errors.New("must be an origin without credentials, query, or fragment")
 	}
-	return nil
+	if parsed.Scheme != "http" || parsed.Path != "" && parsed.Path != "/" || !isLoopbackHost(parsed.Hostname()) {
+		return "", errors.New("must be an HTTP loopback origin")
+	}
+	return strings.ToLower(parsed.Scheme + "://" + parsed.Host), nil
 }
 
 func isLoopbackHost(host string) bool {
