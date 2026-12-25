@@ -23,6 +23,16 @@ for (const feature of [
 assert.ok(!renderer.includes('dangerouslySetInnerHTML'), 'model output must never be injected as raw HTML');
 assert.ok(/<GlobalMimiMarkdown\s+content=\{message\.content\}\s*\/>/.test(companion), 'assistant answers must use the safe Markdown renderer');
 assert.ok(companion.includes('reasoningForDisplay') && companion.includes('MODEL_PROTOCOL_MARKERS'), 'model control tokens must never be shown in the Thinking disclosure');
+
+const protocolSource = String.raw`<\\|[^>\\r\\n]{1,80}\\|>|<\\/?(?:function|param|think|analysis|assistant|tool_call|tool_response)\\b|\\[(?:TOOL_CALLS|tool_call)\\]`;
+assert.ok(companion.includes(protocolSource), 'Thinking suppression must recognize model protocol tokens');
+const protocolMarker = new RegExp(protocolSource, 'i');
+for (const token of ['3<param/', '2</function>', '<think>', '<|im_start|>', '[TOOL_CALLS]']) {
+  assert.ok(protocolMarker.test(token), 'protocol token must be suppressed: ' + token);
+}
+for (const text of ['I am thinking about this.', 'The function is useful.', 'Set the parameter to 3.']) {
+  assert.ok(!protocolMarker.test(text), 'ordinary reasoning text must remain visible: ' + text);
+}
 assert.ok(companion.includes('setExpanded(false)'), 'Escape and minimize paths must restore the compact chat size');
 assert.ok(renderer.includes('const closingFence') && renderer.includes('row.slice(headers.length)'), 'Markdown code fences and extra table cells must render without avoidable work or content loss');
 
