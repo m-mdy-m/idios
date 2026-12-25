@@ -241,7 +241,7 @@ func runServerControl(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "resolve IDIOS executable: %v\n", exeErr)
 			return 1
 		}
-		if err := server.StartDetached(executable, "serve"); err != nil {
+		if err := server.StartDetached(executable, "serve", "--no-open"); err != nil {
 			fmt.Fprintf(stderr, "start IDIOS server: %v\n", err)
 			return 1
 		}
