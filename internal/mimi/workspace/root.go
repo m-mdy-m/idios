@@ -237,6 +237,51 @@ func textFile(name string) bool {
 	}
 }
 
+// openDirectoryRoot walks every path component without following symlinks.
+	// Each directory is opened relative to the already pinned parent handle and
+	// compared with the preceding Lstat result to reject replacement races.
+func openDirectoryRoot(root *os.Root, relative string) (*os.Root, error) {
+	if root == nil {
+		return nil, ErrInvalidRoot
+	}
+	clean, err := cleanRelativePath(relative, true)
+	if err != nil {
+		return nil, err
+	}
+	current, err := root.OpenRoot(".")
+	if err != nil {
+		return nil, fmt.Errorf("open workspace root handle: %w", err)
+	}
+	if clean == "." {
+		return current, nil
+	}
+	for _, part := range strings.Split(filepath.ToSlash(clean), "/") {
+		info, statErr := current.Lstat(part)
+		if statErr != nil {
+			_ = current.Close()
+			return nil, fmt.Errorf("inspect workspace directory: %w", statErr)
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			_ = current.Close()
+			return nil, ErrPathRejected
+		}
+		next, openErr := current.OpenRoot(part)
+		if openErr != nil {
+			_ = current.Close()
+			return nil, fmt.Errorf("open workspace directory: %w", openErr)
+		}
+		openedInfo, statErr := next.Stat(".")
+		if statErr != nil || !openedInfo.IsDir() || !os.SameFile(info, openedInfo) {
+			_ = next.Close()
+			_ = current.Close()
+			return nil, fmt.Errorf("%w: directory changed while it was being opened", ErrPathRejected)
+		}
+		_ = current.Close()
+		current = next
+	}
+	return current, nil
+}
+
 func (r *Root) List(relative string) ([]Entry, error) {
 	if r == nil || r.root == nil {
 		return nil, ErrInvalidRoot
@@ -245,9 +290,14 @@ func (r *Root) List(relative string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	directory, err := r.root.Open(clean)
+	directoryRoot, err := openDirectoryRoot(r.root, clean)
 	if err != nil {
-		return nil, fmt.Errorf("open workspace directory: %w", err)
+		return nil, err
+	}
+	defer directoryRoot.Close()
+	directory, err := directoryRoot.Open(".")
+	if err != nil {
+		return nil, fmt.Errorf("open workspace directory handle: %w", err)
 	}
 	defer directory.Close()
 
@@ -301,7 +351,28 @@ func (r *Root) Read(relative string) (File, error) {
 	if !textFile(filepath.Base(clean)) {
 		return File{}, ErrNotText
 	}
-	file, err := r.root.Open(clean)
+	parts := strings.Split(filepath.ToSlash(clean), "/")
+	parentPath := strings.Join(parts[:len(parts)-1], "/")
+	if parentPath == "" {
+		parentPath = "."
+	}
+	parent, err := openDirectoryRoot(r.root, parentPath)
+	if err != nil {
+		return File{}, err
+	}
+	defer parent.Close()
+	leaf := parts[len(parts)-1]
+	pathInfo, err := parent.Lstat(leaf)
+	if err != nil {
+		return File{}, fmt.Errorf("inspect workspace file: %w", err)
+	}
+	if pathInfo.Mode()&os.ModeSymlink != 0 {
+		return File{}, ErrPathRejected
+	}
+	if !pathInfo.Mode().IsRegular() {
+		return File{}, ErrNotText
+	}
+	file, err := parent.Open(leaf)
 	if err != nil {
 		return File{}, fmt.Errorf("open workspace file: %w", err)
 	}
@@ -312,6 +383,9 @@ func (r *Root) Read(relative string) (File, error) {
 	}
 	if !info.Mode().IsRegular() {
 		return File{}, ErrNotText
+	}
+	if !os.SameFile(pathInfo, info) {
+		return File{}, fmt.Errorf("%w: file changed while it was being opened", ErrPathRejected)
 	}
 	if info.Size() > MaxPreviewBytes {
 		return File{}, ErrTooLarge
@@ -363,7 +437,12 @@ func (r *Root) Search(ctx context.Context, query string) (SearchReport, error) {
 		queue = queue[1:]
 		directoriesScanned++
 
-		directory, err := r.root.Open(current.path)
+		directoryRoot, err := openDirectoryRoot(r.root, current.path)
+		if err != nil {
+			continue
+		}
+		directory, err := directoryRoot.Open(".")
+		_ = directoryRoot.Close()
 		if err != nil {
 			continue
 		}
