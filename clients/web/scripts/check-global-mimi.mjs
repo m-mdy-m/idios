@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const root = new URL('../src/', import.meta.url);
-const [app, shell, companion, context, api] = await Promise.all([
+const repositoryRoot = new URL('../../../', import.meta.url);
+const [app, shell, companion, context, api, styles, provider] = await Promise.all([
   readFile(new URL('app/App.tsx', root), 'utf8'),
   readFile(new URL('app/layout/AppShell.tsx', root), 'utf8'),
   readFile(new URL('app/layout/GlobalMimi.tsx', root), 'utf8'),
   readFile(new URL('app/layout/global-mimi-context.ts', root), 'utf8'),
   readFile(new URL('lib/api.ts', root), 'utf8'),
+  readFile(new URL('app/layout/GlobalMimi.css', root), 'utf8'),
+  readFile(new URL('internal/ai/provider.go', repositoryRoot), 'utf8'),
 ]);
 
 assert.ok(app.includes("import { GlobalMimi } from '@/app/layout/GlobalMimi'"), 'Mimi must be mounted by the application root');
@@ -49,6 +52,12 @@ assert.ok(companion.includes('Progress summary'), 'global Mimi must label provid
 assert.ok(companion.includes('cancelGeneration'), 'global Mimi must support cancelling an active stream');
 assert.ok(companion.includes('streamedContent + streamEvent.text).slice(0, MAX_MESSAGE_LENGTH)'), 'streamed answer content must remain bounded');
 assert.ok(companion.includes('streamedSummary + streamEvent.text).slice(0, 1000)'), 'ephemeral progress summaries must remain bounded');
+assert.ok(companion.includes('hasLegacyPrivateState') && companion.includes('Object.prototype.hasOwnProperty.call(item, field)'), 'legacy localStorage reasoning fields must be detected during the first read');
+assert.ok(companion.includes('localStorage.setItem(STORAGE_KEY, JSON.stringify(messages))'), 'legacy localStorage messages must be rewritten in the sanitized public shape');
+assert.ok(companion.includes('Last progress summary:') && companion.includes('streamedSummary.trim()'), 'safe progress summaries must remain visible after cancellation or stream failure');
+assert.ok(companion.includes('global-mimi__progress-summary') && !companion.includes('global-mimi__reasoning'), 'the progress disclosure must not be labelled as private reasoning');
+assert.ok(styles.includes('.global-mimi__progress-summary') && !styles.includes('.global-mimi__reasoning'), 'progress summary styles must use the safe progress label');
+assert.ok(provider.includes('summary = strings.Join(parts, " ")'), 'all explicitly typed summary fragments in a provider delta must be combined');
 assert.ok(!companion.includes('message.reasoning') && !companion.includes('streamedReasoning'), 'private reasoning must never be stored in Mimi chat history');
 assert.ok(api.includes("reasoning_summary"), 'the shared API must recognize only explicitly labelled progress summaries');
 assert.ok(companion.includes('wasCancelled || message.id !== userMessage.id'), 'hard failures without partial output must not duplicate the restored prompt');

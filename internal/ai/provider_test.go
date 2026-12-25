@@ -255,7 +255,7 @@ func TestOpenAIStreamEventsSeparateReasoningAndRequireDone(t *testing.T) {
 		body := io.NopCloser(strings.NewReader(
 			"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"PRIVATE RAW CHAIN OF THOUGHT\"}}]}\n\n" +
 				"data: {\"choices\":[{\"delta\":{\"reasoning_summary\":\"Checking the source evidence.\"}}]}\n\n" +
-				"data: {\"choices\":[{\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning_summary\",\"summary\":\"One concise progress update.\"}]}}]}\n\n" +
+				"data: {\"choices\":[{\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning_summary\",\"summary\":\"One concise progress update.\"},{\"type\":\"reasoning_summary\",\"summary\":\"A follow-up update.\"},{\"type\":\"analysis\",\"summary\":\"PRIVATE UNLABELLED DETAIL\"}]}}]}\n\n" +
 				"data: {\"choices\":[{\"delta\":{\"content\":\"The claim is supported.\"}}]}\n\n" +
 				"data: [DONE]\n\n",
 		))
@@ -274,13 +274,13 @@ func TestOpenAIStreamEventsSeparateReasoningAndRequireDone(t *testing.T) {
 		if events[0].Type != "reasoning_summary" || events[0].Text != "Checking the source evidence." {
 			t.Fatalf("first event = %#v, want explicit reasoning_summary", events[0])
 		}
-		if events[1].Type != "reasoning_summary" || events[1].Text != "One concise progress update." {
+		if events[1].Type != "reasoning_summary" || events[1].Text != "One concise progress update. A follow-up update." {
 			t.Fatalf("second event = %#v, want typed summary detail", events[1])
 		}
 		if events[2].Type != "delta" || events[2].Text != "The claim is supported." {
 			t.Fatalf("third event = %#v, want answer delta", events[2])
 		}
-		if strings.Contains(fmt.Sprint(events), "PRIVATE RAW CHAIN OF THOUGHT") {
+		if strings.Contains(fmt.Sprint(events), "PRIVATE RAW CHAIN OF THOUGHT") || strings.Contains(fmt.Sprint(events), "PRIVATE UNLABELLED DETAIL") {
 			t.Fatalf("raw model reasoning leaked through stream events: %#v", events)
 		}
 	})

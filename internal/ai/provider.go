@@ -646,12 +646,15 @@ func (p *openAIProvider) StreamEvents(ctx context.Context, input GenerateRequest
 		// chain-of-thought and must never be forwarded to the client.
 		summary := strings.TrimSpace(delta.ReasoningSummary)
 		if summary == "" {
+			parts := make([]string, 0, len(delta.ReasoningDetails))
 			for _, detail := range delta.ReasoningDetails {
-				if strings.Contains(strings.ToLower(detail.Type), "summary") && strings.TrimSpace(detail.Summary) != "" {
-					summary = strings.TrimSpace(detail.Summary)
-					break
+				if strings.Contains(strings.ToLower(detail.Type), "summary") {
+					if part := strings.TrimSpace(detail.Summary); part != "" {
+						parts = append(parts, part)
+					}
 				}
 			}
+			summary = strings.Join(parts, " ")
 		}
 		if summary != "" {
 			if err := emit(ProviderStreamEvent{Type: "reasoning_summary", Text: summary}); err != nil {

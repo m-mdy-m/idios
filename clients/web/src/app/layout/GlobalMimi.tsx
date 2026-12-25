@@ -149,7 +149,14 @@ function readMessages(): MimiMessage[] {
     if (!raw) return [];
     const value: unknown = JSON.parse(raw);
     if (!Array.isArray(value)) return [];
-    return value
+
+    // Older builds briefly persisted private reasoning beside chat content.
+    // Always reconstruct the public message shape; migrate stored objects
+    // immediately when any legacy private field is found.
+    const privateFields = ['reasoning', 'thinking', 'reasoning_content', 'reasoning_details', 'reasoning_summary'];
+    const hasLegacyPrivateState = value.some((item) => Boolean(item && typeof item === 'object'
+      && privateFields.some((field) => Object.prototype.hasOwnProperty.call(item, field))));
+    const messages = value
       .filter((item): item is MimiMessage => Boolean(item && typeof item === 'object'
         && ((item as MimiMessage).role === 'user' || (item as MimiMessage).role === 'assistant')
         && typeof (item as MimiMessage).content === 'string'))
@@ -160,6 +167,14 @@ function readMessages(): MimiMessage[] {
         content: item.content.slice(0, MAX_MESSAGE_LENGTH),
         created_at: typeof item.created_at === 'string' ? item.created_at : new Date().toISOString(),
       }));
+    if (hasLegacyPrivateState) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
+      } catch {
+        // The in-memory chat is still sanitized if browser storage is unavailable.
+      }
+    }
+    return messages;
   } catch {
     return [];
   }
@@ -590,12 +605,16 @@ export function GlobalMimi() {
       }
     } catch (cause) {
       const wasCancelled = controller.signal.aborted || (cause instanceof Error && cause.name === 'AbortError');
+      const progressNote = streamedSummary.trim()
+        ? `\\nLast progress summary: ${streamedSummary.trim()}`
+        : '';
       if (wasCancelled) {
-        setError(streamedContent.trim()
+        setError((streamedContent.trim()
           ? 'Generation stopped. The partial answer is preserved above.'
-          : 'Generation stopped before Mimi returned an answer.');
+          : 'Generation stopped before Mimi returned an answer.') + progressNote);
       } else {
-        setError(cause instanceof Error ? cause.message : 'Mimi could not complete this response.');
+        const message = cause instanceof Error ? cause.message : 'Mimi could not complete this response.';
+        setError(message + progressNote);
         if (!streamedContent) setDraft(prompt);
       }
       if (!streamedContent) {
@@ -829,7 +848,7 @@ export function GlobalMimi() {
         </div>}
         {messages.map((message) => <article key={message.id} className={`global-mimi__message global-mimi__message--${message.role}`}>
           <span>{message.role === 'assistant' ? 'Mimi' : 'You'}</span>
-          {message.role === 'assistant' && streamingMessageID === message.id && <details className="global-mimi__reasoning" open>
+          {message.role === 'assistant' && streamingMessageID === message.id && <details className="global-mimi__progress-summary" open>
             <summary><Sparkles size={12} /> Progress summary</summary>
             <p>{streamingSummary || 'Mimi is working through the request. The final answer will appear below.'}</p>
           </details>}
