@@ -823,3 +823,78 @@ func mustJSON(value any) string {
 	}
 	return string(data)
 }
+
+
+// getAIAgentRuntimeStatus exposes profile activation and task counts from the resident runtime.
+func (s *Server) getAIAgentRuntimeStatus(w http.ResponseWriter, r *http.Request) {
+	manager, err := s.aiManager()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
+		return
+	}
+	id := r.PathValue("id")
+	for _, status := range manager.AgentStatuses() {
+		if status.Agent.ID == id {
+			writeJSON(w, http.StatusOK, status)
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "AI agent was not found"})
+}
+
+func (s *Server) controlAIAgent(w http.ResponseWriter, r *http.Request) {
+	manager, err := s.aiManager()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	var input struct {
+		Action string `json:"action"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	status, err := manager.ControlAgent(r.PathValue("id"), input.Action)
+	if err != nil {
+		writeAIError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (s *Server) listAIAgentEvents(w http.ResponseWriter, r *http.Request) {
+	manager, err := s.aiManager()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
+		return
+	}
+	id := r.PathValue("id")
+	found := false
+	for _, agent := range manager.Agents() {
+		if agent.ID == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "AI agent was not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, manager.AgentEvents(id))
+}
+
+func (s *Server) listAITaskEvents(w http.ResponseWriter, r *http.Request) {
+	manager, err := s.aiManager()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
+		return
+	}
+	id := r.PathValue("id")
+	events, ok := manager.TaskEvents(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "AI task was not found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, events)
+}

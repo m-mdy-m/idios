@@ -162,6 +162,7 @@ func TestSchedulerKeepsInboxWhenNativeNotificationFails(t *testing.T) {
 	}
 }
 
+
 func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "idios", "config.json"))
@@ -207,11 +208,8 @@ func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 		}
 		return nil
 	}
-	// Automatic retries use the persisted wall-clock backoff, not the scheduler tick's
-	// supplied timestamp. Wait past the first 30-second retry delay before simulating
-	// the restarted worker so this exercises the real delivery query.
-	time.Sleep(31 * time.Second)
-	second.processSchedulerTick(ctx, time.Now())
+	// Advance the scheduler's logical clock past the 30-second retry backoff without sleeping.
+	second.processSchedulerTick(ctx, time.Now().Add(time.Minute))
 	if delivered != 1 {
 		t.Fatalf("retried native deliveries = %d, want 1", delivered)
 	}
@@ -233,14 +231,10 @@ func TestSchedulerDeliversPlanReminderWithPersistedActionURL(t *testing.T) {
 	cfg.Notifications.PlanReminders.MiddayTime = "23:59"
 	cfg.Notifications.PlanReminders.EveningTime = "23:59"
 	cfg.Notifications.QuoteReminders.Enabled = false
-	if err := config.SaveAppConfig(cfg); err != nil {
-		t.Fatal(err)
-	}
+	if err := config.SaveAppConfig(cfg); err != nil { t.Fatal(err) }
 
 	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "plan-reminder-delivery.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	defer store.Close()
 	current := time.Now()
 	now := time.Date(current.Year(), current.Month(), current.Day(), 12, 0, 0, 0, time.Local)
@@ -251,9 +245,7 @@ func TestSchedulerDeliversPlanReminderWithPersistedActionURL(t *testing.T) {
 	var deliveredURL string
 	s := New(application.New(store), Options{Config: cfg})
 	s.sendDesktopNotificationWithAction = func(_ context.Context, title, body, actionURL string) error {
-		if title == "" || body == "" {
-			t.Fatalf("plan reminder content is empty: %q / %q", title, body)
-		}
+		if title == "" || body == "" { t.Fatalf("plan reminder content is empty: %q / %q", title, body) }
 		deliveredURL = actionURL
 		return nil
 	}
@@ -266,3 +258,4 @@ func TestSchedulerDeliversPlanReminderWithPersistedActionURL(t *testing.T) {
 		t.Fatalf("plan reminder delivery state = %+v err=%v", items, err)
 	}
 }
+

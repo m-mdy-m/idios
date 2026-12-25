@@ -7,6 +7,8 @@ on:
       - "internal/ai/**"
       - "internal/storage/sqlite/**"
       - "clients/server/**"
+      - "internal/application/notifications.go"
+      - "internal/ports/store.go"
       - "cmd/idios/**"
       - "cmd/idios-desktop/**"
       - "clients/web/src/features/agents/**"
@@ -36,6 +38,8 @@ on:
       - "internal/ai/**"
       - "internal/storage/sqlite/**"
       - "clients/server/**"
+      - "internal/application/notifications.go"
+      - "internal/ports/store.go"
       - "cmd/idios/**"
       - "cmd/idios-desktop/**"
       - "clients/web/src/features/agents/**"
@@ -91,6 +95,21 @@ jobs:
           Set-Content -NoNewline -Path dist/idios.exe -Value 'IDIOS CLI test fixture'
           Set-Content -NoNewline -Path dist/idios-desktop.exe -Value 'IDIOS Desktop test fixture'
           ./scripts/test-install-local.ps1
+
+  scheduler-notification-retry:
+    name: Scheduler notification retry and durable delivery state
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Verify scheduler restart retry uses the tick clock
+        run: go test ./clients/server -run 'TestSchedulerRetriesFailedNativeNotificationAfterRestart|TestSchedulerKeepsInboxWhenNativeNotificationFails' -count=1 -v
+      - name: Verify durable notification backoff and interrupted-delivery recovery
+        run: go test ./internal/storage/sqlite -run 'TestNotificationDeliveryTransitionsAreDurableAndRetryable|TestInterruptedDesktopDeliveryBecomesRetryableAfterLeaseExpires' -count=1 -v
+
 
   web-build:
     name: Web typecheck and production build
