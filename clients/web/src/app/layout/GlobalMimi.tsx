@@ -32,7 +32,7 @@ const MIMI_SETTINGS_KEY = 'idios.mimi.global-settings.v1';
 const MIMI_SKILLS_KEY = 'idios.mimi.global-skills.v1'; // gitleaks:allow — localStorage namespace, not a credential.
 const MIMI_MANDATORY_SKILL_IDS = ['core-reliability'];
 const MAX_MIMI_SKILL_CONTEXT_CHARACTERS = 14000;
-const MODEL_PROTOCOL_MARKERS = /<\\|[^>\\r\\n]{1,80}\\|>|<\\/?(?:function|param|think|analysis|assistant|tool_call|tool_response)\\b|\\[(?:TOOL_CALLS|tool_call)\\]/i;
+const MODEL_PROTOCOL_MARKERS = /<\|[^>\r\n]{1,80}\|>|<\/?(?:function|param|think|analysis|assistant|tool_call|tool_response)\b|\[(?:TOOL_CALLS|tool_call)\]/i;
 
 function safeProgressSummary(value: string): string {
   return MODEL_PROTOCOL_MARKERS.test(value) ? '' : value.slice(0, 1000);
