@@ -32,6 +32,12 @@ const MIMI_SETTINGS_KEY = 'idios.mimi.global-settings.v1';
 const MIMI_SKILLS_KEY = 'idios.mimi.global-skills.v1'; // gitleaks:allow — localStorage namespace, not a credential.
 const MIMI_MANDATORY_SKILL_IDS = ['core-reliability'];
 const MAX_MIMI_SKILL_CONTEXT_CHARACTERS = 14000;
+const MODEL_PROTOCOL_MARKERS = /<\\|[^>\\r\\n]{1,80}\\|>|<\\/?(?:function|param|think|analysis|assistant|tool_call|tool_response)\\b|\\[(?:TOOL_CALLS|tool_call)\\]/i;
+
+function safeProgressSummary(value: string): string {
+  return MODEL_PROTOCOL_MARKERS.test(value) ? '' : value.slice(0, 1000);
+}
+
 
 function readMimiSkillIDs(): string[] {
   try {
@@ -589,7 +595,7 @@ export function GlobalMimi() {
       }, (streamEvent) => {
         if (streamEvent.type === 'reasoning_summary' && streamEvent.text) {
           streamedSummary = (streamedSummary + streamEvent.text).slice(0, 1000);
-          setStreamingSummary(streamedSummary);
+          setStreamingSummary(safeProgressSummary(streamedSummary));
         } else if (streamEvent.type === 'delta' && streamEvent.text) {
           streamedContent = (streamedContent + streamEvent.text).slice(0, MAX_MESSAGE_LENGTH);
         } else {
@@ -605,8 +611,9 @@ export function GlobalMimi() {
       }
     } catch (cause) {
       const wasCancelled = controller.signal.aborted || (cause instanceof Error && cause.name === 'AbortError');
-      const progressNote = streamedSummary.trim()
-        ? `\nLast progress summary: ${streamedSummary.trim()}`
+      const safeSummary = safeProgressSummary(streamedSummary).trim();
+      const progressNote = safeSummary
+        ? `\nLast progress summary: ${safeSummary}`
         : '';
       if (wasCancelled) {
         setError((streamedContent.trim()
