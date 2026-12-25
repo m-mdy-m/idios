@@ -27,6 +27,7 @@ type persistedState struct {
 	Health                              map[string]HealthStatus `json:"health,omitempty"`
 	Agents                              []AgentDefinition       `json:"agents,omitempty"`
 	Tasks                               []Task                  `json:"tasks,omitempty"`
+	TaskEvents                          []TaskEvent             `json:"task_events,omitempty"`
 	AgentMemories                       []AgentMemory           `json:"agent_memories,omitempty"`
 	LastRefresh                         time.Time               `json:"last_refresh,omitempty"`
 	OllamaLocalInitialized              bool                    `json:"ollama_local_initialized,omitempty"`
@@ -125,14 +126,17 @@ func NewManager(path string) (*Manager, error) {
 		}
 	}
 	m.normalizeStateLocked()
+	recoveredAt := time.Now().UTC()
 	for _, task := range m.state.Tasks {
 		if task.ID == "" {
 			continue
 		}
 		if task.Status == TaskRunning || task.Status == TaskPending {
-			task.Status = TaskFailed
+			previous := task.Status
+			task.Status = TaskInterrupted
 			task.Error = &Error{Code: "task_interrupted", Message: "IDIOS restarted before this task finished; start a new run to continue"}
-			task.UpdatedAt = time.Now().UTC()
+			task.UpdatedAt = recoveredAt
+			m.appendTaskEventLocked(task, "task.interrupted", fmt.Sprintf("Runtime restarted while this task was %s. Submit a new run to continue.", previous), recoveredAt)
 		}
 		m.tasks[task.ID] = task
 	}
@@ -172,6 +176,9 @@ func (m *Manager) normalizeStateLocked() {
 	}
 	if m.state.Health == nil {
 		m.state.Health = map[string]HealthStatus{}
+	}
+	if m.state.TaskEvents == nil {
+		m.state.TaskEvents = []TaskEvent{}
 	}
 	if len(m.state.Agents) == 0 {
 		m.state.Agents = builtinAgents()
@@ -1582,11 +1589,18 @@ func (m *Manager) enqueue(job taskJob, kind string) (Task, error) {
 	now := time.Now().UTC()
 	task := Task{ID: id, Kind: kind, AgentID: job.agentID, Status: TaskPending, CreatedAt: now, UpdatedAt: now}
 	job.id = id
+	if job.agentID != "" && !m.agentEnabledLocked(job.agentID) {
+		return Task{}, &Error{Code: "invalid_request", Message: "The selected agent is disabled"}
+	}
 	m.tasks[id] = task
 	m.pending = append(m.pending, job)
+	m.appendTaskEventLocked(task, "task.queued", "Task accepted and queued for execution.", now)
 	if err := m.persistLocked(); err != nil {
 		delete(m.tasks, id)
 		m.pending = m.pending[:len(m.pending)-1]
+		if len(m.state.TaskEvents) > 0 {
+			m.state.TaskEvents = m.state.TaskEvents[:len(m.state.TaskEvents)-1]
+		}
 		return Task{}, err
 	}
 	m.dispatchLocked()
@@ -1599,7 +1613,7 @@ func (m *Manager) pruneTasksLocked(maxTasks int) {
 	}
 	items := make([]Task, 0, len(m.tasks))
 	for _, task := range m.tasks {
-		if task.Status == TaskCompleted || task.Status == TaskPartial || task.Status == TaskFailed || task.Status == TaskCancelled {
+		if task.Status == TaskCompleted || task.Status == TaskPartial || task.Status == TaskFailed || task.Status == TaskCancelled || task.Status == TaskInterrupted {
 			items = append(items, task)
 		}
 	}
@@ -1750,9 +1764,18 @@ func (m *Manager) dispatchLocked() {
 		if !ok || task.Status != TaskPending {
 			continue
 		}
+		if task.AgentID != "" && !m.agentEnabledLocked(task.AgentID) {
+			task.Status = TaskCancelled
+			task.UpdatedAt = time.Now().UTC()
+			task.Error = &Error{Code: "agent_disabled", Message: "The agent was disabled before this task started"}
+			m.tasks[job.id] = task
+			m.appendTaskEventLocked(task, "task.cancelled", "Agent was disabled before the queued run started.", task.UpdatedAt)
+			continue
+		}
 		task.Status = TaskRunning
 		task.UpdatedAt = time.Now().UTC()
 		m.tasks[job.id] = task
+		m.appendTaskEventLocked(task, "task.started", "Task execution started.", task.UpdatedAt)
 		timeout := time.Duration(m.state.Config.WorkflowTimeoutSeconds) * time.Second
 		if job.discussion != nil {
 			timeout = m.discussionWorkflowTimeoutLocked(job.discussion)
@@ -1804,6 +1827,17 @@ func (m *Manager) runJob(ctx context.Context, job taskJob) {
 			task.Status = TaskCompleted
 		}
 		m.tasks[job.id] = task
+		eventType := "task.completed"
+		message := "Task completed successfully."
+		switch task.Status {
+		case TaskFailed:
+			eventType, message = "task.failed", "Task execution failed."
+		case TaskPartial:
+			eventType, message = "task.partially_completed", "Task completed with partial results."
+		case TaskCancelled:
+			eventType, message = "task.cancelled", "Task execution was cancelled."
+		}
+		m.appendTaskEventLocked(task, eventType, message, task.UpdatedAt)
 	}
 	if cancel, exists := m.running[job.id]; exists {
 		cancel()
@@ -1844,6 +1878,202 @@ func hasSuccessfulContribution(result *WorkflowResult) bool {
 	return result.Synthesis != ""
 }
 
+func (m *Manager) appendTaskEventLocked(task Task, eventType, message string, at time.Time) {
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	prefix := task.ID
+	if prefix == "" {
+		prefix = "agent:" + task.AgentID
+	}
+	event := TaskEvent{
+		ID: fmt.Sprintf("%s:%d:%d", prefix, at.UnixNano(), len(m.state.TaskEvents)),
+		TaskID: task.ID,
+		AgentID: task.AgentID,
+		Type: eventType,
+		Status: task.Status,
+		Message: message,
+		CreatedAt: at.UTC(),
+	}
+	m.state.TaskEvents = append(m.state.TaskEvents, event)
+	if len(m.state.TaskEvents) > 2000 {
+		m.state.TaskEvents = append([]TaskEvent(nil), m.state.TaskEvents[len(m.state.TaskEvents)-2000:]...)
+	}
+}
+
+func (m *Manager) TaskEvents(taskID string) ([]TaskEvent, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if _, ok := m.tasks[taskID]; !ok {
+		return nil, false
+	}
+	result := make([]TaskEvent, 0)
+	for _, event := range m.state.TaskEvents {
+		if event.TaskID == taskID {
+			result = append(result, event)
+		}
+	}
+	return result, true
+}
+
+func (m *Manager) AgentEvents(agentID string) []TaskEvent {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	result := make([]TaskEvent, 0)
+	for _, event := range m.state.TaskEvents {
+		if event.AgentID == agentID {
+			result = append(result, event)
+		}
+	}
+	return result
+}
+
+func (m *Manager) agentEnabledLocked(agentID string) bool {
+	for _, agent := range m.state.Agents {
+		if agent.ID == agentID {
+			return agent.Enabled
+		}
+	}
+	return false
+}
+
+func (m *Manager) agentStatusLocked(agent AgentDefinition) AgentRuntimeStatus {
+	status := AgentRuntimeStatus{Agent: agent, State: "idle"}
+	for _, task := range m.tasks {
+		if task.AgentID != agent.ID {
+			continue
+		}
+		if status.LastRunAt == nil || task.UpdatedAt.After(*status.LastRunAt) {
+			updated := task.UpdatedAt
+			status.LastRunAt = &updated
+		}
+		switch task.Status {
+		case TaskPending:
+			status.PendingRuns++
+		case TaskRunning:
+			status.RunningRuns++
+		}
+	}
+	switch {
+	case !agent.Enabled && status.RunningRuns+status.PendingRuns > 0:
+		status.State = "stopping"
+	case !agent.Enabled:
+		status.State = "disabled"
+	case status.RunningRuns > 0:
+		status.State = "running"
+	case status.PendingRuns > 0:
+		status.State = "queued"
+	}
+	return status
+}
+
+func (m *Manager) AgentStatuses() []AgentRuntimeStatus {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	result := make([]AgentRuntimeStatus, 0, len(m.state.Agents))
+	for _, agent := range m.state.Agents {
+		agent.Tasks = append([]string(nil), agent.Tasks...)
+		agent.SkillIDs = append([]string(nil), agent.SkillIDs...)
+		result = append(result, m.agentStatusLocked(agent))
+	}
+	return result
+}
+
+// stopAgentRunsLocked cancels queued runs immediately and requests cancellation of active runs.
+// The caller holds m.mu and must persist changes before invoking the returned cancel functions.
+func (m *Manager) stopAgentRunsLocked(agentID string, now time.Time) []context.CancelFunc {
+	remaining := make([]taskJob, 0, len(m.pending))
+	for _, job := range m.pending {
+		task, ok := m.tasks[job.id]
+		if !ok || task.AgentID != agentID {
+			remaining = append(remaining, job)
+			continue
+		}
+		task.Status = TaskCancelled
+		task.UpdatedAt = now
+		task.Error = &Error{Code: "agent_stopped", Message: "The agent was stopped before this run started"}
+		m.tasks[job.id] = task
+		m.appendTaskEventLocked(task, "task.cancelled", "Agent stopped before the queued run started.", now)
+	}
+	m.pending = remaining
+
+	cancels := make([]context.CancelFunc, 0)
+	for taskID, cancel := range m.running {
+		task, ok := m.tasks[taskID]
+		if !ok || task.AgentID != agentID {
+			continue
+		}
+		cancels = append(cancels, cancel)
+		m.appendTaskEventLocked(task, "task.cancel_requested", "Agent lifecycle action requested cancellation of the active run.", now)
+	}
+	return cancels
+}
+
+// ControlAgent enables, disables, or restarts an agent profile in the shared AI Runtime.
+// It does not create an operating-system process; runs remain bounded tasks owned by this runtime.
+func (m *Manager) ControlAgent(id, action string) (AgentRuntimeStatus, error) {
+	id = strings.TrimSpace(id)
+	action = strings.ToLower(strings.TrimSpace(action))
+	if action != "start" && action != "stop" && action != "restart" {
+		return AgentRuntimeStatus{}, &Error{Code: "invalid_request", Message: "Agent action must be start, stop, or restart"}
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	index := -1
+	for i, agent := range m.state.Agents {
+		if agent.ID == id {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return AgentRuntimeStatus{}, &Error{Code: "invalid_request", Message: "Agent was not found"}
+	}
+
+	previousAgent := m.state.Agents[index]
+	previousTasks := make(map[string]Task, len(m.tasks))
+	for taskID, task := range m.tasks {
+		previousTasks[taskID] = task
+	}
+	previousPending := append([]taskJob(nil), m.pending...)
+	previousEvents := append([]TaskEvent(nil), m.state.TaskEvents...)
+	now := time.Now().UTC()
+	var cancels []context.CancelFunc
+
+	switch action {
+	case "start":
+		if !m.state.Agents[index].Enabled {
+			m.state.Agents[index].Enabled = true
+			m.appendTaskEventLocked(Task{AgentID: id}, "agent.started", "Agent profile enabled.", now)
+		}
+	case "stop":
+		m.state.Agents[index].Enabled = false
+		cancels = m.stopAgentRunsLocked(id, now)
+		m.appendTaskEventLocked(Task{AgentID: id}, "agent.stopped", "Agent profile disabled; queued runs cancelled and active runs asked to stop.", now)
+	case "restart":
+		cancels = m.stopAgentRunsLocked(id, now)
+		m.state.Agents[index].Enabled = true
+		m.appendTaskEventLocked(Task{AgentID: id}, "agent.restarted", "Agent profile re-enabled; previous active runs were asked to stop.", now)
+	}
+
+	if err := m.persistLocked(); err != nil {
+		m.state.Agents[index] = previousAgent
+		m.tasks = previousTasks
+		m.pending = previousPending
+		m.state.TaskEvents = previousEvents
+		return AgentRuntimeStatus{}, err
+	}
+	for _, cancel := range cancels {
+		cancel()
+	}
+	m.dispatchLocked()
+	agent := m.state.Agents[index]
+	agent.Tasks = append([]string(nil), agent.Tasks...)
+	agent.SkillIDs = append([]string(nil), agent.SkillIDs...)
+	return m.agentStatusLocked(agent), nil
+}
+
 func (m *Manager) Task(id string) (Task, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -1868,7 +2098,7 @@ func (m *Manager) CancelTask(id string) error {
 	if !ok {
 		return &Error{Code: "invalid_request", Message: "AI task was not found"}
 	}
-	if task.Status == TaskCompleted || task.Status == TaskPartial || task.Status == TaskFailed || task.Status == TaskCancelled {
+	if task.Status == TaskCompleted || task.Status == TaskPartial || task.Status == TaskFailed || task.Status == TaskCancelled || task.Status == TaskInterrupted {
 		return &Error{Code: "invalid_request", Message: "This AI task has already finished"}
 	}
 	for i, job := range m.pending {
@@ -1877,19 +2107,28 @@ func (m *Manager) CancelTask(id string) error {
 		}
 		previousTask := task
 		previousPending := append([]taskJob(nil), m.pending...)
+		previousEvents := append([]TaskEvent(nil), m.state.TaskEvents...)
 		m.pending = append(m.pending[:i], m.pending[i+1:]...)
 		task.Status = TaskCancelled
 		task.UpdatedAt = time.Now().UTC()
 		task.Error = &Error{Code: "request_cancelled", Message: "The AI task was cancelled before it started"}
 		m.tasks[id] = task
+		m.appendTaskEventLocked(task, "task.cancelled", "Task cancelled before execution.", task.UpdatedAt)
 		if err := m.persistLocked(); err != nil {
 			m.pending = previousPending
 			m.tasks[id] = previousTask
+			m.state.TaskEvents = previousEvents
 			return err
 		}
 		return nil
 	}
 	if cancel, exists := m.running[id]; exists {
+		previousEvents := append([]TaskEvent(nil), m.state.TaskEvents...)
+		m.appendTaskEventLocked(task, "task.cancel_requested", "Cancellation requested for active task.", time.Now().UTC())
+		if err := m.persistLocked(); err != nil {
+			m.state.TaskEvents = previousEvents
+			return err
+		}
 		cancel()
 		return nil
 	}
@@ -1946,19 +2185,49 @@ func (m *Manager) UpsertAgent(agent AgentDefinition) (AgentDefinition, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i, existing := range m.state.Agents {
-		if existing.ID == agent.ID {
-			m.state.Agents[i] = agent
-			if err := m.persistLocked(); err != nil {
-				return AgentDefinition{}, err
-			}
-			return agent, nil
+		if existing.ID != agent.ID {
+			continue
 		}
+		previousAgents := append([]AgentDefinition(nil), m.state.Agents...)
+		previousTasks := make(map[string]Task, len(m.tasks))
+		for taskID, task := range m.tasks {
+			previousTasks[taskID] = task
+		}
+		previousPending := append([]taskJob(nil), m.pending...)
+		previousEvents := append([]TaskEvent(nil), m.state.TaskEvents...)
+		var cancels []context.CancelFunc
+		m.state.Agents[i] = agent
+		now := time.Now().UTC()
+		if existing.Enabled && !agent.Enabled {
+			cancels = m.stopAgentRunsLocked(agent.ID, now)
+			m.appendTaskEventLocked(Task{AgentID: agent.ID}, "agent.stopped", "Agent disabled from its profile settings.", now)
+		} else if !existing.Enabled && agent.Enabled {
+			m.appendTaskEventLocked(Task{AgentID: agent.ID}, "agent.started", "Agent enabled from its profile settings.", now)
+		}
+		if err := m.persistLocked(); err != nil {
+			m.state.Agents = previousAgents
+			m.tasks = previousTasks
+			m.pending = previousPending
+			m.state.TaskEvents = previousEvents
+			return AgentDefinition{}, err
+		}
+		for _, cancel := range cancels {
+			cancel()
+		}
+		m.dispatchLocked()
+		return agent, nil
 	}
 	if len(m.state.Agents) >= maxConfiguredAgents {
 		return AgentDefinition{}, &Error{Code: "resource_limit_exceeded", Message: fmt.Sprintf("IDIOS supports at most %d configured agents", maxConfiguredAgents)}
 	}
 	m.state.Agents = append(m.state.Agents, agent)
 	if err := m.persistLocked(); err != nil {
+		m.state.Agents = m.state.Agents[:len(m.state.Agents)-1]
+		return AgentDefinition{}, err
+	}
+	m.appendTaskEventLocked(Task{AgentID: agent.ID}, "agent.created", "Agent profile created.", time.Now().UTC())
+	if err := m.persistLocked(); err != nil {
+		m.state.Agents = m.state.Agents[:len(m.state.Agents)-1]
 		return AgentDefinition{}, err
 	}
 	return agent, nil
@@ -1971,21 +2240,36 @@ func (m *Manager) DeleteAgent(id string) error {
 		if agent.ID != id {
 			continue
 		}
-
-		previousAgents := m.state.Agents
-		previousMemories := m.state.AgentMemories
-		m.state.Agents = append(append([]AgentDefinition(nil), previousAgents[:i]...), previousAgents[i+1:]...)
+		previousAgents := append([]AgentDefinition(nil), m.state.Agents...)
+		previousMemories := append([]AgentMemory(nil), m.state.AgentMemories...)
+		previousTasks := make(map[string]Task, len(m.tasks))
+		for taskID, task := range m.tasks {
+			previousTasks[taskID] = task
+		}
+		previousPending := append([]taskJob(nil), m.pending...)
+		previousEvents := append([]TaskEvent(nil), m.state.TaskEvents...)
+		now := time.Now().UTC()
+		cancels := m.stopAgentRunsLocked(id, now)
+		m.state.Agents = append(append([]AgentDefinition(nil), m.state.Agents[:i]...), m.state.Agents[i+1:]...)
 		m.state.AgentMemories = make([]AgentMemory, 0, len(previousMemories))
 		for _, memory := range previousMemories {
 			if memory.AgentID != id {
 				m.state.AgentMemories = append(m.state.AgentMemories, memory)
 			}
 		}
+		m.appendTaskEventLocked(Task{AgentID: id}, "agent.deleted", "Agent profile and its memory notes were deleted; active runs were asked to stop.", now)
 		if err := m.persistLocked(); err != nil {
 			m.state.Agents = previousAgents
 			m.state.AgentMemories = previousMemories
+			m.tasks = previousTasks
+			m.pending = previousPending
+			m.state.TaskEvents = previousEvents
 			return err
 		}
+		for _, cancel := range cancels {
+			cancel()
+		}
+		m.dispatchLocked()
 		return nil
 	}
 	return &Error{Code: "invalid_request", Message: "Agent was not found"}
