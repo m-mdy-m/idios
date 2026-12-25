@@ -7,6 +7,7 @@ This document is the P1 implementation contract for remote repository inspection
 Each adapter should describe support for the operations it can actually perform. UI visibility and actions must be derived from those capabilities rather than from provider name alone.
 
 Capabilities should distinguish at least:
+
 - repository metadata and README access;
 - branch list and branch creation;
 - recursive tree and file reads;
@@ -20,6 +21,7 @@ An unsupported capability is not the same as an empty result. The UI must show a
 ## Code Browser and Remote Tree
 
 Normalize provider tree entries into a hierarchical tree model with:
+
 - stable path identity;
 - directory/file kind;
 - optional blob SHA, size and provider URL;
@@ -34,6 +36,7 @@ The editor/preview pane should expose path, branch/ref, size, revision and copy 
 Use a deterministic candidate order, beginning with `README.md`, `README`, `README.txt`, then provider-reported candidates. Do not scan every file body to guess a README.
 
 Markdown rendering must:
+
 - support headings, paragraphs, emphasis, links, lists, tables, blockquotes and fenced code;
 - allow only safe `https:`, `http:` and appropriate relative links;
 - avoid executing raw HTML or scripts;
@@ -45,6 +48,7 @@ The same renderer policy should be reused by local and remote repository preview
 ## Commit provenance and verification
 
 The provider-neutral commit model must distinguish:
+
 - author identity/email/date;
 - committer identity/email/date;
 - commit SHA and message;
@@ -59,12 +63,14 @@ Signature state is one of `verified`, `unverified`, `unsigned`, or `unknown`. Th
 Model Release and Git Tag separately.
 
 A Release may include:
+
 - tag name, release title and notes;
 - draft/prerelease state;
 - author and published/created dates;
 - assets with name, platform hints, content type, byte size, download count and digest when supplied.
 
 A Tag may include:
+
 - tag name and target commit;
 - lightweight/annotated type;
 - annotation/message and tagger metadata;
