@@ -207,7 +207,6 @@ func TestOllamaStreamCancellationTakesPrecedenceOverGenericReadError(t *testing.
 	requireAIProviderStreamErrorCode(t, err, "request_cancelled")
 }
 
-
 func TestOllamaStreamEventsNeverExposeHiddenThinking(t *testing.T) {
 	body := io.NopCloser(strings.NewReader(
 		"{\"message\":{\"thinking\":\"PRIVATE MODEL THINKING MUST NOT LEAK.\",\"content\":\"\"}}\n" +
@@ -230,7 +229,6 @@ func TestOllamaStreamEventsNeverExposeHiddenThinking(t *testing.T) {
 		t.Fatalf("raw model thinking leaked through stream events: %#v", events)
 	}
 }
-
 
 type openAIStreamRoundTripper func(*http.Request) (*http.Response, error)
 
