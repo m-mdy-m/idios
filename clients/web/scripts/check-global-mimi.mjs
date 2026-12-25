@@ -54,7 +54,7 @@ assert.ok(companion.includes('streamedContent + streamEvent.text).slice(0, MAX_M
 assert.ok(companion.includes('streamedSummary + streamEvent.text).slice(0, 1000)'), 'ephemeral progress summaries must remain bounded');
 assert.ok(companion.includes('hasLegacyPrivateState') && companion.includes('Object.prototype.hasOwnProperty.call(item, field)'), 'legacy localStorage reasoning fields must be detected during the first read');
 assert.ok(companion.includes('localStorage.setItem(STORAGE_KEY, JSON.stringify(messages))'), 'legacy localStorage messages must be rewritten in the sanitized public shape');
-assert.ok(companion.includes('Last progress summary:') && companion.includes('streamedSummary.trim()'), 'safe progress summaries must remain visible after cancellation or stream failure');
+assert.ok(companion.includes('Last progress summary:') && companion.includes('safeProgressSummary(streamedSummary).trim()'), 'sanitized progress summaries must remain visible in the error state after cancellation or stream failure');
 assert.ok(companion.includes('global-mimi__progress-summary') && !companion.includes('global-mimi__reasoning'), 'the progress disclosure must not be labelled as private reasoning');
 assert.ok(styles.includes('.global-mimi__progress-summary') && !styles.includes('.global-mimi__reasoning'), 'progress summary styles must use the safe progress label');
 assert.ok(provider.includes('summary = strings.Join(parts, " ")'), 'all explicitly typed summary fragments in a provider delta must be combined');
