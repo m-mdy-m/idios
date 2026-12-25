@@ -104,6 +104,64 @@ func (s *Server) importHubRepository(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, item)
 }
 
+
+func (s *Server) exploreHubRepositories(w http.ResponseWriter, r *http.Request) {
+	provider := domain.RepositoryProvider(strings.TrimSpace(r.URL.Query().Get("provider")))
+	if provider == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "provider is required"})
+		return
+	}
+	page := queryInt(r, "page", 1, 1000)
+	result, err := s.app.ExplorePublicRepositories(
+		requestContext(r), provider, r.URL.Query().Get("host"),
+		r.URL.Query().Get("q"), page,
+	)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": result.Items, "page": page, "has_more": result.HasMore,
+	})
+}
+
+func (s *Server) previewHubRepository(w http.ResponseWriter, r *http.Request) {
+	provider := domain.RepositoryProvider(strings.TrimSpace(r.URL.Query().Get("provider")))
+	fullPath := strings.TrimSpace(r.URL.Query().Get("full_path"))
+	if provider == "" || fullPath == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "provider and full_path are required"})
+		return
+	}
+	preview, err := s.app.PreviewPublicRepository(
+		requestContext(r), provider, r.URL.Query().Get("host"), fullPath,
+	)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (s *Server) forkHubRepository(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		ConnectionID string `json:"connection_id"`
+		FullPath     string `json:"full_path"`
+	}
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if strings.TrimSpace(input.ConnectionID) == "" || strings.TrimSpace(input.FullPath) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "connection_id and full_path are required"})
+		return
+	}
+	fork, err := s.app.ForkPublicRepository(requestContext(r), input.ConnectionID, input.FullPath)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, fork)
+}
+
 func (s *Server) getHubRepositories(w http.ResponseWriter, r *http.Request) {
 	items, err := s.app.ListHubRepositories(requestContext(r), r.URL.Query().Get("provider"), r.URL.Query().Get("q"), r.URL.Query().Get("collection_id"), r.URL.Query().Get("pinned") == "true")
 	if err != nil {

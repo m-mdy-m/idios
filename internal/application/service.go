@@ -23,6 +23,7 @@ type Service struct {
 	*NotesService
 	*RepositoryHubService
 	*LocalGitService
+	*HubSyncService
 	*QuotesService
 	*ProfileService
 	*JobsService
@@ -40,6 +41,9 @@ func New(store ports.Store) *Service {
 	issues := &IssueService{store: store}
 	notes := &NotesService{store: store}
 	shelf := &ShelfService{store: store, repositories: repositories, notes: notes}
+	hub := NewRepositoryHubService(store)
+	localGit := NewLocalGitService(store, localgit.NewCLIEngine(), DefaultLocalGitWorkspaceRoot())
+	hubSync := NewHubSyncService(store, hub, localGit)
 	return &Service{
 		store:                   store,
 		RepositoryService:       repositories,
@@ -53,8 +57,9 @@ func New(store ports.Store) *Service {
 		ImportService:           &ImportService{store: store},
 		DemoService:             &DemoService{store: store},
 		NotesService:            notes,
-		RepositoryHubService:    NewRepositoryHubService(store),
-		LocalGitService:         NewLocalGitService(store, localgit.NewCLIEngine(), DefaultLocalGitWorkspaceRoot()),
+		RepositoryHubService:    hub,
+		LocalGitService:         localGit,
+		HubSyncService:          hubSync,
 		QuotesService:           &QuotesService{store: store},
 		ProfileService:          &ProfileService{store: store},
 		JobsService:             &JobsService{store: store},

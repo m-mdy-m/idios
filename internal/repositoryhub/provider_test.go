@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -815,4 +816,446 @@ func TestGetCommitRejectsAbbreviatedOrMalformedSHA(t *testing.T) {
 			t.Errorf("invalid full SHA %q was accepted: %v", sha, err)
 		}
 	}
+}
+
+
+func TestSearchPublicRepositoriesUsesAnonymousProviderSearch(t *testing.T) {
+	t.Run("GitHub", func(t *testing.T) {
+		var gotQuery string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/search/repositories" {
+				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+			}
+			if r.Header.Get("Authorization") != "" {
+				t.Fatal("public search must not send an account credential")
+			}
+			if r.Header.Get("X-GitHub-Api-Version") != "2022-11-28" {
+				t.Fatal("missing GitHub API version")
+			}
+			gotQuery = r.URL.Query().Get("q")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]any{
+					{
+						"id": 42, "name": "idios", "full_name": "m-mdy-m/idios",
+						"description": "A local-first workspace",
+						"html_url":    "https://github.com/m-mdy-m/idios",
+						"clone_url":   "https://github.com/m-mdy-m/idios.git",
+						"ssh_url":     "git@github.com:m-mdy-m/idios.git",
+						"default_branch": "main", "language": "Go", "private": false,
+						"open_issues_count": 3, "stargazers_count": 11, "forks_count": 2,
+						"allow_forking": true,
+					},
+				},
+			})
+		}))
+		defer server.Close()
+
+		provider := &Provider{
+			kind: domain.RepositoryProviderGitHub,
+			host: server.URL,
+			base: server.URL,
+			http: server.Client(),
+		}
+		result, err := provider.SearchPublicRepositories(context.Background(), "idios", 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotQuery != "idios is:public" {
+			t.Fatalf("unexpected search query: %q", gotQuery)
+		}
+		if len(result.Items) != 1 || result.Items[0].FullPath != "m-mdy-m/idios" || result.Items[0].Visibility != "public" {
+			t.Fatalf("unexpected public search result: %#v", result.Items)
+		}
+		if result.Items[0].Stars == nil || *result.Items[0].Stars != 11 ||
+			result.Items[0].Forks == nil || *result.Items[0].Forks != 2 || !result.Items[0].ForkSupported {
+			t.Fatalf("public metadata/capabilities were not mapped: %#v", result.Items[0])
+		}
+	})
+
+	t.Run("GitLab", func(t *testing.T) {
+		var gotQuery url.Values
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/api/v4/projects" {
+				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
+			}
+			if r.Header.Get("Authorization") != "" || r.Header.Get("PRIVATE-TOKEN") != "" {
+				t.Fatal("public GitLab search must not send credentials")
+			}
+			gotQuery = r.URL.Query()
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{
+					"id": 9, "name": "idios", "path_with_namespace": "m-mdy-m/idios",
+					"description": "A local-first workspace", "web_url": "https://gitlab.com/m-mdy-m/idios",
+					"http_url_to_repo": "https://gitlab.com/m-mdy-m/idios.git",
+					"default_branch": "main", "visibility": "public", "programming_language": "Go",
+					"open_issues_count": 4, "star_count": 7, "forks_count": 3,
+					"forking_access_level": "enabled",
+				},
+				{
+					"id": 10, "name": "nested", "path_with_namespace": "group/subgroup/library",
+					"description": "Nested subgroup project", "web_url": "https://gitlab.com/group/subgroup/library",
+					"http_url_to_repo": "https://gitlab.com/group/subgroup/library.git",
+					"default_branch": "main", "visibility": "public",
+					"forking_access_level": "disabled",
+				},
+				{
+					"id": 11, "name": "private", "path_with_namespace": "secret/private",
+					"visibility": "private",
+				},
+			})
+		}))
+		defer server.Close()
+
+		provider := &Provider{
+			kind: domain.RepositoryProviderGitLab,
+			host: server.URL,
+			base: server.URL + "/api/v4",
+			http: server.Client(),
+		}
+		result, err := provider.SearchPublicRepositories(context.Background(), "idios", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotQuery.Get("search") != "idios" || gotQuery.Get("visibility") != "public" ||
+			gotQuery.Get("order_by") != "star_count" || gotQuery.Get("search_namespaces") != "true" {
+			t.Fatalf("unexpected GitLab search parameters: %v", gotQuery)
+		}
+		if len(result.Items) != 2 || result.Items[0].Visibility != "public" ||
+			result.Items[0].Stars == nil || *result.Items[0].Stars != 7 ||
+			result.Items[0].Forks == nil || *result.Items[0].Forks != 3 || !result.Items[0].ForkSupported {
+			t.Fatalf("unexpected GitLab public results: %#v", result.Items)
+		}
+		if result.Items[1].Namespace != "group/subgroup" || result.Items[1].Name != "library" {
+			t.Fatalf("GitLab subgroup namespace was truncated: %#v", result.Items[1])
+		}
+		if result.HasMore {
+			t.Fatal("two raw GitLab results must not indicate another page")
+		}
+	})
+}
+
+func TestSearchPublicRepositoriesRejectsInvalidInputAndUnsupportedProvider(t *testing.T) {
+	provider := &Provider{
+		kind: domain.RepositoryProviderGitHub,
+		host: "https://github.com",
+		base: "https://api.github.com",
+		http: http.DefaultClient,
+	}
+	cases := []struct {
+		query string
+		page  int
+	}{
+		{query: "", page: 1},
+		{query: "  ", page: 1},
+		{query: strings.Repeat("x", 257), page: 1},
+		{query: "idios", page: 0},
+		{query: "idios", page: 1001},
+	}
+	for _, testCase := range cases {
+		if _, err := provider.SearchPublicRepositories(context.Background(), testCase.query, testCase.page); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("expected invalid input for query=%q page=%d, got %v", testCase.query, testCase.page, err)
+		}
+	}
+
+	sourceForge := &Provider{
+		kind: domain.RepositoryProviderSourceForge,
+		host: "https://sourceforge.net",
+		base: "https://sourceforge.net/rest",
+		http: http.DefaultClient,
+	}
+	if _, err := sourceForge.SearchPublicRepositories(context.Background(), "idios", 1); !errors.Is(err, domain.ErrUnsupported) {
+		t.Fatalf("SourceForge global search must be explicit as unsupported, got %v", err)
+	}
+}
+
+func TestSearchPublicRepositoriesHasMoreUsesRawProviderPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw := make([]map[string]any, publicSearchPageSize)
+		for index := range raw {
+			raw[index] = map[string]any{
+				"id": index + 1, "name": "private", "full_name": "secret/private",
+				"private": true,
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": raw})
+	}))
+	defer server.Close()
+
+	provider := &Provider{
+		kind: domain.RepositoryProviderGitHub,
+		host: server.URL,
+		base: server.URL,
+		http: server.Client(),
+	}
+	result, err := provider.SearchPublicRepositories(context.Background(), "private", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Items) != 0 {
+		t.Fatalf("private rows must be filtered from public results: %#v", result.Items)
+	}
+	if !result.HasMore {
+		t.Fatal("a full raw provider page must report has_more even when every row is filtered")
+	}
+}
+func TestForkRepositoryRequiresCredentialAndUsesProviderEndpoint(t *testing.T) {
+	var called bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/repos/source/project/forks" {
+			t.Fatalf("unexpected fork request: %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer provider-token" {
+			t.Fatal("fork must use the selected provider credential")
+		}
+		called = true
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": 77, "name": "project", "full_name": "contributor/project",
+			"html_url": "https://github.com/contributor/project",
+			"clone_url": "https://github.com/contributor/project.git",
+			"ssh_url": "git@github.com:contributor/project.git", "default_branch": "main",
+		})
+	}))
+	defer server.Close()
+
+	provider := &Provider{
+		kind: domain.RepositoryProviderGitHub,
+		host: server.URL,
+		base: server.URL,
+		http: server.Client(),
+	}
+	source := RemoteRepository{Provider: domain.RepositoryProviderGitHub, FullPath: "source/project"}
+	if _, err := provider.ForkRepository(context.Background(), "", source); !errors.Is(err, domain.ErrPermission) {
+		t.Fatalf("fork must require an account credential, got %v", err)
+	}
+
+	fork, err := provider.ForkRepository(context.Background(), "provider-token", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !called || fork.FullPath != "contributor/project" || fork.ExternalID != "77" || fork.Permission != "admin" {
+		t.Fatalf("unexpected fork result: called=%v fork=%#v", called, fork)
+	}
+}
+
+func TestGetPublicRepositoryReturnsProviderConfirmedForkCapability(t *testing.T) {
+	t.Run("GitHub", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/repos/source/project" {
+				t.Fatalf("unexpected public repository request: %s %s", r.Method, r.URL.Path)
+			}
+			if r.Header.Get("Authorization") != "" {
+				t.Fatal("public repository preview must not send account credentials")
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": 10, "name": "project", "full_name": "source/project",
+				"html_url": "https://github.com/source/project", "default_branch": "main",
+				"visibility": "public", "allow_forking": true,
+				"owner": map[string]any{"login": "source"},
+			})
+		}))
+		defer server.Close()
+
+		provider := &Provider{
+			kind: domain.RepositoryProviderGitHub,
+			host: server.URL,
+			base: server.URL,
+			http: server.Client(),
+		}
+		item, err := provider.GetRepository(context.Background(), "", "", "source/project")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if item.FullPath != "source/project" || !item.ForkSupported {
+			t.Fatalf("expected public repository and provider-approved fork capability: %#v", item)
+		}
+	})
+
+	t.Run("GitLab", func(t *testing.T) {
+		cases := []struct {
+			level string
+			want  bool
+		}{
+			{level: "enabled", want: true},
+			{level: "private", want: false},
+			{level: "disabled", want: false},
+			{level: "", want: false},
+		}
+		for _, testCase := range cases {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/api/v4/projects/42" {
+					t.Fatalf("unexpected GitLab public repository request: %s %s", r.Method, r.URL.Path)
+				}
+				if r.Header.Get("Authorization") != "" || r.Header.Get("PRIVATE-TOKEN") != "" {
+					t.Fatal("public repository preview must not send account credentials")
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id": 42, "name": "project", "path_with_namespace": "group/project",
+					"web_url": "https://gitlab.com/group/project", "default_branch": "main",
+					"visibility": "public", "forking_access_level": testCase.level,
+					"namespace": map[string]any{"full_path": "group"},
+				})
+			}))
+			provider := &Provider{
+				kind: domain.RepositoryProviderGitLab,
+				host: server.URL,
+				base: server.URL + "/api/v4",
+				http: server.Client(),
+			}
+			item, err := provider.GetRepository(context.Background(), "", "42", "group/project")
+			server.Close()
+			if err != nil {
+				t.Fatalf("forking_access_level=%q: %v", testCase.level, err)
+			}
+			if item.ForkSupported != testCase.want {
+				t.Errorf("forking_access_level=%q capability=%v, want %v", testCase.level, item.ForkSupported, testCase.want)
+			}
+		}
+	})
+}
+
+func TestUpdateChangeUsesProviderSpecificEndpoints(t *testing.T) {
+	t.Run("GitHub", func(t *testing.T) {
+		var got map[string]string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPatch || r.URL.Path != "/repos/acme/app/pulls/7" {
+				t.Fatalf("unexpected GitHub update request: %s %s", r.Method, r.URL.Path)
+			}
+			if r.Header.Get("Authorization") != "Bearer ghp_test" {
+				t.Fatal("GitHub Change Request update must use the selected account credential")
+			}
+			if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"number": 7, "title": got["title"], "body": got["body"], "state": "open",
+				"html_url": "https://github.com/acme/app/pull/7",
+				"head": map[string]any{"ref": "feature/offline"},
+				"base": map[string]any{"ref": "main"},
+			})
+		}))
+		defer server.Close()
+		provider := &Provider{kind: domain.RepositoryProviderGitHub, host: server.URL, base: server.URL, http: server.Client()}
+		updated, err := provider.UpdateChange(context.Background(), "ghp_test",
+			RemoteRepository{Provider: domain.RepositoryProviderGitHub, FullPath: "acme/app"},
+			7, "Updated title", "Updated body")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if updated.Number != 7 || updated.Title != "Updated title" || updated.Body != "Updated body" ||
+			updated.SourceBranch != "feature/offline" || updated.TargetBranch != "main" {
+			t.Fatalf("unexpected updated GitHub Change Request: %#v", updated)
+		}
+		if got["title"] != "Updated title" || got["body"] != "Updated body" {
+			t.Fatalf("unexpected GitHub update payload: %#v", got)
+		}
+	})
+
+	t.Run("GitLab", func(t *testing.T) {
+		var got map[string]string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPut || r.URL.Path != "/api/v4/projects/42/merge_requests/9" {
+				t.Fatalf("unexpected GitLab update request: %s %s", r.Method, r.URL.Path)
+			}
+			if r.Header.Get("PRIVATE-TOKEN") != "glpat_test" {
+				t.Fatal("GitLab Change Request update must use the selected account credential")
+			}
+			if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": 900, "iid": 9, "title": got["title"], "description": got["description"], "state": "opened",
+				"web_url": "https://gitlab.com/group/app/-/merge_requests/9",
+				"source_branch": "feature/offline", "target_branch": "main",
+			})
+		}))
+		defer server.Close()
+		provider := &Provider{kind: domain.RepositoryProviderGitLab, host: server.URL, base: server.URL + "/api/v4", http: server.Client()}
+		updated, err := provider.UpdateChange(context.Background(), "glpat_test",
+			RemoteRepository{Provider: domain.RepositoryProviderGitLab, ExternalID: "42", FullPath: "group/app"},
+			9, "Updated MR", "Updated description")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if updated.Number != 9 || updated.Title != "Updated MR" || updated.Body != "Updated description" ||
+			updated.SourceBranch != "feature/offline" || updated.TargetBranch != "main" {
+			t.Fatalf("unexpected updated GitLab Merge Request: %#v", updated)
+		}
+		if got["title"] != "Updated MR" || got["description"] != "Updated description" {
+			t.Fatalf("unexpected GitLab update payload: %#v", got)
+		}
+	})
+}
+
+func TestUpsertReleaseCreatesOrUpdatesByTag(t *testing.T) {
+	t.Run("GitHub create", func(t *testing.T) {
+		var postPayload map[string]any
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer ghp_test" {
+				t.Fatal("release publication must use selected account credential")
+			}
+			switch r.Method + " " + r.URL.Path {
+			case "GET /repos/acme/app/releases/tags/v1.0.0":
+				http.NotFound(w, r)
+			case "POST /repos/acme/app/releases":
+				if err := json.NewDecoder(r.Body).Decode(&postPayload); err != nil {
+					t.Fatal(err)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id": 17, "tag_name": "v1.0.0", "name": postPayload["name"],
+					"body": postPayload["body"], "draft": false, "prerelease": false,
+					"html_url": "https://github.com/acme/app/releases/tag/v1.0.0",
+				})
+			default:
+				t.Fatalf("unexpected GitHub release request: %s %s", r.Method, r.URL.Path)
+			}
+		}))
+		defer server.Close()
+		provider := &Provider{kind: domain.RepositoryProviderGitHub, host: server.URL, base: server.URL, http: server.Client()}
+		release, err := provider.UpsertRelease(context.Background(), "ghp_test",
+			RemoteRepository{Provider: domain.RepositoryProviderGitHub, FullPath: "acme/app", WebURL: "https://github.com/acme/app"},
+			Release{TagName: "v1.0.0", Name: "First release", Body: "Release notes"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if release.ID != "17" || release.TagName != "v1.0.0" || release.Name != "First release" ||
+			release.State != "published" || release.URL != "https://github.com/acme/app/releases/tag/v1.0.0" {
+			t.Fatalf("unexpected created release: %#v", release)
+		}
+		if postPayload["tag_name"] != "v1.0.0" || postPayload["body"] != "Release notes" {
+			t.Fatalf("unexpected create-release payload: %#v", postPayload)
+		}
+	})
+
+	t.Run("GitHub update", func(t *testing.T) {
+		var patched bool
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer ghp_test" {
+				t.Fatal("release update must use selected account credential")
+			}
+			switch r.Method + " " + r.URL.Path {
+			case "GET /repos/acme/app/releases/tags/v2.0.0":
+				_ = json.NewEncoder(w).Encode(map[string]any{"id": 27, "tag_name": "v2.0.0", "name": "Old"})
+			case "PATCH /repos/acme/app/releases/27":
+				patched = true
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id": 27, "tag_name": "v2.0.0", "name": "Updated", "body": "Updated notes",
+					"draft": true, "prerelease": false, "html_url": "https://github.com/acme/app/releases/tag/v2.0.0",
+				})
+			default:
+				t.Fatalf("unexpected GitHub release update request: %s %s", r.Method, r.URL.Path)
+			}
+		}))
+		defer server.Close()
+		provider := &Provider{kind: domain.RepositoryProviderGitHub, host: server.URL, base: server.URL, http: server.Client()}
+		draft := true
+		release, err := provider.UpsertRelease(context.Background(), "ghp_test",
+			RemoteRepository{Provider: domain.RepositoryProviderGitHub, FullPath: "acme/app"},
+			Release{TagName: "v2.0.0", Name: "Updated", Body: "Updated notes", Draft: &draft})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !patched || release.ID != "27" || release.Name != "Updated" || release.State != "draft" {
+			t.Fatalf("existing release was not updated idempotently: patched=%v release=%#v", patched, release)
+		}
+	})
 }

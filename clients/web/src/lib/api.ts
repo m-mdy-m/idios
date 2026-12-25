@@ -19,7 +19,7 @@ import type {
   Branch, CompletionRecord, Concept, Label, Milestone, PullRequest, ProtocolCatalog, ProtocolOption, LogPayload, Quote, RepositorySetting, RepositoryFile, RepositoryTag, RepositoryTagComparison, ScheduledJob, WorkspacePin, UpdateCheck, UpdateStatus, FeatureCatalog, MonitoringSnapshot, ShelfState, ShelfBook, ShelfBookRelation, ShelfAsk, ShelfAnnotation, ShelfAnnotationRect, ShelfReadingSession,
   HubStatus, HubConnection, HubRepository, HubCollection, HubRepositoryPreferences, HubRepositoryRelation,
   LocalGitStatus, LocalGitBranch, LocalGitCommit, LocalGitTag,
-  HubDiscoveryResult, HubBranch, HubTreePage, HubFile, HubCommit, HubIssue, HubChangeRequest, HubProvider, HubProjectRepository,
+  HubDiscoveryResult, HubSyncOperation, HubRepositoryPreview, HubPublicExploreResult, HubDiscoveredRepository, HubBranch, HubTreePage, HubFile, HubCommit, HubIssue, HubChangeRequest, HubProvider, HubProjectRepository,
   HubReleasePage, HubTagPage, HubTagComparison,
 } from '@/types/idios';
 import { redactLocalPaths } from '@/lib/privacy';
@@ -234,6 +234,38 @@ export const api = {
     if (q.trim()) params.set('q', q.trim());
     return request<HubDiscoveryResult>(`/api/hub/discover?${params}`);
   },
+  explorePublicHubRepositories: (provider: HubProvider, q: string, page = 1, host = '') => {
+    const params = new URLSearchParams({ provider, q: q.trim(), page: String(page) });
+    if (host.trim()) params.set('host', host.trim());
+    return request<HubPublicExploreResult>(`/api/hub/explore?${params}`);
+  },
+  previewPublicHubRepository: (provider: HubProvider, fullPath: string, host = '') => {
+    const params = new URLSearchParams({ provider, full_path: fullPath });
+    if (host.trim()) params.set('host', host.trim());
+    return request<HubRepositoryPreview>(`/api/hub/explore/preview?${params}`);
+  },
+  forkPublicHubRepository: (body: { connection_id: string; full_path: string }) =>
+    request<HubDiscoveredRepository>('/api/hub/explore/fork', json('POST', body)),
+  hubSyncOperations: (status = '', limit = 100) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (status) params.set('status', status);
+    return request<HubSyncOperation[]>(`/api/hub/sync?${params}`);
+  },
+  enqueueHubSyncBranch: (body: { hub_repository_id: string; connection_id?: string; local_repository_id: string; local_branch: string; remote_branch: string; idempotency_key: string }) =>
+    request<HubSyncOperation>('/api/hub/sync/branch', json('POST', body)),
+  enqueueHubSyncChange: (body: { hub_repository_id: string; connection_id?: string; local_repository_id: string; local_branch: string; remote_branch: string; target_branch: string; title: string; body: string; idempotency_key: string }) =>
+    request<HubSyncOperation>('/api/hub/sync/change', json('POST', body)),
+  enqueueHubSyncChangeUpdate: (body: { hub_repository_id: string; connection_id?: string; local_repository_id: string; change_number: number; title: string; body: string; idempotency_key: string }) =>
+    request<HubSyncOperation>('/api/hub/sync/change/update', json('POST', body)),
+  enqueueHubSyncTag: (body: { hub_repository_id: string; connection_id?: string; local_repository_id: string; tag_name: string; idempotency_key: string }) =>
+    request<HubSyncOperation>('/api/hub/sync/tag', json('POST', body)),
+  enqueueHubSyncRelease: (body: { hub_repository_id: string; connection_id?: string; local_repository_id: string; tag_name: string; release_name: string; release_notes: string; draft: boolean; prerelease: boolean; idempotency_key: string }) =>
+    request<HubSyncOperation>('/api/hub/sync/release', json('POST', body)),
+  runHubSync: (limit = 20) => request<{ processed: number }>(`/api/hub/sync/run?limit=${limit}`, json('POST', {})),
+  retryHubSyncOperation: (ref: string) => request<HubSyncOperation>(`/api/hub/sync/${encodeURIComponent(ref)}/retry`, json('POST', {})),
+  discardHubSyncOperation: (ref: string) => request<{ discarded: boolean }>(`/api/hub/sync/${encodeURIComponent(ref)}/discard`, json('POST', {})),
+  reassignHubSyncOperation: (ref: string, connectionID: string) => request<HubSyncOperation>(`/api/hub/sync/${encodeURIComponent(ref)}/reassign`, json('POST', { connection_id: connectionID })),
+  resolveHubSyncConflict: (ref: string, strategy: 'rebase' | 'merge') => request<HubSyncOperation>(`/api/hub/sync/${encodeURIComponent(ref)}/resolve`, json('POST', { strategy })),
   hubRepositories: (filters: { provider?: HubProvider; q?: string; collection_id?: string; pinned?: boolean } = {}) => {
     const params = new URLSearchParams();
     if (filters.provider) params.set('provider', filters.provider);
