@@ -11,7 +11,8 @@ const [app, shell, companion, context, api] = await Promise.all([
 ]);
 
 assert.ok(app.includes("import { GlobalMimi } from '@/app/layout/GlobalMimi'"), 'Mimi must be mounted by the application root');
-assert.ok(app.includes('<GlobalMimi />'), 'Mimi must render outside the workspace shell so reader routes also receive it');
+assert.ok(app.includes('<GlobalMimi />'), 'Mimi must render outside the workspace shell');
+assert.ok(companion.includes("location.pathname.endsWith('/read')"), 'the page-aware Shelf reader companion must not be duplicated');
 assert.ok(!shell.includes('GlobalMimi'), 'Mimi must not be mounted a second time inside AppShell');
 
 for (const item of [
