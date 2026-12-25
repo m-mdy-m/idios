@@ -102,7 +102,7 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 	if strings.TrimSpace(spec.ProviderID) == "" || strings.TrimSpace(spec.ModelID) == "" {
 		return nil, errors.New("an explicit provider and model route are required")
 	}
-	if strings.ContainsAny(spec.ProviderID+spec.ModelID, "\\r\\n\\x00") {
+	if strings.ContainsAny(spec.ProviderID+spec.ModelID, "\r\n\x00") {
 		return nil, errors.New("provider and model identifiers cannot contain control characters")
 	}
 	if strings.TrimSpace(spec.WorkspaceBrokerToken) == "" {
