@@ -173,7 +173,14 @@ func cleanRelativePath(value string, allowRoot bool) (string, error) {
 		}
 		return "", ErrPathRejected
 	}
-	if strings.ContainsRune(value, 0) || filepath.IsAbs(value) || filepath.VolumeName(value) != "" {
+	if strings.ContainsRune(value, 0) {
+		return "", ErrPathRejected
+	}
+	// Interpret both slash styles portably so Windows drive/UNC paths are
+	// rejected even when the server is running on Linux or macOS.
+	value = strings.ReplaceAll(value, "\\", "/")
+	if filepath.IsAbs(value) || filepath.VolumeName(value) != "" ||
+		(len(value) >= 2 && ((value[0] >= 'A' && value[0] <= 'Z') || (value[0] >= 'a' && value[0] <= 'z')) && value[1] == ':') {
 		return "", ErrPathRejected
 	}
 	value = filepath.Clean(filepath.FromSlash(value))
@@ -311,7 +318,9 @@ func (r *Root) List(relative string) ([]Entry, error) {
 			if (strings.HasPrefix(name, ".") && !allowedHiddenName(name)) || blockedName(name) {
 				continue
 			}
-			info, infoErr := item.Info()
+			// Stat relative to the pinned os.Root, not the process working
+			// directory. DirEntry.Info may not retain the root handle's scope.
+			info, infoErr := directoryRoot.Lstat(name)
 			if infoErr != nil {
 				continue
 			}
@@ -442,8 +451,8 @@ func (r *Root) Search(ctx context.Context, query string) (SearchReport, error) {
 			continue
 		}
 		directory, err := directoryRoot.Open(".")
-		_ = directoryRoot.Close()
 		if err != nil {
+			_ = directoryRoot.Close()
 			continue
 		}
 		for scanned := 0; scanned < MaxDirectoryScanEntries; {
@@ -454,7 +463,9 @@ func (r *Root) Search(ctx context.Context, query string) (SearchReport, error) {
 				if (strings.HasPrefix(name, ".") && !allowedHiddenName(name)) || blockedName(name) {
 					continue
 				}
-				info, infoErr := item.Info()
+				// Stat through the pinned directory root to preserve its path
+				// boundary and reject a symlink introduced after ReadDir.
+				info, infoErr := directoryRoot.Lstat(name)
 				if infoErr != nil || info.Mode()&os.ModeSymlink != 0 {
 					continue
 				}
@@ -517,6 +528,7 @@ func (r *Root) Search(ctx context.Context, query string) (SearchReport, error) {
 			}
 		}
 		_ = directory.Close()
+		_ = directoryRoot.Close()
 		if report.FilesScanned >= MaxSearchFiles || totalBytes >= MaxSearchTotalBytes {
 			report.Truncated = true
 			break
