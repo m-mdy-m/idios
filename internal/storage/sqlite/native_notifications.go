@@ -207,9 +207,10 @@ func (s *Store) ClaimNativeNotificationDeliveries(ctx context.Context, now time.
 				WHERE status='delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?
 			)`, nowTextValue, interrupted, nowTextValue); err != nil { return err }
 		if _, err := p.changes(ctx, `UPDATE native_notification_deliveries
-			SET status='retry',lease_expires_at=NULL,last_error=?,next_attempt_at=?,updated_at=?
+			SET status=CASE WHEN attempts>=? THEN 'failed' ELSE 'retry' END,
+				lease_expires_at=NULL,last_error=?,next_attempt_at=?,updated_at=?
 			WHERE status='delivering' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?`,
-			interrupted, nowTextValue, nowTextValue, nowTextValue); err != nil { return err }
+			nativeDeliveryMaxAttempts, interrupted, nowTextValue, nowTextValue, nowTextValue); err != nil { return err }
 
 		rows, err := p.all(ctx, `SELECT id FROM native_notification_deliveries
 			WHERE status IN ('pending','retry') AND next_attempt_at<=?
