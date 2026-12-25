@@ -39,7 +39,8 @@ for (const method of [
   'api.shelfBookAsks',
   'api.shelfAsks',
   'api.shelfGraph',
-  'api.repositoryFiles',
+  'api.repositoryFileMetadata',
+  'api.repositoryFile',
   'localRepositoryFileSources',
   'connectedRepositoryFileSources',
   'api.hubRepositories',
@@ -60,6 +61,12 @@ for (const method of [
 for (const forbidden of ['api.saveRepositoryFile', 'api.saveHubFile', 'api.deleteRepositoryFile', 'api.createIssue', 'api.createNote']) {
   assert.ok(!context.includes(forbidden), 'Mimi context adapters must remain read-only: ' + forbidden);
 }
+
+
+assert.ok(context.includes('api.repositoryFileMetadata'), 'local repository picker must use the metadata-only endpoint');
+assert.ok(context.includes('api.repositoryFile(repository.id, file.path)'), 'local repository file content must be fetched only when the file is selected');
+const localFileSources = context.slice(context.indexOf('async function localRepositoryFileSources'), context.indexOf('async function connectedRepositoryFileSources'));
+assert.ok(!localFileSources.includes('api.repositoryFiles('), 'local repository picker must not fetch all file contents eagerly');
 
 assert.ok(context.includes('Read-only snapshot') || context.includes('Read-only provider snapshot'), 'repository context must disclose read-only boundaries');
 assert.ok(context.includes('pdfPageText'), 'Shelf context must state that PDF page text is not silently attached');
