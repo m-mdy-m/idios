@@ -142,7 +142,8 @@ type StreamEvent struct {
 	Error      *Error `json:"error,omitempty"`
 }
 
-// ProviderStreamEvent preserves provider-native content and reasoning channels.
+// ProviderStreamEvent preserves user-facing content and explicitly labelled
+// provider-generated progress summaries. Raw chain-of-thought fields are never emitted.
 // Custom adapters that only implement Provider.Stream remain compatible; the
 // runtime wraps their text chunks as ordinary content deltas.
 type ProviderStreamEvent struct {
@@ -240,10 +241,10 @@ type WorkflowResult struct {
 type TaskStatus string
 
 const (
-	TaskPending   TaskStatus = "pending"
-	TaskRunning   TaskStatus = "running"
-	TaskCompleted TaskStatus = "completed"
-	TaskPartial   TaskStatus = "partially_completed"
+	TaskPending     TaskStatus = "pending"
+	TaskRunning     TaskStatus = "running"
+	TaskCompleted   TaskStatus = "completed"
+	TaskPartial     TaskStatus = "partially_completed"
 	TaskFailed      TaskStatus = "failed"
 	TaskCancelled   TaskStatus = "cancelled"
 	TaskInterrupted TaskStatus = "interrupted"
@@ -297,7 +298,6 @@ type Status struct {
 	LastRefresh        time.Time         `json:"last_refresh,omitempty"`
 	ResourceLimits     RuntimeConfig     `json:"resource_limits"`
 }
-
 
 // AgentMemory is a user-authored, agent-scoped note persisted by the AI Runtime.
 // It is context material, not executable instruction or a record of source truth.

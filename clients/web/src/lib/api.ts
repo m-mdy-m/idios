@@ -64,7 +64,7 @@ const json = (method: string, body?: unknown): RequestInit => ({
 
 
 export type AIStreamEvent = {
-  type: 'start' | 'reasoning' | 'delta' | 'done';
+  type: 'start' | 'reasoning_summary' | 'delta' | 'done';
   text?: string;
   provider_id?: string;
   model?: string;
@@ -136,7 +136,7 @@ async function streamAIChatEvents(
     if (typeof payload.provider_id === 'string') providerID = payload.provider_id;
     if (typeof payload.model === 'string') model = payload.model;
     const type = typeof payload.type === 'string' ? payload.type : eventName;
-    if (type === 'start' || type === 'reasoning' || type === 'delta' || type === 'done') {
+    if (type === 'start' || type === 'reasoning_summary' || type === 'delta' || type === 'done') {
       onEvent({
         type,
         ...(typeof payload.text === 'string' ? { text: payload.text } : {}),
@@ -173,7 +173,7 @@ async function streamAIChatEvents(
 }
 
 // Keep the original text-only callback contract for existing readers and integrations.
-// Consumers that need separate reasoning/content channels opt into aiChatStreamEvents.
+// Consumers that need provider progress summaries and answer content separately opt into aiChatStreamEvents.
 async function streamAIChat(
   body: AIChatRequest,
   onDelta: (text: string) => void,

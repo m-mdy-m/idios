@@ -1388,7 +1388,7 @@ func (m *Manager) Stream(ctx context.Context, req GenerateRequest, emit func(Str
 		StreamEvents(context.Context, GenerateRequest, func(ProviderStreamEvent) error) error
 	}); ok {
 		err = eventStreamer.StreamEvents(child, req, func(chunk ProviderStreamEvent) error {
-			if chunk.Type != "delta" && chunk.Type != "reasoning" {
+			if chunk.Type != "delta" && chunk.Type != "reasoning_summary" {
 				return nil
 			}
 			return emit(StreamEvent{Type: chunk.Type, Text: chunk.Text, ProviderID: cfg.ID, Model: model})
@@ -2420,7 +2420,7 @@ func discussionRoleFocus(agentID string) string {
 	case "steelman":
 		return "On an opening turn, reconstruct the strongest fair reading of the author's position and identify the premise that makes it persuasive; then test one genuine limit or qualification without inventing an opposing position. Do not merely restate the central claim. Preserve explicit negations and qualifications. When a passage separates the importance of material from the reader's freedom to choose a reading path, do not infer that the material is optional, peripheral, or merely an application. When peers are available, steelman one role-relevant claim before testing that premise. State whether the objection refutes, narrows, or leaves the position intact; do not invent conflict."
 	case "concept-connector":
-		return "Find one non-obvious conceptual relationship among supplied passages, earlier pages, or saved notes. Label it supports, contrasts with, defines, or depends on, and cite the relevant source IDs. If no earlier page or saved note is supplied, explicitly say that no grounded cross-page connection is available; do not repackage the current page's central claim as a connection. You may connect distinct ideas within the supplied page only when you identify both ideas and their actual relation."
+		return "Find one non-obvious relationship between two distinct ideas actually present in the supplied material. Label it supports, contrasts with, defines, or depends on. If no earlier page or saved note is supplied, say that no grounded cross-page connection is available. On a one-page opening turn, connect two distinct propositions on that page only when their relationship is explicit; otherwise say that no grounded connection is available. On a peer turn, address the named peer's specific claim and add a different source-based connection or qualification; do not repeat or closely paraphrase the peer's conclusion. Never invent or extend a chapter/section number or range: use a numbered reference only when that exact reference appears in the supplied text; otherwise say 'the supplied passage'."
 	case "context-keeper":
 		return "Track the live issue: the strongest claim, its strongest objection, accepted corrections, and what remains unresolved. Point out repeated reasoning that adds no evidence. Give the next useful issue to test; do not recap the whole discussion."
 	case "example-builder":
@@ -2508,6 +2508,99 @@ func discussionAgentPriority(id string) int {
 // the Chair is an adjudicator and must see every completed position in its round.
 func discussionIsIndependentOpening(round int, hasPriorDebate bool, chairTurn bool) bool {
 	return round == 1 && !hasPriorDebate && !chairTurn
+}
+
+// discussionFailureDiagnostic preserves actionable turn-level errors without allowing
+// a large or malformed set of failed turns to inflate a task's terminal error.
+// discussionHasFailedTurn reports failures from any round, even when the same
+// agent produced a successful contribution in an earlier round.
+func discussionHasFailedTurn(contributions []AgentContribution) bool {
+	for _, contribution := range contributions {
+		if contribution.Status == "failed" {
+			return true
+		}
+	}
+	return false
+}
+
+// discussionNeedsIncompleteTurnWarning keeps user-input pauses independent from
+// failures that already occurred in the discussion. A Chair question may pause
+// later work, but it must never hide an earlier failed specialist contribution.
+func discussionNeedsIncompleteTurnWarning(successfulAgents, chosenAgents int, contributions []AgentContribution, pausedForReader bool) bool {
+	return discussionHasFailedTurn(contributions) || (successfulAgents < chosenAgents && !pausedForReader)
+}
+
+func discussionFailureDiagnostic(contributions []AgentContribution) string {
+	const (
+		maxReportedFailures = 5
+		maxAgentNameRunes   = 64
+		maxErrorCodeRunes   = 48
+		maxErrorTextRunes   = 180
+	)
+	type failureKey struct {
+		agentID string
+		code    string
+		message string
+	}
+	compactField := func(value string, maxRunes int) string {
+		value = strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
+		if value == "" || maxRunes <= 0 {
+			return ""
+		}
+		runes := []rune(value)
+		if len(runes) <= maxRunes {
+			return value
+		}
+		if maxRunes == 1 {
+			return "…"
+		}
+		return string(runes[:maxRunes-1]) + "…"
+	}
+
+	seen := make(map[failureKey]struct{}, len(contributions))
+	failures := make([]string, 0, maxReportedFailures)
+	omitted := 0
+	for _, contribution := range contributions {
+		if contribution.Status != "failed" || contribution.Error == nil {
+			continue
+		}
+		key := failureKey{
+			agentID: contribution.AgentID,
+			code:    contribution.Error.Code,
+			message: contribution.Error.Message,
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+
+		if len(failures) >= maxReportedFailures {
+			omitted++
+			continue
+		}
+		name := compactField(contribution.AgentName, maxAgentNameRunes)
+		if name == "" {
+			name = "Unknown agent"
+		}
+		code := compactField(contribution.Error.Code, maxErrorCodeRunes)
+		if code == "" {
+			code = "unknown_error"
+		}
+		detail := compactField(contribution.Error.Message, maxErrorTextRunes)
+		if detail == "" {
+			detail = "No diagnostic message was provided."
+		}
+		failures = append(failures, fmt.Sprintf("%s [%s]: %s", name, code, detail))
+	}
+
+	message := "Every discussion agent failed. Check provider health and assigned models."
+	if len(failures) > 0 {
+		message += " Turn failures: " + strings.Join(failures, "; ")
+	}
+	if omitted > 0 {
+		message += fmt.Sprintf(" (+%d more)", omitted)
+	}
+	return message
 }
 
 func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, taskID string) (WorkflowResult, error) {
@@ -2831,31 +2924,10 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 		if ctx.Err() != nil {
 			return result, ctx.Err()
 		}
-		// Preserve per-agent failure causes in a bounded summary. This gives
-		// callers a useful diagnostic without exposing raw provider payloads,
-		// request headers, or credentials.
-		failures := make([]string, 0, len(result.Contributions))
-		seenFailures := make(map[string]bool)
-		for _, contribution := range result.Contributions {
-			if contribution.Status != "failed" || contribution.Error == nil {
-				continue
-			}
-			key := contribution.AgentID + ":" + contribution.Error.Code + ":" + contribution.Error.Message
-			if seenFailures[key] {
-				continue
-			}
-			seenFailures[key] = true
-			detail := compactDiscussionExcerpt(contribution.Error.Message, 180)
-			if detail == "" {
-				detail = "No safe diagnostic message was provided."
-			}
-			failures = append(failures, fmt.Sprintf("%s [%s]: %s", contribution.AgentName, contribution.Error.Code, detail))
+		return result, &Error{
+			Code:    "provider_unavailable",
+			Message: discussionFailureDiagnostic(result.Contributions),
 		}
-		message := "Every discussion agent failed. Check provider health and assigned models."
-		if len(failures) > 0 {
-			message += " Turn failures: " + strings.Join(failures, "; ")
-		}
-		return result, &Error{Code: "provider_unavailable", Message: message}
 	}
 	if ctx.Err() != nil {
 		return result, ctx.Err()
@@ -2863,6 +2935,10 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 	if discussionNeedsIncompleteTurnWarning(len(successful), len(chosen), result.Contributions, pausedForReader) {
 		result.Warnings = append(result.Warnings, "Some agents did not produce a usable contribution; the final synthesis uses successful contributions from the latest successful rounds.")
 	}
+	// Persist terminal warnings before returning a skipped synthesis. Without this
+	// final snapshot, callers observe the last per-turn update and miss the workflow
+	// warning that explains recorded failed contributions.
+	m.updateTaskWorkflow(taskID, &result)
 	if req.SkipSynthesis {
 		return result, nil
 	}
@@ -2926,8 +3002,13 @@ func discussionReviewMessages(messages []Message, agent AgentDefinition, round i
 		fmt.Fprintf(&review, "\n\nREQUIRED PEER TARGET: %q. Actual claim: %s\nYour first sentence MUST begin exactly with %q. Assess this named claim; do not write a generic summary.",
 			name, compactDiscussionExcerpt(target.Content, 300), "Regarding "+name+"'s point,")
 	}
+	if agent.ID == "concept-connector" && !finalTurn && len(targets) > 0 {
+		target := targets[len(targets)-1]
+		name := strings.TrimSpace(target.AgentName)
+		fmt.Fprintf(&review, "\nCONCEPT CONNECTOR REVIEW TASK: Begin exactly with %q. Do not restate the peer's conclusion. Identify one different idea explicitly present in the supplied passage and explain how it supports, contrasts with, defines, or qualifies the peer's claim. With only one supplied page, do not claim a cross-page connection; use two distinct ideas on this page or state that no further relation is grounded. Do not add any chapter/section number that is not printed in the source.", "Regarding "+name+"'s point,")
+	}
 	if agent.ID == "evidence-auditor" && !finalTurn {
-		review.WriteString("\nREQUIRED EVIDENCE AUDIT — EVIDENCE AUDIT DELIVERABLE: Examine the named peer's one specific factual or interpretive claim against the supplied source. State whether the source directly supports it, supports only part of it, or does not establish it. Identify one concrete evidence boundary or citation gap. Add a new audit finding rather than repeating the Reader's summary, MIMI's Chair wording, or another specialist's conclusion. Do not quote more than one short phrase from the peer. If the source cannot decide the claim, say exactly what remains unproven.")
+		review.WriteString("\nREQUIRED EVIDENCE AUDIT: Examine the named peer's one specific factual or interpretive claim against the supplied source. State whether the source directly supports it, supports only part of it, or does not establish it. Identify one concrete evidence boundary or citation gap. Add a new audit finding rather than repeating the Reader's summary, MIMI's Chair wording, or another specialist's conclusion. Do not quote more than one short phrase from the peer. If the source cannot decide the claim, say exactly what remains unproven.")
 	}
 	if !finalTurn && agent.ID != "discussion-chair" && len(previous) > 0 && previous[len(previous)-1].AgentID == "discussion-chair" {
 		review.WriteString("\nCHAIR-REVIEW RULE: MIMI's prior Chair turn is a conclusion to verify, not wording to echo. Independently test one concrete claim or qualification against the supplied source and earlier peer reasoning. Add your own role-specific point, or state that no additional supported point is available.")
@@ -3073,8 +3154,8 @@ func discussionQualityWarnings(content string, allowedSources map[string]bool, p
 	if words := len(strings.Fields(trimmed)); words > maxWords {
 		warnings = append(warnings, fmt.Sprintf("This contribution is complete but exceeds the %d-word style budget (%d words); the text was preserved rather than discarded.", maxWords, words))
 	}
-	needsCitation := discussionAnswerNeedsCitation(trimmed) ||
-		(agentID == "reader" && !evidenceLimitationCue.MatchString(trimmed))
+	readerNeedsCitation := agentID == "reader" && (!evidenceLimitationCue.MatchString(trimmed) || discussionAnswerNeedsCitation(trimmed))
+	needsCitation := discussionAnswerNeedsCitation(trimmed) || readerNeedsCitation
 	if len(passages) > 0 && len(allowedSources) > 0 && !sourceMarker.MatchString(trimmed) && needsCitation {
 		warnings = append(warnings, "This contribution was retained after repair, but it lacks an exact source marker. Treat claims about the supplied text as unverified until another agent grounds them.")
 	}
@@ -3216,7 +3297,7 @@ func discussionRequiredCitationProblem(content string, passages []ContextPassage
 	}
 	switch agentID {
 	case "reader":
-		if evidenceLimitationCue.MatchString(content) {
+		if evidenceLimitationCue.MatchString(content) && !discussionAnswerNeedsCitation(content) {
 			return ""
 		}
 		return missingCitationProblem
@@ -3252,15 +3333,11 @@ func ensureRequiredDiscussionSourceMarker(content string, passages []ContextPass
 	if trimmed == "" || len(passages) != 1 || sourceMarker.MatchString(trimmed) || incompleteDiscussionResponse(trimmed) {
 		return content
 	}
-	// With one supplied passage there is no ambiguity about which source supports
-	// a substantive page claim, so attach its exact marker even for compact agents
-	// that repeatedly forget the citation rule. Pure peer-logic critiques and
-	// transparent evidence limitations remain uncited.
-	requiresMarker := discussionAnswerNeedsCitation(trimmed) && !evidenceLimitationCue.MatchString(trimmed)
-	if agentID == "evidence-auditor" || (agentID == "discussion-chair" && finalTurn) {
-		requiresMarker = true
-	}
-	if agentID == "reader" && !evidenceLimitationCue.MatchString(trimmed) {
+	// With exactly one supplied passage, the exact source marker is unambiguous.
+	// Add it when any role makes a text-specific claim but omits the citation;
+	// transparent limitations and pure peer-logic critiques remain untouched.
+	requiresMarker := agentID == "evidence-auditor" || (agentID == "discussion-chair" && finalTurn)
+	if agentID == "reader" && (!evidenceLimitationCue.MatchString(trimmed) || discussionAnswerNeedsCitation(trimmed)) {
 		requiresMarker = true
 	}
 	if !requiresMarker {
@@ -3715,6 +3792,9 @@ func discussionRepairInstructionWithPeers(reason string, allowedSources map[stri
 	if agentID == "evidence-auditor" {
 		return instruction + "\n\nREQUIRED EVIDENCE AUDIT — address this exact Steelman claim, not the Reader summary. Your first sentence MUST begin with " + fmt.Sprintf("%q", "Regarding "+name+"'s point,") + ". Then give: (1) one short claim fragment being checked, (2) whether the supplied passage supports, partly supports, or does not establish it, and (3) one concrete evidence boundary or citation gap. Add a new finding; do not copy any other contribution or merely restate the Chair."
 	}
+	if agentID == "concept-connector" {
+		return instruction + "\n\nREQUIRED CONCEPT CONNECTOR PEER TASK — begin exactly with " + fmt.Sprintf("%q", "Regarding "+name+"'s point,") + ". Do not paraphrase the peer's conclusion. Connect the peer's actual point to a different explicit idea in the supplied passage and explain the relationship in one new sentence. If the source contains no second grounded idea, say that instead of copying the peer. Only use chapter/section references printed in the source. Selected peer and claim:" + peers.String()
+	}
 	return instruction + "\n\nREQUIRED PEER TARGET — address this exact participant and claim; do not choose another speaker:" + peers.String() + fmt.Sprintf("\nYour first sentence MUST begin with %q, then assess this claim. Do not start with a generic summary.", "Regarding "+name+"'s point,")
 }
 
@@ -3748,6 +3828,12 @@ func discussionRepairInstruction(reason string, allowedSources map[string]bool, 
 	instruction := fmt.Sprintf("Your previous answer was rejected: %s. Rewrite the complete answer, not an explanation of the error. Use 2 concise, complete sentences, plain text, at most %d words. %s %s %s Do not mention any chapter, section, or page outside the supplied passages. If a connection or claim cannot be grounded, say so plainly instead of guessing. Copy one exact [source:ID] marker only when making a claim about the supplied text. Do not leave any sentence unfinished.", reason, words, peerRule, chairRule, markerRule)
 	if strings.HasPrefix(reason, "logical-force contradiction:") {
 		instruction += " Preserve the author's exact logical direction: distinguish the importance of material from a reader's freedom to choose a reading path. Do not call the material optional, peripheral, unimportant, or merely an application when the source explicitly rejects that description. Use this source-faithful core: ‘Rawls explicitly rejects calling Chapters IV–VIII peripheral or merely applications; readers may choose which problems to approach first, but that freedom does not reduce the chapters' importance.’ Append one exact supplied source marker to that sentence. Do not reframe the rejected description as the author's own conclusion."
+	}
+	if strings.Contains(reason, "chapter not identified") || strings.Contains(reason, "chapter range not identified") {
+		instruction += " CHAPTER-REFERENCE REPAIR: Remove the unsupported chapter or section reference entirely. Keep only a chapter range or number written explicitly in the supplied passage; never extend a range or infer the contents of another chapter. When uncertain, refer to 'the supplied passage' without a number."
+	}
+	if strings.Contains(reason, "repeats a completed peer contribution verbatim") {
+		instruction += " ORIGINALITY REPAIR: Your previous draft copied a peer. Do not reuse any of that peer's sentences or conclusion. Add one distinct role-specific implication supported by the source; if none exists, state plainly that no independent point can be grounded."
 	}
 	return instruction
 }
