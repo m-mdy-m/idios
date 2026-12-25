@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	schedulerLeaseKey               = "scheduler"
-	schedulerLeaseTTL               = 45 * time.Second
-	schedulerLeaseRetryInterval     = 10 * time.Second
-	schedulerLeaseHeartbeatInterval = 10 * time.Second
+	schedulerLeaseKey                = "scheduler"
+	schedulerLeaseTTL                = 45 * time.Second
+	schedulerLeaseRetryInterval      = 10 * time.Second
+	schedulerLeaseHeartbeatInterval  = 10 * time.Second
 )
 
 func (s *Server) runScheduler(ctx context.Context) {
@@ -26,15 +26,11 @@ func (s *Server) runScheduler(ctx context.Context) {
 		acquired, err := s.app.TryAcquireSchedulerLease(ctx, schedulerLeaseKey, s.schedulerOwnerID, now, now.Add(schedulerLeaseTTL))
 		if err != nil {
 			diagnostics.Write("WARN", "acquire scheduler lease: "+err.Error(), s.debugEnabled())
-			if !waitForSchedulerLeaseRetry(ctx) {
-				return
-			}
+			if !waitForSchedulerLeaseRetry(ctx) { return }
 			continue
 		}
 		if !acquired {
-			if !waitForSchedulerLeaseRetry(ctx) {
-				return
-			}
+			if !waitForSchedulerLeaseRetry(ctx) { return }
 			continue
 		}
 
@@ -64,9 +60,7 @@ func (s *Server) runScheduler(ctx context.Context) {
 			diagnostics.Write("WARN", "release scheduler lease: "+err.Error(), s.debugEnabled())
 		}
 		releaseCancel()
-		if ctx.Err() != nil {
-			return
-		}
+		if ctx.Err() != nil { return }
 		// The lease was lost or expired. Re-enter the acquisition loop instead of allowing
 		// this process to continue scheduled work as an unowned secondary instance.
 	}
@@ -125,7 +119,7 @@ func (s *Server) processSchedulerTick(ctx context.Context, now time.Time) {
 		diagnostics.Write("ERROR", "process scheduled reminders: "+err.Error(), s.debugEnabled())
 	}
 	if cfg.Notifications.Enabled {
-		s.queueNewNotifications(ctx, previous, now)
+		s.queueNewNotifications(ctx, previous)
 	}
 	if cfg.Notifications.Enabled && cfg.Notifications.PlanReminders.Enabled {
 		if period := duePlanReminderPeriod(now, cfg.Notifications.PlanReminders); period != "" {
@@ -135,7 +129,7 @@ func (s *Server) processSchedulerTick(ctx context.Context, now time.Time) {
 				diagnostics.Write("WARN", "create plan reminder: "+err.Error(), s.debugEnabled())
 			} else if item != nil && cfg.Notifications.PlanReminders.DesktopEnabled {
 				actionURL := fmt.Sprintf("http://127.0.0.1:%d/plans?date=%s", cfg.Server.Port, date)
-				if err := s.app.QueueDesktopNotificationAt(ctx, item.ID, actionURL, now); err != nil {
+				if err := s.app.QueueDesktopNotification(ctx, item.ID, actionURL); err != nil {
 					diagnostics.Write("WARN", "queue native plan reminder: "+err.Error(), s.debugEnabled())
 				}
 			}
@@ -144,9 +138,7 @@ func (s *Server) processSchedulerTick(ctx context.Context, now time.Time) {
 	if reminders.Due(cfg.Notifications.QuoteReminders, now) {
 		s.processQuoteReminder(ctx, now)
 	}
-	if cfg.Notifications.Enabled {
-		s.deliverPendingNativeNotificationsAt(ctx, now)
-	}
+	if cfg.Notifications.Enabled { s.deliverPendingNativeNotificationsAt(ctx, now) }
 }
 
 // notificationSnapshot identifies inbox records created by the current scheduled-job pass.
@@ -165,14 +157,10 @@ func (s *Server) notificationSnapshot(ctx context.Context) map[string]struct{} {
 }
 
 const pendingNativeNotificationsSetting = "notifications.native_pending.v1"
-type pendingNativeNotification struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Body  string `json:"body"`
-}
+type pendingNativeNotification struct { ID string `json:"id"`; Title string `json:"title"`; Body string `json:"body"` }
 
 // queueNewNotifications moves only records produced by this scheduler pass into the SQLite delivery state machine.
-func (s *Server) queueNewNotifications(ctx context.Context, previous map[string]struct{}, now time.Time) {
+func (s *Server) queueNewNotifications(ctx context.Context, previous map[string]struct{}) {
 	if previous == nil {
 		return
 	}
@@ -185,7 +173,7 @@ func (s *Server) queueNewNotifications(ctx context.Context, previous map[string]
 		if _, existed := previous[item.ID]; existed {
 			continue
 		}
-		if err := s.app.QueueDesktopNotificationAt(ctx, item.ID, "", now); err != nil {
+		if err := s.app.QueueDesktopNotification(ctx, item.ID, ""); err != nil {
 			diagnostics.Write("WARN", "queue native notification: "+err.Error(), s.debugEnabled())
 		}
 	}
@@ -193,7 +181,7 @@ func (s *Server) queueNewNotifications(ctx context.Context, previous map[string]
 
 // migrateLegacyNativeNotificationQueue imports the v1 JSON outbox into per-notification SQLite states.
 // The legacy setting is cleared only after all referenced records have been queued successfully.
-func (s *Server) migrateLegacyNativeNotificationQueue(ctx context.Context, now time.Time) {
+func (s *Server) migrateLegacyNativeNotificationQueue(ctx context.Context) {
 	raw, err := s.app.GetAppSetting(ctx, pendingNativeNotificationsSetting)
 	if err != nil || strings.TrimSpace(raw) == "" || strings.TrimSpace(raw) == "[]" {
 		return
@@ -207,7 +195,7 @@ func (s *Server) migrateLegacyNativeNotificationQueue(ctx context.Context, now t
 		if item.ID == "" {
 			continue
 		}
-		if err := s.app.QueueDesktopNotificationAt(ctx, item.ID, "", now); err != nil {
+		if err := s.app.QueueDesktopNotification(ctx, item.ID, ""); err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
 				diagnostics.Write("WARN", "discard legacy native notification for deleted inbox item: "+item.ID, s.debugEnabled())
 				continue
@@ -235,7 +223,14 @@ func (s *Server) deliverPendingNativeNotificationsAt(ctx context.Context, now ti
 		now = time.Now()
 	}
 	now = now.UTC()
-	s.migrateLegacyNativeNotificationQueue(ctx, now)
+	// QueueDesktopNotification persists its enqueue timestamp using wall-clock time.
+	// A scheduler tick captured just before that write can otherwise miss the item
+	// by a few milliseconds. Clamp old ticks forward to wall time while preserving
+	// deliberately advanced logical ticks used for retry recovery and deterministic tests.
+	if wallNow := time.Now().UTC(); now.Before(wallNow) {
+		now = wallNow
+	}
+	s.migrateLegacyNativeNotificationQueue(ctx)
 	pending, err := s.app.ListDesktopNotificationsPendingAt(ctx, 200, now)
 	if err != nil {
 		diagnostics.Write("WARN", "load native notification queue: "+err.Error(), s.debugEnabled())
@@ -286,3 +281,4 @@ func compactNativeNotificationText(value string, maxRunes int) string {
 	}
 	return value
 }
+
