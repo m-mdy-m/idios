@@ -320,3 +320,285 @@
 .global-mimi__composer-footer button.global-mimi__stop:hover {
   background: color-mix(in srgb, var(--red) 17%, var(--surface));
 }
+
+
+/* Conversation layout: give answers room to breathe and keep user prompts distinct. */
+.global-mimi {
+  --mimi-panel-width: 470px;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+}
+.global-mimi__panel {
+  width: min(var(--mimi-panel-width), calc(100vw - 40px));
+  height: min(760px, calc(100dvh - 48px));
+  min-height: min(420px, calc(100dvh - 48px));
+  border-radius: 17px;
+  background: var(--surface);
+}
+.global-mimi__header {
+  min-height: 68px;
+  padding: 12px 15px;
+  background: var(--surface-raised);
+}
+.global-mimi__avatar {
+  width: 39px;
+  height: 39px;
+  flex-basis: 39px;
+  border-radius: 12px;
+}
+.global-mimi__identity strong { font-size: 14px; }
+.global-mimi__identity small { font-size: 11px; }
+.global-mimi__messages {
+  gap: 16px;
+  padding: 20px 18px 22px;
+  scroll-behavior: smooth;
+}
+.global-mimi__welcome h2 { font-size: 23px; }
+.global-mimi__welcome p { font-size: 13px; line-height: 1.75; }
+.global-mimi__message {
+  width: fit-content;
+  max-width: 92%;
+  padding: 11px 13px;
+  border-radius: 12px;
+}
+.global-mimi__message--assistant {
+  width: 100%;
+  max-width: 100%;
+  padding: 1px 2px 6px;
+  border: 0;
+  background: transparent;
+}
+.global-mimi__message--user {
+  max-width: 88%;
+  border-radius: 13px 13px 4px 13px;
+}
+.global-mimi__message > span {
+  margin-bottom: 7px;
+  font-size: 10px;
+}
+.global-mimi__message p {
+  font-size: 13px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+.global-mimi__message--assistant > span { color: var(--accent-strong); }
+.global-mimi__context-toolbar {
+  min-height: 40px;
+  padding-inline: 16px;
+}
+.global-mimi__context-toolbar > button {
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-size: 11px;
+}
+.global-mimi__composer {
+  gap: 9px;
+  margin: 0 14px 12px;
+  padding: 12px 12px 10px;
+  border-radius: 13px;
+}
+.global-mimi__composer textarea {
+  min-height: 54px;
+  max-height: 170px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.global-mimi__composer-footer > span { font-size: 10px; }
+.global-mimi__composer-footer button {
+  width: 35px;
+  height: 35px;
+  flex-basis: 35px;
+  border-radius: 9px;
+}
+.global-mimi__footer {
+  min-height: 39px;
+  padding-inline: 16px;
+  font-size: 10px;
+}
+
+/* Safe Markdown presentation for model responses. */
+.global-mimi__markdown {
+  min-width: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.global-mimi__message .global-mimi__markdown-paragraph {
+  margin: 0 0 11px;
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.8;
+  white-space: normal;
+}
+.global-mimi__markdown > :last-child { margin-bottom: 0; }
+.global-mimi__markdown-heading {
+  margin: 18px 0 8px;
+  color: var(--text);
+  font-weight: 680;
+  letter-spacing: -.025em;
+  line-height: 1.35;
+}
+.global-mimi__markdown h1 { font-size: 19px; }
+.global-mimi__markdown h2 { font-size: 17px; }
+.global-mimi__markdown h3 { font-size: 15px; }
+.global-mimi__markdown h4,
+.global-mimi__markdown h5,
+.global-mimi__markdown h6 { font-size: 14px; }
+.global-mimi__markdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 5px 0 13px;
+  padding-left: 23px;
+  color: var(--text-soft);
+}
+.global-mimi__markdown-list li {
+  padding-left: 2px;
+  font-size: 13px;
+  line-height: 1.75;
+}
+.global-mimi__markdown-list li > input[type="checkbox"] {
+  margin: 0 7px 0 0;
+  accent-color: var(--accent-strong);
+}
+.global-mimi__markdown a {
+  color: var(--accent-strong);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent-strong) 45%, transparent);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.global-mimi__markdown a:hover { text-decoration-color: currentColor; }
+.global-mimi__inline-code {
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--bg-elevated);
+  font: .9em var(--font-mono);
+  white-space: break-spaces;
+}
+.global-mimi__code-block {
+  max-width: 100%;
+  margin: 10px 0 14px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg-elevated) 92%, #000);
+  scrollbar-width: thin;
+}
+.global-mimi__code-block code {
+  display: block;
+  min-width: max-content;
+  padding: 12px 13px;
+  color: var(--text-soft);
+  font: 11px/1.7 var(--font-mono);
+  white-space: pre;
+}
+.global-mimi__markdown-quote {
+  margin: 10px 0 14px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent-strong);
+  border-radius: 0 7px 7px 0;
+  background: var(--surface-raised);
+}
+.global-mimi__markdown-quote > :last-child { margin-bottom: 0; }
+.global-mimi__markdown-rule {
+  height: 1px;
+  margin: 15px 0;
+  border: 0;
+  background: var(--border);
+}
+.global-mimi__table-wrap {
+  max-width: 100%;
+  margin: 10px 0 14px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.global-mimi__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  line-height: 1.6;
+  text-align: left;
+}
+.global-mimi__table th,
+.global-mimi__table td {
+  min-width: 74px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.global-mimi__table th {
+  color: var(--text);
+  background: var(--surface-raised);
+  font-weight: 650;
+}
+.global-mimi__table td { color: var(--text-soft); }
+.global-mimi__table tr:last-child td { border-bottom: 0; }
+.global-mimi__table-wrap::-webkit-scrollbar,
+.global-mimi__code-block::-webkit-scrollbar { height: 6px; }
+.global-mimi__table-wrap::-webkit-scrollbar-thumb,
+.global-mimi__code-block::-webkit-scrollbar-thumb {
+  border-radius: 99px;
+  background: var(--border-strong);
+}
+.global-mimi__reasoning > p { font-size: 12px; line-height: 1.75; }
+.global-mimi__answer-pending { font-size: 12px; }
+@media (max-width: 600px) {
+  .global-mimi {
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .global-mimi__panel {
+    width: calc(100vw - 20px);
+    height: min(720px, calc(100dvh - 20px));
+    min-height: min(360px, calc(100dvh - 20px));
+  }
+  .global-mimi__messages { padding: 17px 14px 20px; }
+}
+@media (max-width: 420px) {
+  .global-mimi { right: 0; bottom: 0; left: 0; }
+  .global-mimi__panel {
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 15px 15px 0 0;
+  }
+}
+
+
+/* Expand the floating companion into a focused workspace for long sessions. */
+.global-mimi.is-expanded .global-mimi__panel {
+  width: min(940px, calc(100vw - 48px));
+  height: min(860px, calc(100dvh - 48px));
+  min-height: min(480px, calc(100dvh - 48px));
+  border-radius: 18px;
+}
+.global-mimi.is-expanded .global-mimi__messages {
+  padding: 26px clamp(22px, 5vw, 58px) 28px;
+}
+.global-mimi.is-expanded .global-mimi__message--user { max-width: 82%; }
+.global-mimi.is-expanded .global-mimi__message--assistant { max-width: 100%; }
+.global-mimi.is-expanded .global-mimi__composer {
+  margin-inline: clamp(14px, 3vw, 30px);
+}
+@media (max-width: 600px) {
+  .global-mimi.is-expanded .global-mimi__panel {
+    width: calc(100vw - 20px);
+    height: calc(100dvh - 20px);
+    max-height: calc(100dvh - 20px);
+  }
+  .global-mimi.is-expanded .global-mimi__messages { padding: 18px 14px 20px; }
+}
+@media (max-width: 420px) {
+  .global-mimi.is-expanded { right: 0; bottom: 0; left: 0; }
+  .global-mimi.is-expanded .global-mimi__panel {
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 100dvh;
+  }
+}

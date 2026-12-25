@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Bot, Check, Minimize2, Paperclip, Send, Settings2, Sparkles, Trash2, X } from 'lucide-react';
+import { Bot, Check, Maximize2, Minimize2, Minus, Paperclip, Send, Settings2, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { listMimiContextSources, type MimiContextSource } from './global-mimi-context';
+import { GlobalMimiMarkdown } from './GlobalMimiMarkdown';
 import './GlobalMimi.css';
 
 type MimiMessage = {
@@ -18,6 +19,11 @@ const MAX_MESSAGES = 40;
 const MAX_MESSAGE_LENGTH = 12000;
 const MAX_ATTACHED_CONTEXTS = 6;
 const MAX_ATTACHED_CONTEXT_CHARACTERS = 32000;
+const MODEL_PROTOCOL_MARKERS = /<\|[^>\r\n]{1,80}\|>|<\/?(?:function|param|think|analysis|assistant|tool_call|tool_response)\b|\[(?:TOOL_CALLS|tool_call)\]/i;
+
+function reasoningForDisplay(value: string): string {
+  return MODEL_PROTOCOL_MARKERS.test(value) ? '' : value.slice(0, MAX_MESSAGE_LENGTH);
+}
 
 type AttachedContext = { id: string; label: string; content: string; attached_at: string };
 
@@ -71,7 +77,7 @@ function readMessages(): MimiMessage[] {
         id: typeof item.id === 'string' ? item.id : `message-${Math.random().toString(36).slice(2)}`,
         role: item.role,
         content: item.content.slice(0, MAX_MESSAGE_LENGTH),
-        ...(typeof item.reasoning === 'string' && item.reasoning ? { reasoning: item.reasoning.slice(0, MAX_MESSAGE_LENGTH) } : {}),
+        ...(typeof item.reasoning === 'string' && reasoningForDisplay(item.reasoning) ? { reasoning: reasoningForDisplay(item.reasoning) } : {}),
         created_at: typeof item.created_at === 'string' ? item.created_at : new Date().toISOString(),
       }));
   } catch {
@@ -196,6 +202,7 @@ export function GlobalMimi() {
   const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState('');
   const [messages, setMessages] = useState<MimiMessage[]>(readMessages);
   const [busy, setBusy] = useState(false);
@@ -248,7 +255,7 @@ export function GlobalMimi() {
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) setOpen(false);
+      if (event.key === 'Escape' && !busy) { setOpen(false); setExpanded(false); }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -342,26 +349,26 @@ export function GlobalMimi() {
           return;
         }
         setMessages((current) => current.map((message) => message.id === assistantMessage.id
-          ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH), reasoning: streamedReasoning.slice(0, MAX_MESSAGE_LENGTH) }
+          ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH), reasoning: reasoningForDisplay(streamedReasoning) }
           : message));
       }, controller.signal);
 
       if (!streamedContent.trim()) {
-        throw new Error(streamedReasoning.trim()
+        throw new Error(reasoningForDisplay(streamedReasoning).trim()
           ? 'Mimi completed its reasoning stream but returned no final answer.'
           : 'Mimi returned an empty response. Please try again.');
       }
     } catch (cause) {
       const wasCancelled = controller.signal.aborted || (cause instanceof Error && cause.name === 'AbortError');
       if (wasCancelled) {
-        setError(streamedContent.trim() || streamedReasoning.trim()
+        setError(streamedContent.trim() || reasoningForDisplay(streamedReasoning).trim()
           ? 'Generation stopped. The partial output is preserved above.'
           : 'Generation stopped before Mimi returned an answer.');
       } else {
         setError(cause instanceof Error ? cause.message : 'Mimi could not complete this response.');
-        if (!streamedContent && !streamedReasoning) setDraft(prompt);
+        if (!streamedContent.trim() && !reasoningForDisplay(streamedReasoning).trim()) setDraft(prompt);
       }
-      if (!streamedContent && !streamedReasoning) {
+      if (!streamedContent.trim() && !reasoningForDisplay(streamedReasoning).trim()) {
         setMessages((current) => current.filter((message) => message.id !== assistantMessage.id
           && (wasCancelled || message.id !== userMessage.id)));
       }
@@ -370,7 +377,7 @@ export function GlobalMimi() {
       setBusy(false);
       setStreamingMessageID('');
       setMessages((current) => current.map((message) => message.id === assistantMessage.id
-        ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH), reasoning: streamedReasoning.slice(0, MAX_MESSAGE_LENGTH) }
+        ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH), reasoning: reasoningForDisplay(streamedReasoning) }
         : message));
     }
   }
@@ -381,7 +388,7 @@ export function GlobalMimi() {
 
   if (isShelfReaderRoute) return null;
 
-  return <div className="global-mimi">
+  return <div className={expanded ? 'global-mimi is-expanded' : 'global-mimi'}>
     {open ? <section className="global-mimi__panel" role="dialog" aria-modal="false" aria-label="Mimi assistant">
       <header className="global-mimi__header">
         <span className="global-mimi__avatar"><Bot size={19} /><i /></span>
@@ -391,7 +398,8 @@ export function GlobalMimi() {
         </div>
         <span className="global-mimi__module" title="Current module context">{activeModule}</span>
         <button type="button" className="global-mimi__icon-button" onClick={() => setMessages([])} disabled={busy || messages.length === 0} aria-label="Clear conversation" title="Clear conversation"><Trash2 size={15} /></button>
-        <button type="button" className="global-mimi__icon-button" onClick={() => setOpen(false)} aria-label="Minimize Mimi" title="Minimize"><Minimize2 size={16} /></button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => setExpanded((value) => !value)} aria-label={expanded ? 'Restore chat size' : 'Expand chat'} title={expanded ? 'Restore size' : 'Expand'}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => { setOpen(false); setExpanded(false); }} aria-label="Minimize Mimi" title="Minimize"><Minus size={16} /></button>
       </header>
 
       <div className="global-mimi__context-toolbar">
@@ -439,7 +447,7 @@ export function GlobalMimi() {
             <summary><Sparkles size={12} /> Thinking <small>{streamingMessageID === message.id ? 'In progress' : 'Expand'}</small></summary>
             <p>{message.reasoning}</p>
           </details>}
-          {message.content ? <p>{message.content}</p> : (message.role === 'assistant' && streamingMessageID === message.id ? <div className="global-mimi__answer-pending">Preparing the final answer…</div> : null)}
+          {message.content ? (message.role === 'assistant' ? <GlobalMimiMarkdown content={message.content} /> : <p>{message.content}</p>) : (message.role === 'assistant' && streamingMessageID === message.id ? <div className="global-mimi__answer-pending">Preparing the final answer…</div> : null)}
         </article>)}
         {busy && <div className="global-mimi__thinking"><span /><span /><span /> Mimi is generating…</div>}
         <div ref={messagesEndRef} />
