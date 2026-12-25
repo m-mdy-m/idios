@@ -208,6 +208,7 @@ func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 		}
 		return nil
 	}
+	// Advance the scheduler's logical clock past the 30-second retry backoff without sleeping.
 	second.processSchedulerTick(ctx, time.Now().Add(time.Minute))
 	if delivered != 1 {
 		t.Fatalf("retried native deliveries = %d, want 1", delivered)
