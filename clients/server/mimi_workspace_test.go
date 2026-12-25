@@ -256,7 +256,6 @@ func TestGenericSettingsSaveCannotChangeMimiWorkspaceGrant(t *testing.T) {
 	}
 }
 
-
 func TestMimiWorkspaceBrokerTokenIsSessionAndGrantScoped(t *testing.T) {
 	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "config.json"))
 	rootPath := filepath.Join(t.TempDir(), "workspace")
@@ -343,9 +342,13 @@ func TestMimiWorkspaceBrokerCanRevokeOneSessionWithoutAffectingOthers(t *testing
 		t.Fatalf("configure status = %d, body = %s", created.Code, created.Body.String())
 	}
 	first, err := s.createMimiWorkspaceBrokerSession("session-to-revoke")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	second, err := s.createMimiWorkspaceBrokerSession("session-to-keep")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	revoke := httptest.NewRequest(http.MethodDelete, "/api/mimi/broker/session-to-revoke", nil)
 	revoke.Header.Set("Authorization", "Bearer "+first.Token)
@@ -402,4 +405,3 @@ func TestMimiWorkspaceBrokerRejectsExpiredAndCrossSessionTokens(t *testing.T) {
 		t.Fatalf("expired token status = %d, want 401", response.Code)
 	}
 }
-

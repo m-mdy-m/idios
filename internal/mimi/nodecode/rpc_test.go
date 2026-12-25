@@ -32,7 +32,7 @@ func newFakeProcess() *fakeProcess {
 }
 func (p *fakeProcess) Stdin() io.WriteCloser { return p.stdinWriter }
 func (p *fakeProcess) Stdout() io.ReadCloser { return p.stdoutReader }
-func (p *fakeProcess) Wait() error { return nil }
+func (p *fakeProcess) Wait() error           { return nil }
 func (p *fakeProcess) Kill() error {
 	_ = p.stdinWriter.Close()
 	_ = p.stdoutWriter.Close()
@@ -45,10 +45,13 @@ type fakeLauncher struct {
 	err     error
 	called  bool
 }
+
 func (l *fakeLauncher) Launch(_ context.Context, spec LaunchSpec) (Process, error) {
 	l.called = true
 	l.spec = spec
-	if l.err != nil { return nil, l.err }
+	if l.err != nil {
+		return nil, l.err
+	}
 	return l.process, nil
 }
 
@@ -66,10 +69,14 @@ func TestRPCEnginePassesOnlyPrivateAndDistributionFilesystems(t *testing.T) {
 	launcher := &fakeLauncher{process: process}
 	runtime.Launcher = launcher
 	session, err := runtime.OpenSession(context.Background(), spec)
-	if err != nil { t.Fatalf("OpenSession: %v", err) }
+	if err != nil {
+		t.Fatalf("OpenSession: %v", err)
+	}
 	defer session.Close()
 
-	if !launcher.called { t.Fatal("sandbox launcher was not called") }
+	if !launcher.called {
+		t.Fatal("sandbox launcher was not called")
+	}
 	launch := launcher.spec
 	if !launch.NoHostHome || !launch.NoHostCredentials || !launch.NoUnapprovedMounts || launch.RawWorkspaceMounted {
 		t.Fatalf("unsafe sandbox contract: %+v", launch)
@@ -111,26 +118,41 @@ func TestRPCEnginePassesOnlyPrivateAndDistributionFilesystems(t *testing.T) {
 		t.Fatalf("Nodecode arguments = %#v", launch.Arguments)
 	}
 
-	if err := session.StartTurn(context.Background(), "Inspect the README."); err != nil { t.Fatalf("StartTurn: %v", err) }
+	if err := session.StartTurn(context.Background(), "Inspect the README."); err != nil {
+		t.Fatalf("StartTurn: %v", err)
+	}
 	reader := bufio.NewReader(process.stdinReader)
 	line, err := reader.ReadString('\n')
-	if err != nil { t.Fatalf("read RPC request: %v", err) }
+	if err != nil {
+		t.Fatalf("read RPC request: %v", err)
+	}
 	var command map[string]any
-	if err := json.Unmarshal([]byte(line), &command); err != nil { t.Fatalf("decode RPC request: %v", err) }
+	if err := json.Unmarshal([]byte(line), &command); err != nil {
+		t.Fatalf("decode RPC request: %v", err)
+	}
 	request, _ := command["request"].(map[string]any)
-	if command["type"] != "start_turn" || request["prompt"] != "Inspect the README." { t.Fatalf("RPC request = %+v", command) }
+	if command["type"] != "start_turn" || request["prompt"] != "Inspect the README." {
+		t.Fatalf("RPC request = %+v", command)
+	}
 
 	frameJSON := []byte("{\"payload\":{\"type\":\"turn.completed\"},\"cursor\":17}\n")
 	writeDone := make(chan error, 1)
-	go func(){ _, writeErr := process.stdoutWriter.Write(frameJSON); writeDone <- writeErr }()
+	go func() { _, writeErr := process.stdoutWriter.Write(frameJSON); writeDone <- writeErr }()
 	select {
 	case frame := <-session.Frames():
-		if frame.Type != "turn.completed" || frame.SessionID != spec.ID || frame.Cursor != 17 { t.Fatalf("received frame = %+v", frame) }
-	case <-time.After(time.Second): t.Fatal("timed out waiting for the streamed RPC frame")
+		if frame.Type != "turn.completed" || frame.SessionID != spec.ID || frame.Cursor != 17 {
+			t.Fatalf("received frame = %+v", frame)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for the streamed RPC frame")
 	}
-	if err := <-writeDone; err != nil { t.Fatalf("write RPC frame: %v", err) }
+	if err := <-writeDone; err != nil {
+		t.Fatalf("write RPC frame: %v", err)
+	}
 	_ = process.stdoutWriter.Close()
-	if err := session.Close(); err != nil { t.Fatalf("Close: %v", err) }
+	if err := session.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
 }
 
 func TestRPCEngineRejectsRelativeDistributionPaths(t *testing.T) {
@@ -141,7 +163,9 @@ func TestRPCEngineRejectsRelativeDistributionPaths(t *testing.T) {
 	if _, err := runtime.OpenSession(context.Background(), spec); err == nil || !strings.Contains(err.Error(), "must be absolute") {
 		t.Fatalf("OpenSession error = %v, want absolute path validation", err)
 	}
-	if launcher.called { t.Fatal("sandbox was launched for an invalid distribution path") }
+	if launcher.called {
+		t.Fatal("sandbox was launched for an invalid distribution path")
+	}
 }
 
 func TestRPCEngineRequiresStoreInsidePrivateHome(t *testing.T) {
@@ -152,7 +176,9 @@ func TestRPCEngineRequiresStoreInsidePrivateHome(t *testing.T) {
 	if _, err := runtime.OpenSession(context.Background(), spec); err == nil || !strings.Contains(err.Error(), "inside its private home") {
 		t.Fatalf("OpenSession store path error = %v", err)
 	}
-	if launcher.called { t.Fatal("sandbox was launched for an out-of-home store path") }
+	if launcher.called {
+		t.Fatal("sandbox was launched for an out-of-home store path")
+	}
 }
 
 func TestRPCEngineRejectsControlCharactersInProviderAndModelIDs(t *testing.T) {
@@ -179,7 +205,9 @@ func TestRPCEngineRequiresBrokerAndProxyEndpointsToBeLoopback(t *testing.T) {
 		if _, err := runtime.OpenSession(context.Background(), spec); err == nil {
 			t.Fatalf("OpenSession with untrusted broker %q unexpectedly succeeded", bad)
 		}
-		if launcher.called { t.Fatalf("sandbox was launched with untrusted broker %q", bad) }
+		if launcher.called {
+			t.Fatalf("sandbox was launched with untrusted broker %q", bad)
+		}
 	}
 }
 
@@ -187,19 +215,21 @@ func engineSpec(t *testing.T) (engine.SessionSpec, *RPCEngine) {
 	t.Helper()
 	dist := t.TempDir()
 	binary := filepath.Join(dist, "nodecode.exe")
-	if err := os.WriteFile(binary, []byte("binary"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(binary, []byte("binary"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	privateHome := t.TempDir()
 	spec := engine.SessionSpec{
-		ID: "mimi-test-session",
-		WorkspaceGrantID: "workspace-grant-1",
+		ID:                      "mimi-test-session",
+		WorkspaceGrantID:        "workspace-grant-1",
 		WorkspaceBrokerEndpoint: "http://127.0.0.1:43171",
-		WorkspaceBrokerToken: "scoped-session-token",
-		ModelProxyEndpoint: "http://127.0.0.1:43172",
-		ModelProxyToken: "scoped-model-proxy-token",
-		ProviderID: "openai-completions",
-		ModelID: "test-model",
-		PrivateHome: privateHome,
-		StorePath: filepath.Join(privateHome, "store.sqlite"),
+		WorkspaceBrokerToken:    "scoped-session-token",
+		ModelProxyEndpoint:      "http://127.0.0.1:43172",
+		ModelProxyToken:         "scoped-model-proxy-token",
+		ProviderID:              "openai-completions",
+		ModelID:                 "test-model",
+		PrivateHome:             privateHome,
+		StorePath:               filepath.Join(privateHome, "store.sqlite"),
 	}
 	return spec, &RPCEngine{BinaryPath: binary, DistributionRoot: dist}
 }

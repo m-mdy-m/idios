@@ -54,22 +54,22 @@ type PathAccess struct {
 type LaunchSpec struct {
 	BinaryPath                 string
 	Arguments                  []string
-	WorkingDirectory            string
-	DistributionRoot            string
-	PrivateHome                 string
-	StorePath                   string
-	Filesystem                  []PathAccess
-	Environment                 map[string]string
-	AllowedNetworkDestinations  []string
-	WorkspaceGrantID            string
-	WorkspaceBrokerEndpoint     string
-	WorkspaceBrokerToken        string
-	ModelProxyEndpoint          string
-	NetworkPolicy               string
-	NoHostHome                  bool
-	NoHostCredentials           bool
-	NoUnapprovedMounts          bool
-	RawWorkspaceMounted         bool
+	WorkingDirectory           string
+	DistributionRoot           string
+	PrivateHome                string
+	StorePath                  string
+	Filesystem                 []PathAccess
+	Environment                map[string]string
+	AllowedNetworkDestinations []string
+	WorkspaceGrantID           string
+	WorkspaceBrokerEndpoint    string
+	WorkspaceBrokerToken       string
+	ModelProxyEndpoint         string
+	NetworkPolicy              string
+	NoHostHome                 bool
+	NoHostCredentials          bool
+	NoUnapprovedMounts         bool
+	RawWorkspaceMounted        bool
 }
 
 type SandboxLauncher interface {
@@ -155,30 +155,30 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 		return nil, fmt.Errorf("create private Nodecode temporary directory: %w", err)
 	}
 	launch := LaunchSpec{
-		BinaryPath:      binaryPath,
-		Arguments:       []string{"rpc", spec.ID, "--store", storePath},
+		BinaryPath:       binaryPath,
+		Arguments:        []string{"rpc", spec.ID, "--store", storePath},
 		WorkingDirectory: privateHome,
 		DistributionRoot: distributionRoot,
-		PrivateHome:     privateHome,
-		StorePath:       storePath,
+		PrivateHome:      privateHome,
+		StorePath:        storePath,
 		Filesystem: []PathAccess{
 			{Path: distributionRoot, ReadOnly: true},
 			{Path: privateHome, ReadWrite: true},
 		},
 		Environment: map[string]string{
-			"HOME":                      privateHome,
-			"NODECODE_HOME":             privateHome,
-			"TMPDIR":                    tempDir,
-			"TEMP":                      tempDir,
-			"TMP":                       tempDir,
-			"MIMI_WORKSPACE_BROKER":     brokerOrigin,
-			"MIMI_WORKSPACE_SESSION_ID": spec.ID,
-			"MIMI_WORKSPACE_GRANT_ID":   spec.WorkspaceGrantID,
+			"HOME":                        privateHome,
+			"NODECODE_HOME":               privateHome,
+			"TMPDIR":                      tempDir,
+			"TEMP":                        tempDir,
+			"TMP":                         tempDir,
+			"MIMI_WORKSPACE_BROKER":       brokerOrigin,
+			"MIMI_WORKSPACE_SESSION_ID":   spec.ID,
+			"MIMI_WORKSPACE_GRANT_ID":     spec.WorkspaceGrantID,
 			"MIMI_WORKSPACE_BROKER_TOKEN": spec.WorkspaceBrokerToken,
-			"NODECODE_ENDPOINT":         proxyOrigin,
-			"NODECODE_PROVIDER":         strings.TrimSpace(spec.ProviderID),
-			"NODECODE_MODEL":            strings.TrimSpace(spec.ModelID),
-			"NODECODE_API_KEY":          spec.ModelProxyToken,
+			"NODECODE_ENDPOINT":           proxyOrigin,
+			"NODECODE_PROVIDER":           strings.TrimSpace(spec.ProviderID),
+			"NODECODE_MODEL":              strings.TrimSpace(spec.ModelID),
+			"NODECODE_API_KEY":            spec.ModelProxyToken,
 		},
 		AllowedNetworkDestinations: []string{brokerOrigin, proxyOrigin},
 		WorkspaceGrantID:           spec.WorkspaceGrantID,
