@@ -40,6 +40,7 @@ type Server struct {
 	opts              Options
 	startedAt         time.Time
 	listenAddr        string
+	schedulerOwnerID  string
 	mu                sync.RWMutex
 	aiMu              sync.Mutex
 	aiRuntime         *ai.Manager
@@ -57,12 +58,13 @@ type Server struct {
 	requestErrorCount uint64
 	totalRequestNanos uint64
 	lastRequestAt     time.Time
-	sendDesktopNotification	func(context.Context, string, string) error
+	sendDesktopNotification           func(context.Context, string, string) error
+	sendDesktopNotificationWithAction func(context.Context, string, string, string) error
 }
 
 // New creates an HTTP adapter over the existing Application service.
 func New(app *application.Service, opts Options) *Server {
-	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send}
+	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send, sendDesktopNotificationWithAction: desktopnotify.SendWithAction, schedulerOwnerID: domain.NewID()}
 }
 
 // Address returns the configured loopback address.
@@ -146,8 +148,15 @@ func (s *Server) Run(ctx context.Context) error {
 		_ = err
 	}
 	runCtx, cancelRun := context.WithCancel(ctx)
-	defer cancelRun()
-	go s.runScheduler(runCtx)
+	schedulerDone := make(chan struct{})
+	go func() {
+		defer close(schedulerDone)
+		s.runScheduler(runCtx)
+	}()
+	defer func() {
+		cancelRun()
+		<-schedulerDone
+	}()
 	serverExited := make(chan struct{})
 	go func() {
 		select {
@@ -161,6 +170,7 @@ func (s *Server) Run(ctx context.Context) error {
 	err = s.http.Serve(listener)
 	close(serverExited)
 	cancelRun()
+	<-schedulerDone
 	s.closeAIRuntime()
 	s.closeAIWorkspaceStore()
 	if errors.Is(err, http.ErrServerClosed) {
@@ -218,11 +228,14 @@ func (s *Server) processQuoteReminder(ctx context.Context, now time.Time) {
 	}
 	item := reminders.Choose(items, r.LastQuoteID)
 	body := reminders.FormatText(item)
-	if _, err := s.app.CreateNotification(ctx, "Quote of the moment", body, "quote"); err != nil {
+	notification, err := s.app.CreateNotification(ctx, "Quote of the moment", body, "info")
+	if err != nil {
 		return
 	}
 	if r.DesktopEnabled {
-		_ = desktopnotify.Send(ctx, "IDIOS · Quote of the moment", body)
+		if err := s.app.QueueDesktopNotification(ctx, notification.ID, ""); err != nil {
+			diagnostics.Write("WARN", "queue native quote reminder: "+err.Error(), s.debugEnabled())
+		}
 	}
 
 	// Store the last quote without overwriting unrelated config changes made through Web.
@@ -235,6 +248,10 @@ func (s *Server) processQuoteReminder(ctx context.Context, now time.Time) {
 		}
 	}
 	s.mu.Unlock()
+
+	if r.DesktopEnabled {
+		s.deliverPendingNativeNotifications(ctx)
+	}
 }
 
 func duePlanReminderPeriod(now time.Time, settings config.PlanReminderConfig) string {
