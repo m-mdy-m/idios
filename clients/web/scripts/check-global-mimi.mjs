@@ -36,7 +36,6 @@ for (const method of [
   'api.shelfAnnotations',
   'api.shelfBookNotes',
   'api.shelfBookAsks',
-  'api.repositories',
   'api.repositoryFiles',
   'api.hubRepositories',
   'api.hubTree',
