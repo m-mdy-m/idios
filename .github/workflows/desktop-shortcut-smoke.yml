@@ -83,11 +83,11 @@ jobs:
           cache: pnpm
           cache-dependency-path: clients/web/pnpm-lock.yaml
 
-      - name: Install Linux packaging tools
+      - name: Install Linux packaging and WebView development tools
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install --yes rpm fakeroot
+          sudo apt-get install --yes rpm fakeroot build-essential pkg-config libglib2.0-dev libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev
 
       - name: Install macOS disk-image tooling
         if: runner.os == 'macOS'
