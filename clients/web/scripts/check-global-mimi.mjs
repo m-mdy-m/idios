@@ -24,6 +24,15 @@ assert.ok(companion.includes('Cloud-first'), 'Global Mimi must explain the serve
 assert.ok(companion.includes('no web-search or browser tool enabled'), 'Global Mimi must not imply it has general internet browsing access');
 assert.ok(companion.includes('Only records you explicitly attach'), 'Global Mimi must disclose its explicit workspace-context boundary');
 assert.ok(companion.includes('mimiSettings.temperature') && companion.includes('mimiSettings.max_tokens') && companion.includes('mimiSettings.reasoning_effort'), 'Global Mimi generation controls must affect real model requests');
+assert.ok(companion.includes('MIMI_SKILLS_KEY') && companion.includes('READING_SKILLS'), 'Global Mimi must expose and persist registered skills independently');
+assert.ok(companion.includes('activeMimiSkillInstructions') && companion.includes('GLOBAL MIMI SKILLS'), 'Enabled skills must be included in the actual Mimi system prompt');
+assert.ok(companion.includes('MIMI_MANDATORY_SKILL_IDS'), 'the required core reliability skill must not be disableable');
+assert.ok(companion.includes('for (const mandatory of MIMI_MANDATORY_SKILL_IDS) next.add(mandatory)'), 'skill toggles must preserve every configured mandatory skill');
+assert.ok(companion.includes('Manage Mimi skills') && companion.includes('View instructions'), 'Global Mimi must let users inspect and enable/disable registered skills');
+assert.ok(companion.includes('listMimiWorkspaceContextSources') && companion.includes("openContextPicker('workspace', false)"), 'Global Mimi must browse knowledge sources across the workspace');
+assert.ok(companion.includes('Browse entire workspace') && companion.includes('Browse current section'), 'Global Mimi must expose both workspace-wide and module-specific knowledge scopes');
+assert.ok(companion.includes("if (contextPickerScope !== 'section') void openContextPicker('section', false)") && companion.includes("if (contextPickerScope !== 'workspace') void openContextPicker('workspace', false)"), 'scope toggles must not close the active picker');
+assert.ok(context.includes('Promise.allSettled') && context.includes('result.value.slice(0, maxSourcesPerScope)') && context.includes('sources.size >= maxWorkspaceSources'), 'workspace knowledge inventory must be partial-failure tolerant with per-scope and aggregate bounds');
 assert.ok(companion.includes('provider_id: route.provider_id') && companion.includes('model: route.model'), 'global Mimi must send an explicit selected provider/model route');
 assert.ok(companion.includes('maxTokensDraft') && companion.includes('onBlur={commitMaxTokensDraft}'), 'maximum token entry must allow multi-digit typing and clamp on blur');
 assert.ok(companion.includes('safeProviderEndpoint') && companion.includes('endpoint.username =') && companion.includes('endpoint.search ='), 'provider endpoint display must redact URL credentials and query data');
@@ -62,6 +71,7 @@ for (const item of [
 
 for (const method of [
   'listMimiContextSources',
+  'listMimiWorkspaceContextSources',
   'api.shelf',
   'api.shelfBook',
   'api.shelfAnnotations',

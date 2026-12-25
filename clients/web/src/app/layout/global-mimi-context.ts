@@ -280,3 +280,43 @@ export async function listMimiContextSources(pathname: string): Promise<MimiCont
       notes: dashboard.notes.slice(0, 40).map(({ id, title, labels, updated_at }) => ({ id, title, labels, updated_at })),
     }))];
 }
+
+
+export type MimiWorkspaceContextInventory = {
+  sources: MimiContextSource[];
+  unavailableScopes: string[];
+};
+
+// Build a bounded, read-only catalogue across the workspace. Each source is still
+// loaded only after the user selects it in the picker; this does not preload contents.
+export async function listMimiWorkspaceContextSources(): Promise<MimiWorkspaceContextInventory> {
+  const scopes: Array<{ path: string; label: string }> = [
+    { path: '/shelf', label: 'Shelf' },
+    { path: '/repositories', label: 'Repositories' },
+    { path: '/issues', label: 'Issues' },
+    { path: '/pull-requests', label: 'Pull requests' },
+    { path: '/projects', label: 'Projects' },
+    { path: '/notes', label: 'Notes' },
+    { path: '/graph', label: 'Knowledge graph' },
+  ];
+  const results = await Promise.allSettled(scopes.map((scope) => listMimiContextSources(scope.path)));
+  const sources = new Map<string, MimiContextSource>();
+  const unavailableScopes: string[] = [];
+  const maxWorkspaceSources = 500;
+  const maxSourcesPerScope = Math.ceil(maxWorkspaceSources / scopes.length);
+
+  results.forEach((result, index) => {
+    if (result.status === 'rejected') {
+      unavailableScopes.push(scopes[index].label);
+      return;
+    }
+    // Reserve a fair share for each scope before merging the catalogue. This
+    // bounds both per-scope iteration and the total inventory for large workspaces.
+    for (const item of result.value.slice(0, maxSourcesPerScope)) {
+      if (sources.size >= maxWorkspaceSources) break;
+      if (!sources.has(item.id)) sources.set(item.id, item);
+    }
+  });
+
+  return { sources: [...sources.values()], unavailableScopes };
+}
