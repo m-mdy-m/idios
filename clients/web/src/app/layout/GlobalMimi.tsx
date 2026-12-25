@@ -75,6 +75,7 @@ function moduleLabel(pathname: string): string {
     ['/plans', 'Daily plans'],
     ['/jobs', 'Scheduled jobs'],
     ['/commands', 'Action center'],
+    ['/settings/ai', 'AI Runtime'],
     ['/settings', 'Settings'],
     ['/notifications', 'Notifications'],
     ['/help', 'Help'],
@@ -144,6 +145,7 @@ export function GlobalMimi() {
       if (!reply) throw new Error('Mimi returned an empty response. Please try again.');
       setMessages((current) => [...current, createMessage('assistant', reply)].slice(-MAX_MESSAGES));
     } catch (cause) {
+      setMessages((current) => current.filter((message) => message.id !== userMessage.id));
       setDraft(prompt);
       setError(cause instanceof Error ? cause.message : 'Mimi could not complete this response.');
     } finally {
