@@ -23,7 +23,14 @@ The live desktop smoke is separate. Run it from an interactive logged-in desktop
 
 ## Scheduler and delivery behavior
 
-Run: go test ./clients/server -run 'TestScheduler' -count=1
+Run storage delivery state and retry tests:
+
+```sh
+go test ./internal/storage/sqlite -run 'TestNotificationDelivery|TestInterruptedDesktopDelivery|TestDesktopNotificationAutomaticRetries|TestManualDesktopNotificationRetry' -count=1
+go test ./clients/server -run 'TestScheduler' -count=1
+```
+
+The SQLite checks cover per-attempt history, exponential retry timing, the automatic retry ceiling, manual retry without deleting history, acknowledgement timestamps and recovery of an expired delivery lease. A live GUI smoke test is still required to confirm how each operating system presents the notification.
 
 ## Agent runtime and memory
 

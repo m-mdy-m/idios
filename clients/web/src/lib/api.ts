@@ -468,6 +468,7 @@ export const api = {
   createNote: (body: { title: string; content: string; labels?: string[] }) => runCommand<Note>('note.create', { title: body.title, content: body.content, labels: (body.labels ?? []).join(', ') }),
   deleteNote: async (ref: string) => { await runCommand<{ deleted: boolean }>('note.delete', { id: ref }); },
   notifications: (limit = 50) => request<Notification[]>(`/api/notifications?limit=${Math.min(200, Math.max(1, limit))}`),
+  retryDesktopNotificationDelivery: (ref: string) => request<{ status: string }>(`/api/notifications/${encodeURIComponent(ref)}/desktop-delivery/retry`, json('POST', {})),
   markNotificationsRead: () => runCommand<{ read: boolean }>('notification.read_all'),
   activity: (filters: { type?: string; id?: string; limit?: number } = {}) => { const query = new URLSearchParams(); if (filters.type) query.set('type', filters.type); if (filters.id) query.set('id', filters.id); if (filters.limit) query.set('limit', String(filters.limit)); return request<ActivityEvent[]>(`/api/activity${query.size ? `?${query}` : ''}`); },
   activityDays: (from: string, to: string, timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC') => { const query = new URLSearchParams({ from, to, timezone }); return request<ActivityDayCount[]>(`/api/activity/days?${query}`); },
