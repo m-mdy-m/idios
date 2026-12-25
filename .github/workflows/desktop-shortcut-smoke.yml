@@ -69,10 +69,10 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -84,7 +84,7 @@ jobs:
           version: 9.15.4
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -110,13 +110,13 @@ jobs:
           choco install innosetup --yes --no-progress
 
       - name: Prepare and verify native target
-        shell: ${{ matrix.shell }}
+        shell: bash
         env:
           IDIOS_TARGET: ${{ matrix.target }}
         run: bash scripts/release/verify.sh "${{ matrix.target }}"
 
       - name: Build native installer and archive
-        shell: ${{ matrix.shell }}
+        shell: bash
         env:
           IDIOS_TARGET: ${{ matrix.target }}
         run: bash scripts/release/build.sh "${{ matrix.target }}"
@@ -127,7 +127,7 @@ jobs:
         run: ./scripts/test-install-local.ps1
 
       - name: Upload built artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: idios-desktop-${{ matrix.target }}
           path: dist/release/*
@@ -135,7 +135,7 @@ jobs:
           retention-days: 1
 
       - name: Download artifacts for native smoke test
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: idios-desktop-${{ matrix.target }}
           path: artifacts/${{ matrix.target }}
