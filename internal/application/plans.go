@@ -127,7 +127,7 @@ func (s *PlanService) SetPlanTaskDone(ctx context.Context, planID, taskID string
 // CreatePlanReminder writes no duplicate notifications: SQLite atomically reserves one delivery
 // per local date and reminder period. A nil result means there were no plans or this period had
 // already been delivered for the date.
-func (s *PlanService) CreatePlanReminder(ctx context.Context, date, period string, now time.Time) (*domain.Notification, error) {
+func (s *PlanService) CreatePlanReminder(ctx context.Context, date, period string, now time.Time, nativeEnabled bool, actionURL string) (*domain.Notification, error) {
 	if err := validatePlanDate(date); err != nil {
 		return nil, err
 	}
@@ -178,7 +178,7 @@ func (s *PlanService) CreatePlanReminder(ctx context.Context, date, period strin
 	if len(pending) > 0 {
 		body += " Still on your list: " + strings.Join(pending, "; ") + "."
 	}
-	sent, err := s.store.CreatePlanReminderNotification(ctx, date, period, title, body, now)
+	sent, err := s.store.CreatePlanReminderNotification(ctx, date, period, title, body, now, nativeEnabled, actionURL)
 	if err != nil {
 		return nil, err
 	}
