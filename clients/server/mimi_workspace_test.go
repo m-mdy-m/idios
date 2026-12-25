@@ -375,6 +375,45 @@ func TestMimiWorkspaceBrokerCanRevokeOneSessionWithoutAffectingOthers(t *testing
 	}
 }
 
+func TestMimiWorkspaceBrokerSessionIDsAreSafeAndExpiredSessionsAreReclaimed(t *testing.T) {
+	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	rootPath := filepath.Join(t.TempDir(), "workspace")
+	if err := os.Mkdir(rootPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{cfg: config.DefaultAppConfig()}
+	defer s.closeMimiWorkspace()
+	body, _ := json.Marshal(map[string]any{"path": rootPath, "confirm_read": true})
+	response := httptest.NewRecorder()
+	s.configureMimiWorkspace(response, httptest.NewRequest(http.MethodPost, "/api/mimi/workspace", bytes.NewReader(body)))
+	if response.Code != http.StatusOK {
+		t.Fatalf("configure status = %d, body = %s", response.Code, response.Body.String())
+	}
+
+	for _, invalid := range []string{"", ".", "..", "../escape", "a/b", "a\\b", "a?b", "a#b", "a\rb", "a\nb", "a\x00b", strings.Repeat("x", 129)} {
+		if _, err := s.createMimiWorkspaceBrokerSession(invalid); err == nil {
+			t.Fatalf("broker accepted unsafe session ID %q", invalid)
+		}
+	}
+
+	expiredID := "expired-session"
+	s.mimiBrokerSessions[expiredID] = mimiWorkspaceBrokerSession{
+		sessionID: expiredID,
+		grantID:   s.cfg.Mimi.GrantID,
+		expiresAt: time.Now().Add(-time.Second),
+	}
+	credentials, err := s.createMimiWorkspaceBrokerSession(expiredID)
+	if err != nil {
+		t.Fatalf("expired session ID should be reusable after its token expires: %v", err)
+	}
+	if credentials.SessionID != expiredID {
+		t.Fatalf("credentials session ID = %q, want %q", credentials.SessionID, expiredID)
+	}
+	if len(s.mimiBrokerSessions) != 1 {
+		t.Fatalf("expired broker sessions were not reclaimed: %d active", len(s.mimiBrokerSessions))
+	}
+}
+
 func TestMimiWorkspaceBrokerRejectsExpiredAndCrossSessionTokens(t *testing.T) {
 	s := &Server{cfg: config.DefaultAppConfig()}
 	s.mimiBrokerSessions = map[string]mimiWorkspaceBrokerSession{
