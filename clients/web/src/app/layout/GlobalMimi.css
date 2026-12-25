@@ -235,3 +235,27 @@
 @media (prefers-reduced-motion: reduce) {
   .global-mimi__spinner { animation: none; }
 }
+
+.global-mimi__context-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 11px 7px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--muted-2);
+  background: var(--surface);
+}
+.global-mimi__context-search:focus-within { border-color: var(--accent-strong); }
+.global-mimi__context-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+}
+.global-mimi__context-search input::placeholder { color: var(--muted-2); }
