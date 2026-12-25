@@ -52,29 +52,30 @@ async function shelfBookSource(book: ShelfBook): Promise<MimiContextSource> {
 async function localRepositorySource(repository: Repository): Promise<MimiContextSource> {
   return source('repository:' + repository.id, repository.name, repository.description || 'Local IDIOS repository',
     async () => {
-      const files = await api.repositoryFiles(repository.id);
-      const selectedFiles = [...files]
-        .sort((a, b) => a.path.localeCompare(b.path))
-        .slice(0, 12)
-        .map((file) => ({ path: file.path, content: file.content.slice(0, 2200) }));
+      const files = await api.repositoryFileMetadata(repository.id);
       return {
         repository,
-        files: selectedFiles,
-        omittedFileCount: Math.max(0, files.length - selectedFiles.length),
-        note: 'Read-only snapshot. Up to 12 files are included, each excerpt limited to 2,200 characters.',
+        fileCount: files.length,
+        paths: files.slice(0, 100).map(({ path, size }) => ({ path, size })),
+        omittedFileCount: Math.max(0, files.length - 100),
+        note: 'Metadata-only snapshot. File contents are not read until an individual file is selected on the repository page.',
       };
     });
 }
 
 async function localRepositoryFileSources(repository: Repository): Promise<MimiContextSource[]> {
-  const files = await api.repositoryFiles(repository.id);
+  const files = await api.repositoryFileMetadata(repository.id);
   const metadata = source('repository:' + repository.id, repository.name, repository.description || 'Local IDIOS repository', async () => ({
     repository, fileCount: files.length,
-    note: 'Select individual file entries below to attach their contents. This source contains metadata only.',
+    note: 'Metadata only. Select an individual file entry to read its contents.',
   }));
   const fileSources = files.slice(0, 100).map((file) => source(
-    'repository-file:' + repository.id + ':' + file.path, file.path, 'Local file · ' + file.content.length + ' characters',
-    async () => ({ repository: repository.name, path: file.path, content: file.content.slice(0, 12000), truncated: file.content.length > 12000 }),
+    'repository-file:' + repository.id + ':' + file.path, file.path,
+    'Local file · ' + file.size.toLocaleString() + ' bytes',
+    async () => {
+      const content = await api.repositoryFile(repository.id, file.path);
+      return { repository: repository.name, path: content.path, content: content.content.slice(0, 12000), truncated: content.content.length > 12000 };
+    },
   ));
   return [metadata, ...fileSources];
 }
