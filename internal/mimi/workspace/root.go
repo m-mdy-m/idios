@@ -475,6 +475,10 @@ func (r *Root) Search(ctx context.Context, query string) (SearchReport, error) {
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}
+		// Keep the pending directory work ordered by full relative path.
+		// This makes traversal deterministic and visits nested project metadata
+		// (for example .github/workflows) before later sibling paths such as docs/.
+		sort.Slice(queue, func(i, j int) bool { return queue[i].path < queue[j].path })
 		if directoriesScanned >= MaxSearchDirectories {
 			report.Truncated = true
 			break
