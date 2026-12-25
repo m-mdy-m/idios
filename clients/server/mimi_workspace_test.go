@@ -65,6 +65,12 @@ func TestMimiWorkspaceGrantReadRevokeLifecycle(t *testing.T) {
 	}
 
 	response = httptest.NewRecorder()
+	s.searchMimiWorkspace(response, httptest.NewRequest(http.MethodGet, "/api/mimi/workspace/search?q=Private", nil))
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte("README.md")) {
+		t.Fatalf("workspace search status = %d, body = %s", response.Code, response.Body.String())
+	}
+
+	response = httptest.NewRecorder()
 	s.revokeMimiWorkspace(response, httptest.NewRequest(http.MethodDelete, "/api/mimi/workspace", nil))
 	if response.Code != http.StatusOK {
 		t.Fatalf("revoke status = %d, body = %s", response.Code, response.Body.String())
