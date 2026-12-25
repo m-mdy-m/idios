@@ -176,22 +176,7 @@ func readCapabilityAuditFilters(w http.ResponseWriter, r *http.Request) (string,
 	return event, decision, true
 }
 
-func filterCapabilityAuditRecords(items []domain.AgentCapabilityAuditEvent, event, decision string) []domain.AgentCapabilityAuditEvent {
-	if event == "" && decision == "" {
-		return items
-	}
-	filtered := make([]domain.AgentCapabilityAuditEvent, 0, len(items))
-	for _, item := range items {
-		if event != "" && item.Event != event {
-			continue
-		}
-		if decision != "" && item.Decision != decision {
-			continue
-		}
-		filtered = append(filtered, item)
-	}
-	return filtered
-}
+
 
 func (s *Server) requireAgentCapabilityProfile(w http.ResponseWriter, agentID string) bool {
 	manager, err := s.aiManager()
@@ -405,18 +390,13 @@ func (s *Server) listAIAgentCapabilityAudit(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI workspace storage could not be opened"})
 		return
 	}
-	items, err := store.ListAIAgentCapabilityAudit(r.Context(), agentID, maxCapabilityAuditExportRecords+1)
+	items, err := store.ListAIAgentCapabilityAuditFiltered(r.Context(), agentID, event, decision, limit+1)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
-	truncated := len(items) > maxCapabilityAuditExportRecords
+	truncated := len(items) > limit
 	if truncated {
-		items = items[:maxCapabilityAuditExportRecords]
-	}
-	items = filterCapabilityAuditRecords(items, event, decision)
-	if len(items) > limit {
-		truncated = true
 		items = items[:limit]
 	}
 	items = redactedCapabilityAudit(items)
@@ -451,18 +431,13 @@ func (s *Server) exportAIAgentCapabilityAudit(w http.ResponseWriter, r *http.Req
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI workspace storage could not be opened"})
 		return
 	}
-	items, err := store.ListAIAgentCapabilityAudit(r.Context(), agentID, maxCapabilityAuditExportRecords+1)
+	items, err := store.ListAIAgentCapabilityAuditFiltered(r.Context(), agentID, event, decision, maxCapabilityAuditExportRecords+1)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 	truncated := len(items) > maxCapabilityAuditExportRecords
 	if truncated {
-		items = items[:maxCapabilityAuditExportRecords]
-	}
-	items = filterCapabilityAuditRecords(items, event, decision)
-	if len(items) > maxCapabilityAuditExportRecords {
-		truncated = true
 		items = items[:maxCapabilityAuditExportRecords]
 	}
 	items = redactedCapabilityAudit(items)
