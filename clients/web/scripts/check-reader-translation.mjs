@@ -414,7 +414,7 @@ const compactReaderStyles = compactSource(readerStyles);
 
 assert.ok(compactReaderSource.includes("onOpenFocusTool:(tool:'search'|'translate',initialText?:string)=>void;"), 'Focus Mode must accept the translate tool as a supported action');
 assert.ok(compactReaderSource.includes("onOpenFocusTool('translate',pending.quote)"), 'the Focus Mode selection card must open quick translation with the selected passage');
-assert.ok(compactReaderSource.includes('aria-label="Translate selected passage"'), 'the selected-passage translation action must be accessible by name');
+assert.ok(compactReaderSource.includes(compactSource('aria-label="Translate selected passage"')), 'the selected-passage translation action must be accessible by name');
 assert.ok(compactReaderPageSource.includes("typeFocusTool='search'|'translate'|null;"), 'the page-level Focus tool state must support translation');
 assert.ok(compactReaderPageSource.includes("{tool&&(focused||tool==='search')&&<section"), 'the quick tool panel must render translation while Focus Mode is active');
 assert.ok(compactReaderSource.includes('translationJobs.subscribe(setTranslationJobSnapshots)'));
