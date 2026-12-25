@@ -674,15 +674,20 @@ func notificationFrom(r Row) domain.Notification {
 		ReadAt: ptrTime(r["read_at"]), CreatedAt: parseTime(r["created_at"]),
 		DesktopDeliveryStatus: str(r, "desktop_delivery_status"),
 		DesktopDeliveryAttempts: int(i64(r["desktop_delivery_attempts"])),
+		DesktopDeliveryRetryCount: int(i64(r["desktop_delivery_retry_count"])),
+		DesktopDeliveryNextAttemptAt: ptrTime(r["desktop_delivery_next_attempt_at"]),
+		DesktopDeliveryAcknowledgedAt: ptrTime(r["desktop_delivery_acknowledged_at"]),
 		DesktopDeliveredAt: ptrTime(r["desktop_delivered_at"]),
 		DesktopDeliveryError: str(r, "desktop_delivery_error"),
 		DesktopActionURL: str(r, "desktop_action_url"),
 		DesktopDeliveryUpdatedAt: ptrTime(r["desktop_delivery_updated_at"]),
+		DesktopDeliveryHistory: []domain.DesktopNotificationDeliveryAttempt{},
 	}
 }
 
 const notificationColumns = `id,title,body,level,read_at,created_at,related_entity_type,related_entity_id,
-desktop_delivery_status,desktop_delivery_attempts,desktop_delivered_at,desktop_delivery_error,desktop_action_url,desktop_delivery_updated_at`
+desktop_delivery_status,desktop_delivery_attempts,desktop_delivery_retry_count,desktop_delivery_next_attempt_at,
+desktop_delivery_acknowledged_at,desktop_delivered_at,desktop_delivery_error,desktop_action_url,desktop_delivery_updated_at`
 
 func (s *Store) CreateNotification(ctx context.Context, title, body, level string) (domain.Notification, error) {
 	title, body, level = strings.TrimSpace(title), strings.TrimSpace(body), strings.TrimSpace(level)
@@ -710,9 +715,11 @@ func (s *Store) QueueDesktopNotification(ctx context.Context, id, actionURL stri
 	}
 	changed, err := s.p().changes(ctx, `UPDATE notifications
 		SET desktop_delivery_status=CASE WHEN desktop_delivery_status='delivered' THEN 'delivered' ELSE 'pending' END,
+			desktop_delivery_retry_count=0,desktop_delivery_next_attempt_at=CASE
+				WHEN desktop_delivery_status='delivered' THEN desktop_delivery_next_attempt_at ELSE ? END,
 			desktop_action_url=CASE WHEN ?='' THEN desktop_action_url ELSE ? END,
 			desktop_delivery_updated_at=?
-		WHERE id=?`, actionURL, actionURL, nowText(), id)
+		WHERE id=?`, nowText(), actionURL, actionURL, nowText(), id)
 	if err != nil {
 		return err
 	}
@@ -723,81 +730,30 @@ func (s *Store) QueueDesktopNotification(ctx context.Context, id, actionURL stri
 }
 
 func (s *Store) ListDesktopNotificationsPending(ctx context.Context, limit int) ([]domain.Notification, error) {
-	if limit < 1 || limit > 500 {
-		limit = 100
+	return s.listDesktopNotificationsPendingAt(ctx, limit, time.Now().UTC())
+}
+
+func (s *Store) ListDesktopNotificationsPendingAt(ctx context.Context, limit int, at time.Time) ([]domain.Notification, error) {
+	if at.IsZero() {
+		at = time.Now().UTC()
 	}
-	cutoff := time.Now().UTC().Add(-time.Minute)
-	rows, err := s.p().all(ctx, `SELECT `+notificationColumns+` FROM notifications
-		WHERE desktop_delivery_status IN ('pending','failed')
-			OR (desktop_delivery_status='delivering' AND (desktop_delivery_updated_at IS NULL OR desktop_delivery_updated_at<=?))
-		ORDER BY created_at,id LIMIT ?`, timeText(cutoff), limit)
-	if err != nil {
-		return nil, err
-	}
-	return collect(rows, notificationFrom), nil
+	return s.listDesktopNotificationsPendingAt(ctx, limit, at.UTC())
 }
 
 func (s *Store) BeginDesktopNotificationDelivery(ctx context.Context, id string, at time.Time) error {
-	if at.IsZero() {
-		at = time.Now().UTC()
-	}
+	if at.IsZero() { at = time.Now().UTC() }
 	at = at.UTC()
-	leaseCutoff := timeText(at.Add(-time.Minute))
-	changed, err := s.p().changes(ctx, `UPDATE notifications SET desktop_delivery_status='delivering',
-		desktop_delivery_attempts=desktop_delivery_attempts+1,desktop_delivery_error='',desktop_delivery_updated_at=?
-		WHERE id=? AND (desktop_delivery_status IN ('pending','failed')
-			OR (desktop_delivery_status='delivering' AND (desktop_delivery_updated_at IS NULL OR desktop_delivery_updated_at<=?)))`, timeText(at), id, leaseCutoff)
-	if err != nil {
-		return err
-	}
-	if changed == 0 {
-		if row, ok, readErr := s.p().row(ctx, `SELECT desktop_delivery_status FROM notifications WHERE id=?`, id); readErr != nil {
-			return readErr
-		} else if ok {
-			if str(row, "desktop_delivery_status") == "delivered" { return nil }
-			return fmt.Errorf("%w: notification %q already has an active desktop delivery lease", domain.ErrInvalidTransition, id)
-		}
-		return fmt.Errorf("%w: notification %q", domain.ErrNotFound, id)
-	}
-	return nil
+	return s.beginDesktopNotificationDelivery(ctx, id, at)
 }
 
 func (s *Store) CompleteDesktopNotificationDelivery(ctx context.Context, id string, at time.Time) error {
-	if at.IsZero() {
-		at = time.Now().UTC()
-	}
-	at = at.UTC()
-	changed, err := s.p().changes(ctx, `UPDATE notifications SET desktop_delivery_status='delivered',
-		desktop_delivered_at=?,desktop_delivery_error='',desktop_delivery_updated_at=?
-		WHERE id=? AND desktop_delivery_status='delivering'`, timeText(at), timeText(at), id)
-	if err != nil {
-		return err
-	}
-	if changed == 0 {
-		return fmt.Errorf("%w: active desktop delivery for notification %q", domain.ErrInvalidTransition, id)
-	}
-	return nil
+	if at.IsZero() { at = time.Now().UTC() }
+	return s.completeDesktopNotificationDelivery(ctx, id, at.UTC())
 }
 
 func (s *Store) FailDesktopNotificationDelivery(ctx context.Context, id, message string, at time.Time) error {
-	if at.IsZero() {
-		at = time.Now().UTC()
-	}
-	at = at.UTC()
-	message = strings.TrimSpace(message)
-	if len(message) > 500 {
-		message = message[:500]
-	}
-	changed, err := s.p().changes(ctx, `UPDATE notifications SET desktop_delivery_status='failed',
-		desktop_delivery_error=?,desktop_delivery_updated_at=?
-		WHERE id=? AND desktop_delivery_status='delivering'`, message, timeText(at), id)
-	if err != nil {
-		return err
-	}
-	if changed == 0 {
-		return fmt.Errorf("%w: active desktop delivery for notification %q", domain.ErrInvalidTransition, id)
-	}
-	return nil
+	if at.IsZero() { at = time.Now().UTC() }
+	return s.failDesktopNotificationDelivery(ctx, id, message, at.UTC())
 }
 
 func (s *Store) ListNotifications(ctx context.Context, limit int) ([]domain.Notification, error) {
@@ -808,12 +764,23 @@ func (s *Store) ListNotifications(ctx context.Context, limit int) ([]domain.Noti
 	if err != nil {
 		return nil, err
 	}
-	return collect(rows, notificationFrom), nil
+	items := collect(rows, notificationFrom)
+	if err := s.loadDesktopNotificationDeliveryHistory(ctx, items); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 func (s *Store) MarkNotificationsRead(ctx context.Context) error {
-	_, err := s.p().changes(ctx, `UPDATE notifications SET read_at=? WHERE read_at IS NULL`, nowText())
-	return err
+	now := nowText()
+	return s.run(ctx, func(p provider) error {
+		if _, err := p.changes(ctx, `UPDATE notifications SET read_at=? WHERE read_at IS NULL`, now); err != nil {
+			return err
+		}
+		_, err := p.changes(ctx, `UPDATE notifications SET desktop_delivery_acknowledged_at=COALESCE(desktop_delivery_acknowledged_at,?)
+			WHERE read_at IS NOT NULL AND desktop_delivery_status<>'not_requested'`, now)
+		return err
+	})
 }
 
 func (s *Store) SetAppSetting(ctx context.Context, key, value string) error {
