@@ -672,16 +672,16 @@ func notificationFrom(r Row) domain.Notification {
 		ID: str(r, "id"), Title: str(r, "title"), Body: str(r, "body"), Level: str(r, "level"),
 		RelatedEntityType: str(r, "related_entity_type"), RelatedEntityID: str(r, "related_entity_id"),
 		ReadAt: ptrTime(r["read_at"]), CreatedAt: parseTime(r["created_at"]),
-		DesktopDeliveryStatus: str(r, "desktop_delivery_status"),
-		DesktopDeliveryAttempts: int(i64(r["desktop_delivery_attempts"])),
-		DesktopDeliveryRetryCount: int(i64(r["desktop_delivery_retry_count"])),
-		DesktopDeliveryNextAttemptAt: ptrTime(r["desktop_delivery_next_attempt_at"]),
+		DesktopDeliveryStatus:         str(r, "desktop_delivery_status"),
+		DesktopDeliveryAttempts:       int(i64(r["desktop_delivery_attempts"])),
+		DesktopDeliveryRetryCount:     int(i64(r["desktop_delivery_retry_count"])),
+		DesktopDeliveryNextAttemptAt:  ptrTime(r["desktop_delivery_next_attempt_at"]),
 		DesktopDeliveryAcknowledgedAt: ptrTime(r["desktop_delivery_acknowledged_at"]),
-		DesktopDeliveredAt: ptrTime(r["desktop_delivered_at"]),
-		DesktopDeliveryError: str(r, "desktop_delivery_error"),
-		DesktopActionURL: str(r, "desktop_action_url"),
-		DesktopDeliveryUpdatedAt: ptrTime(r["desktop_delivery_updated_at"]),
-		DesktopDeliveryHistory: []domain.DesktopNotificationDeliveryAttempt{},
+		DesktopDeliveredAt:            ptrTime(r["desktop_delivered_at"]),
+		DesktopDeliveryError:          str(r, "desktop_delivery_error"),
+		DesktopActionURL:              str(r, "desktop_action_url"),
+		DesktopDeliveryUpdatedAt:      ptrTime(r["desktop_delivery_updated_at"]),
+		DesktopDeliveryHistory:        []domain.DesktopNotificationDeliveryAttempt{},
 	}
 }
 
@@ -753,18 +753,24 @@ func (s *Store) ListDesktopNotificationsPendingAt(ctx context.Context, limit int
 }
 
 func (s *Store) BeginDesktopNotificationDelivery(ctx context.Context, id string, at time.Time) error {
-	if at.IsZero() { at = time.Now().UTC() }
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
 	at = at.UTC()
 	return s.beginDesktopNotificationDelivery(ctx, id, at)
 }
 
 func (s *Store) CompleteDesktopNotificationDelivery(ctx context.Context, id string, at time.Time) error {
-	if at.IsZero() { at = time.Now().UTC() }
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
 	return s.completeDesktopNotificationDelivery(ctx, id, at.UTC())
 }
 
 func (s *Store) FailDesktopNotificationDelivery(ctx context.Context, id, message string, at time.Time) error {
-	if at.IsZero() { at = time.Now().UTC() }
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
 	return s.failDesktopNotificationDelivery(ctx, id, message, at.UTC())
 }
 
