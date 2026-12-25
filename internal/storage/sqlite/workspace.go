@@ -730,24 +730,7 @@ func (s *Store) QueueDesktopNotification(ctx context.Context, id, actionURL stri
 }
 
 func (s *Store) ListDesktopNotificationsPending(ctx context.Context, limit int) ([]domain.Notification, error) {
-	if limit < 1 || limit > 500 {
-		limit = 100
-	}
-	now := time.Now().UTC()
-	cutoff := timeText(now.Add(-desktopNotificationLease))
-	nowTextValue := timeText(now)
-	rows, err := s.p().all(ctx, `SELECT `+notificationColumns+` FROM notifications
-		WHERE (desktop_delivery_status='pending'
-				AND (desktop_delivery_next_attempt_at IS NULL OR desktop_delivery_next_attempt_at<=?))
-			OR (desktop_delivery_status='failed' AND desktop_delivery_retry_count<? 
-				AND desktop_delivery_next_attempt_at IS NOT NULL AND desktop_delivery_next_attempt_at<=?)
-			OR (desktop_delivery_status='delivering' AND (desktop_delivery_updated_at IS NULL OR desktop_delivery_updated_at<=?))
-		ORDER BY COALESCE(desktop_delivery_next_attempt_at,desktop_delivery_updated_at,created_at),created_at,id LIMIT ?`,
-		nowTextValue, desktopNotificationMaxAutomaticRetries, nowTextValue, cutoff, limit)
-	if err != nil {
-		return nil, err
-	}
-	return collect(rows, notificationFrom), nil
+	return s.listDesktopNotificationsPendingAt(ctx, limit, time.Now().UTC())
 }
 
 func (s *Store) BeginDesktopNotificationDelivery(ctx context.Context, id string, at time.Time) error {
