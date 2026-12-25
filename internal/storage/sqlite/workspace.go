@@ -706,20 +706,31 @@ func (s *Store) CreateNotification(ctx context.Context, title, body, level strin
 }
 
 func (s *Store) QueueDesktopNotification(ctx context.Context, id, actionURL string) error {
+	return s.QueueDesktopNotificationAt(ctx, id, actionURL, time.Now().UTC())
+}
+
+// QueueDesktopNotificationAt persists the scheduler's logical enqueue time.
+// A single timestamp keeps enqueue and retry eligibility on the same clock.
+func (s *Store) QueueDesktopNotificationAt(ctx context.Context, id, actionURL string, at time.Time) error {
 	id = strings.TrimSpace(id)
+	actionURL = strings.TrimSpace(actionURL)
 	if id == "" {
 		return fmt.Errorf("%w: notification ID is required", domain.ErrInvalid)
 	}
 	if len(actionURL) > 2048 || (actionURL != "" && !strings.HasPrefix(actionURL, "http://127.0.0.1:")) {
 		return fmt.Errorf("%w: desktop notification action must be a loopback URL", domain.ErrInvalid)
 	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	stamp := timeText(at.UTC())
 	changed, err := s.p().changes(ctx, `UPDATE notifications
 		SET desktop_delivery_status=CASE WHEN desktop_delivery_status='delivered' THEN 'delivered' ELSE 'pending' END,
 			desktop_delivery_retry_count=0,desktop_delivery_next_attempt_at=CASE
 				WHEN desktop_delivery_status='delivered' THEN desktop_delivery_next_attempt_at ELSE ? END,
 			desktop_action_url=CASE WHEN ?='' THEN desktop_action_url ELSE ? END,
 			desktop_delivery_updated_at=?
-		WHERE id=?`, nowText(), actionURL, actionURL, nowText(), id)
+		WHERE id=?`, stamp, actionURL, actionURL, stamp, id)
 	if err != nil {
 		return err
 	}
