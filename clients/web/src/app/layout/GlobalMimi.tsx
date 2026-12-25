@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Bot, Check, Maximize2, Minimize2, Minus, Paperclip, Send, Settings2, Sparkles, Trash2, X } from 'lucide-react';
+import { Bot, Check, Maximize2, Minimize2, Minus, Paperclip, Search, Send, Settings2, Sparkles, Trash2, X } from 'lucide-react';
 import { api, type AIStatus } from '@/lib/api';
 import { listMimiContextSources, listMimiWorkspaceContextSources, type MimiContextSource } from './global-mimi-context';
 import { READING_SKILLS } from '@/features/reading-skills';
