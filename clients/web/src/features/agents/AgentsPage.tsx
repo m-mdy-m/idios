@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Bot, BrainCircuit, ChevronRight, CirclePlus, MessageSquare, Pencil, Plus, Save, Search, Send, ShieldCheck, Sparkles, Trash2, Users, X } from 'lucide-react';
-import { api, type AIAgent, type AIAgentConversation, type AIAgentMemory, type AIStatus, type AIRuntimeConfig } from '@/lib/api';
+import { api, type AIAgent, type AIAgentConversation, type AIAgentMemory, type AIStatus, type AITask, type AIRuntimeConfig } from '@/lib/api';
 import { READING_SKILLS } from '@/features/reading-skills';
 import { Badge, Button, Card, EmptyState, Field, LoadingState, PageHeading } from '@/design-system';
 import './AgentsPage.css';
@@ -290,6 +290,7 @@ export function AgentsPage() {
   const [memoryDraft, setMemoryDraft] = useState('');
   const [editingMemoryID, setEditingMemoryID] = useState('');
   const [editingMemoryContent, setEditingMemoryContent] = useState('');
+  const [recentRuns, setRecentRuns] = useState<AITask[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -297,6 +298,7 @@ export function AgentsPage() {
   const [notice, setNotice] = useState('');
   const [editing, setEditing] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const runIDsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let active = true;
@@ -400,6 +402,15 @@ export function AgentsPage() {
     }, 750);
     return () => window.clearTimeout(timer);
   }, [conversations, selectedAgentID, conversationSyncReady, conversationSyncAgentID]);
+
+  useEffect(() => {
+    if (!selectedAgentID) { setRecentRuns([]); return; }
+    let active = true;
+    api.aiAgentRuns(selectedAgentID)
+      .then((items) => { if (active) setRecentRuns(items); })
+      .catch(() => { if (active) setRecentRuns([]); });
+    return () => { active = false; };
+  }, [selectedAgentID]);
 
   const selectedAgent = agents.find((item) => item.id === selectedAgentID) ?? null;
   const activeConversation = conversations.find((item) => item.id === conversationID && item.agent_id === selectedAgentID) ?? null;
@@ -571,6 +582,48 @@ export function AgentsPage() {
       timeout_seconds: 180,
     };
   }
+  async function waitForAgentRun(taskID: string, signal: AbortSignal): Promise<string> {
+    while (true) {
+      if (signal.aborted) throw new Error('The run was cancelled.');
+      const task = await api.aiAgentRun(taskID);
+      setRecentRuns((current) => [task, ...current.filter((item) => item.id !== task.id)].slice(0, 20));
+      if (task.status === 'completed') {
+        if (!task.result?.content?.trim()) throw new Error('The agent run completed without an answer.');
+        return task.result.content;
+      }
+      if (task.status === 'failed' || task.status === 'cancelled') {
+        throw new Error(task.error?.message || (task.status === 'cancelled' ? 'The agent run was cancelled.' : 'The agent run failed.'));
+      }
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = () => {
+          window.clearTimeout(timer);
+          reject(new Error('The run was cancelled.'));
+        };
+        const timer = window.setTimeout(() => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, 700);
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+  }
+  async function runAgent(agent: AIAgent, history: ChatMessage[], userText: string, signal: AbortSignal): Promise<string> {
+    const task = await api.startAIAgentChatRun({
+      agent_id: agent.id,
+      request: chatRequest(agent, history, userText),
+    });
+    runIDsRef.current.add(task.id);
+    setRecentRuns((current) => [task, ...current.filter((item) => item.id !== task.id)].slice(0, 20));
+    try {
+      if (signal.aborted) {
+        void api.cancelAIAgentRun(task.id).catch(() => undefined);
+        throw new Error('The run was cancelled.');
+      }
+      return await waitForAgentRun(task.id, signal);
+    } finally {
+      runIDsRef.current.delete(task.id);
+    }
+  }
   async function send(event: FormEvent) {
     event.preventDefault();
     const text = message.trim().slice(0, MAX_MESSAGE_CHARACTERS);
@@ -598,33 +651,33 @@ export function AgentsPage() {
     abortRef.current = controller;
     try {
       if (runMode === 'single') {
-        const response = await api.aiChatStream(chatRequest(selectedAgent, existing?.messages ?? [], text), (delta) => {
-          setConversationMessages(id, (items) => items.map((item) => item.id === assistantID ? { ...item, content: (item.content + delta).slice(0, MAX_MESSAGE_CHARACTERS) } : item));
-        }, controller.signal);
-        if (!response.content.trim()) throw new Error('The model completed without returning an answer.');
+        const content = await runAgent(selectedAgent, existing?.messages ?? [], text, controller.signal);
+        setConversationMessages(id, (items) => items.map((item) => item.id === assistantID ? { ...item, content: content.slice(0, MAX_MESSAGE_CHARACTERS) } : item));
       } else {
         const outcomes = await Promise.all(targets.map(async (agent) => {
           try {
-            let content = '';
-            await api.aiChatStream(chatRequest(agent, existing?.messages ?? [], text), (delta) => { content += delta; }, controller.signal);
+            const content = await runAgent(agent, existing?.messages ?? [], text, controller.signal);
             return { name: agent.name, content: content.trim().slice(0, MAX_MESSAGE_CHARACTERS), error: '' };
           } catch (cause) {
             return { name: agent.name, content: '', error: cause instanceof Error ? cause.message : 'Agent request failed.' };
           }
         }));
-        const summary = outcomes.map((item) => '## ' + item.name + '\n' + (item.content || ('_Could not complete: ' + item.error + '_'))).join('\n\n');
+        const summary = outcomes.map((item) => '## ' + item.name + '\\n' + (item.content || ('_Could not complete: ' + item.error + '_'))).join('\\n\\n');
         setConversationMessages(id, (items) => items.map((item) => item.id === assistantID ? { ...item, content: summary } : item));
       }
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : 'The AI request failed.';
-      setError(detail);
-      setConversationMessages(id, (items) => items.map((item) => item.id === assistantID ? { ...item, content: item.content || ('Request failed: ' + detail) } : item));
+      if (!controller.signal.aborted) setError(detail);
+      setConversationMessages(id, (items) => items.map((item) => item.id === assistantID ? { ...item, content: item.content || (controller.signal.aborted ? 'Run cancelled.' : ('Request failed: ' + detail)) } : item));
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
       setBusy(false);
     }
   }
-  function stop() { abortRef.current?.abort(); }
+  function stop() {
+    abortRef.current?.abort();
+    for (const id of runIDsRef.current) void api.cancelAIAgentRun(id).catch(() => undefined);
+  }
 
   if (loading) return <LoadingState label="Loading the IDIOS agent runtime…" />;
   return <div className="agents-page page-stack">
@@ -703,7 +756,7 @@ export function AgentsPage() {
               <textarea rows={3} value={message} onChange={(event) => setMessage(event.target.value)} placeholder={'Message ' + selectedAgent.name + '…'} disabled={busy} />
               {busy ? <Button type="button" variant="danger" onClick={stop}><X size={15} /> Stop</Button> : <Button type="submit" disabled={!message.trim()}><Send size={15} /> {runMode === 'panel' ? 'Ask panel' : 'Send'}</Button>}
             </form>
-            <p className="agents-storage-note">Conversations and agent memories are stored in the workspace SQLite database and shared across browser sessions on that workspace; they are not synchronized to remote devices yet.</p>
+            <p className="agents-storage-note">Conversations and memories are stored in the workspace SQLite database. Agent runs are queued by the local AI Runtime, so closing the browser does not stop them while the IDIOS server remains running. If the server restarts during a run, the task is marked interrupted and can be started again.</p>
           </Card>
         </> : <Card><EmptyState title="Select an agent" body="Choose an agent from the roster or create a new one." /></Card>}
       </section>
@@ -722,6 +775,18 @@ export function AgentsPage() {
               <div><small>{new Date(item.created_at).toLocaleDateString()}</small><button type="button" onClick={() => beginEditMemory(item)} aria-label="Edit memory note"><Pencil size={13} /></button><button type="button" onClick={() => void removeMemory(item.id)} aria-label="Delete memory note"><Trash2 size={13} /></button></div>
             </>}
           </article>)}{!activeMemories.length && <p className="agents-memory-empty">No memory notes yet. Save a decision or important context to carry it into the next conversation.</p>}</div>
+        </Card>
+        <Card className="agents-runtime-card agents-recent-runs">
+          <div className="agents-panel-heading"><div><span className="eyebrow">EXECUTION HISTORY</span><h2>Recent runs</h2></div><Badge tone="neutral">{recentRuns.length}</Badge></div>
+          <div className="agents-memory-list">
+            {recentRuns.map((task) => <article className="agents-memory-item" key={task.id}>
+              <div className="agents-run-top"><strong>{task.kind === 'agent_run' ? 'Agent chat' : task.kind}</strong><Badge tone={task.status === 'completed' ? 'green' : task.status === 'failed' || task.status === 'cancelled' ? 'red' : 'neutral'}>{task.status.replace('_', ' ')}</Badge></div>
+              {task.result?.content && <p>{task.result.content.slice(0, 800)}{task.result.content.length > 800 ? '…' : ''}</p>}
+              {task.error && <p className="agents-run-error">{task.error.message}</p>}
+              <small>{new Date(task.created_at).toLocaleString()} · {task.id.slice(0, 10)}</small>
+            </article>)}
+            {!recentRuns.length && <p className="agents-memory-empty">No runs yet. Start a direct chat or parallel panel to create the first persistent run.</p>}
+          </div>
         </Card>
         <Card className="agents-runtime-card"><div className="agents-panel-heading"><div><span className="eyebrow">RUNTIME</span><h2>Execution status</h2></div><Badge tone={status ? 'green' : 'neutral'}>{status ? status.mode : 'Unavailable'}</Badge></div><div className="agents-runtime-stat"><span>Providers</span><strong>{status?.providers?.filter((item) => item.enabled).length ?? 0}</strong></div><div className="agents-runtime-stat"><span>Models discovered</span><strong>{status?.models?.length ?? 0}</strong></div><div className="agents-runtime-stat"><span>Running tasks</span><strong>{status?.running_tasks ?? 0}</strong></div><div className="agents-runtime-stat"><span>Queued tasks</span><strong>{status?.queued_tasks ?? 0}</strong></div><a href="/settings/ai">Manage AI Runtime <ChevronRight size={13} /></a></Card>
       </aside>

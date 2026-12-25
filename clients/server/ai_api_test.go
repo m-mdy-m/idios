@@ -459,3 +459,50 @@ func TestAgentMemoryMigratesFromRuntimeJSONIntoWorkspaceSQLite(t *testing.T) {
 		t.Fatalf("memory after server restart = %#v", persisted)
 	}
 }
+
+func TestAIAgentChatRunEndpointsCreateAndReadPersistentTask(t *testing.T) {
+	server := &Server{}
+	defer server.closeAIRuntime()
+
+	manager, err := server.aiManager()
+	if err != nil { t.Fatal(err) }
+	agent, err := manager.UpsertAgent(ai.AgentDefinition{
+		ID:"custom-http-runner", Name:"HTTP runner", Role:"test runner",
+		Instructions:"Respond to the supplied question.", Tasks:[]string{"chat"}, Enabled:true,
+	})
+	if err != nil { t.Fatal(err) }
+
+	body, _ := json.Marshal(map[string]any{
+		"agent_id":agent.ID,
+		"request":map[string]any{
+			"task":"chat",
+			"messages":[]map[string]string{{"role":"user","content":"Summarize this supplied note."}},
+			"max_tokens":128,
+		},
+	})
+	created := httptest.NewRecorder()
+	server.startAIAgentChatRun(created, httptest.NewRequest(http.MethodPost, "/api/ai/agents/runs/chat", strings.NewReader(string(body))))
+	if created.Code != http.StatusAccepted {
+		t.Fatalf("create agent run status = %d: %s", created.Code, created.Body.String())
+	}
+	var task ai.Task
+	if err := json.Unmarshal(created.Body.Bytes(), &task); err != nil { t.Fatal(err) }
+	if task.ID == "" || task.Kind != "agent_run" || task.AgentID != agent.ID {
+		t.Fatalf("created task = %#v", task)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/ai/agents/runs/"+task.ID, nil)
+	request.SetPathValue("id", task.ID)
+	read := httptest.NewRecorder()
+	server.getAIAgentRun(read, request)
+	if read.Code != http.StatusOK || !strings.Contains(read.Body.String(), task.ID) {
+		t.Fatalf("read agent run status/body = %d %s", read.Code, read.Body.String())
+	}
+
+	listRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/runs?agent_id="+agent.ID, nil)
+	listed := httptest.NewRecorder()
+	server.listAIAgentRuns(listed, listRequest)
+	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), task.ID) {
+		t.Fatalf("list agent runs status/body = %d %s", listed.Code, listed.Body.String())
+	}
+}

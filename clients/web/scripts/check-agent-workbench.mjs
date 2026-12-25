@@ -41,3 +41,9 @@ assert.ok(runtime.includes('BuiltinWorkspaceAgentsV1Initialized'), 'workspace ag
 assert.ok(aiSettings.includes("'project-steward'") && aiSettings.includes("'repository-engineer'"), 'workspace agent model recommendations missing');
 assert.ok(docs.includes('deny by default') && docs.includes('SQLite'), 'architecture docs must describe persistence and capability boundaries');
 console.log('PASS: global Agents route, read-only module context, SQLite conversation/memory storage, runtime migration, and capability boundary.');
+
+for (const method of ['startAIAgentChatRun', 'aiAgentRuns', 'aiAgentRun', 'cancelAIAgentRun']) {
+  assert.ok(api.includes(method), 'persistent agent run API missing: ' + method);
+}
+assert.ok(runtime.includes('StartAgentRun') && runtime.includes('agent_run'), 'AI Runtime must validate and enqueue direct agent chat runs');
+assert.ok(page.includes('api.startAIAgentChatRun') && page.includes('api.aiAgentRun') && page.includes('Recent runs'), 'Agents UI must use persistent task runs and show recent results');

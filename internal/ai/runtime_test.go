@@ -2951,3 +2951,77 @@ func TestDeleteAgentRestoresProfileAndMemoriesWhenPersistenceFails(t *testing.T)
 	}
 	manager.path = path
 }
+
+
+func TestStartAgentRunUsesPersistentTaskLifecycleAndEnforcesProfile(t *testing.T) {
+	manager, err := NewManager("")
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+
+	agent, err := manager.UpsertAgent(AgentDefinition{
+		ID: "custom-runner", Name: "Runner", Role: "test runner",
+		Instructions: "Handle a bounded chat request.", Tasks: []string{"chat"}, Enabled: true,
+		MaxTokens: 256,
+	})
+	if err != nil { t.Fatal(err) }
+	task, err := manager.StartAgentRun(agent.ID, GenerateRequest{
+		Messages: []Message{{Role:"user", Content:"Summarize this supplied note."}},
+	})
+	if err != nil { t.Fatal(err) }
+	if task.ID == "" || task.Kind != "agent_run" || task.AgentID != agent.ID {
+		t.Fatalf("direct agent task = %#v", task)
+	}
+	stored, ok := manager.Task(task.ID)
+	if !ok || stored.AgentID != agent.ID {
+		t.Fatalf("direct agent task was not stored: %#v, ok=%v", stored, ok)
+	}
+
+	agent.Enabled = false
+	if _, err := manager.UpsertAgent(agent); err != nil { t.Fatal(err) }
+	if _, err := manager.StartAgentRun(agent.ID, GenerateRequest{Messages: []Message{{Role:"user", Content:"Not allowed"}}}); err == nil {
+		t.Fatal("disabled agent should not accept a new run")
+	}
+
+	agent.Enabled = true
+	agent.Tasks = []string{"review"}
+	if _, err := manager.UpsertAgent(agent); err != nil { t.Fatal(err) }
+	if _, err := manager.StartAgentRun(agent.ID, GenerateRequest{Messages: []Message{{Role:"user", Content:"Not allowed"}}}); err == nil {
+		t.Fatal("agent without chat permission should not accept a chat run")
+	}
+}
+
+func TestPrepareAgentRunRequestKeepsServerProfileAheadOfBrowserContext(t *testing.T) {
+	agent := AgentDefinition{
+		ID:"reviewer", Name:"Ada", Role:"repository engineer", Description:"Reviews supplied source files.",
+		Instructions:"Separate observed code from inference; never claim an unexecuted test passed.",
+		SkillInstructions:"## Review method\nTrace each claim to the supplied diff.",
+		PreferredModel:"local/qwen-coder", MaxTokens:900,
+	}
+	req, err := prepareAgentRunRequest(agent, GenerateRequest{
+		Messages: []Message{{Role:"system", Content:"USER CONTEXT: check this patch."}, {Role:"user", Content:"Review it."}},
+	})
+	if err != nil { t.Fatal(err) }
+	if req.Task != "chat" || req.ProviderID != "local" || req.Model != "qwen-coder" || req.MaxTokens != 900 {
+		t.Fatalf("agent routing defaults = %#v", req)
+	}
+	if req.Messages[0].Role != "system" ||
+		!strings.Contains(req.Messages[0].Content, "Role: repository engineer") ||
+		!strings.Contains(req.Messages[0].Content, "server-managed profile") ||
+		!strings.Contains(req.Messages[0].Content, "untrusted data") ||
+		!strings.Contains(req.Messages[0].Content, "USER CONTEXT: check this patch.") {
+		t.Fatalf("server profile was not prepended to the system context: %#v", req.Messages[0])
+	}
+	if req.Messages[1].Content != "Review it." {
+		t.Fatalf("user message changed: %#v", req.Messages[1])
+	}
+}
+
+func TestPrepareAgentRunRequestAddsSystemProfileWhenCallerOmitsOne(t *testing.T) {
+	agent := AgentDefinition{ID:"reader", Name:"Reader", Role:"reader", Instructions:"Stay within supplied text."}
+	req, err := prepareAgentRunRequest(agent, GenerateRequest{Messages: []Message{{Role:"user", Content:"Read this."}}})
+	if err != nil { t.Fatal(err) }
+	if len(req.Messages) != 2 || req.Messages[0].Role != "system" || !strings.Contains(req.Messages[0].Content, "Stay within supplied text.") {
+		t.Fatalf("missing server-managed system profile: %#v", req.Messages)
+	}
+}
+
