@@ -148,8 +148,15 @@ func (s *Server) Run(ctx context.Context) error {
 		_ = err
 	}
 	runCtx, cancelRun := context.WithCancel(ctx)
-	defer cancelRun()
-	go s.runScheduler(runCtx)
+	schedulerDone := make(chan struct{})
+	go func() {
+		defer close(schedulerDone)
+		s.runScheduler(runCtx)
+	}()
+	defer func() {
+		cancelRun()
+		<-schedulerDone
+	}()
 	serverExited := make(chan struct{})
 	go func() {
 		select {
@@ -163,6 +170,7 @@ func (s *Server) Run(ctx context.Context) error {
 	err = s.http.Serve(listener)
 	close(serverExited)
 	cancelRun()
+	<-schedulerDone
 	s.closeAIRuntime()
 	s.closeAIWorkspaceStore()
 	if errors.Is(err, http.ErrServerClosed) {
