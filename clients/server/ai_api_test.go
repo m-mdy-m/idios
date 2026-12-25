@@ -739,7 +739,7 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 	_, err = store.CreateAIAgentCapabilityApproval(httptest.NewRequest(http.MethodGet, "/", nil).Context(), domain.AgentCapabilityApproval{
 		AgentID: agent.ID, Capability: domain.AgentCapabilityNetworkRequest,
 		Resource: "https://user:pass@api.example.test/v1?token=ultra-secret#fragment",
-		Reason: "Operator note token=ultra-secret", GrantTTLSeconds: 3600,
+		Reason: `Operator note token=ultra-secret and JSON {"client_secret":"json-secret"}`, GrantTTLSeconds: 3600,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -759,6 +759,7 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 	if requestAudit == nil || requestAudit.Resource != "https://api.example.test/v1" ||
 		strings.Contains(requestAudit.Resource, "ultra-secret") ||
 		strings.Contains(requestAudit.Reason, "ultra-secret") ||
+		strings.Contains(requestAudit.Reason, "json-secret") ||
 		!strings.Contains(requestAudit.Reason, "[REDACTED]") {
 		t.Fatalf("audit row was not redacted before persistence: %+v", requestAudit)
 	}
@@ -793,6 +794,7 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 	if exportJSON.Code != http.StatusOK ||
 		!strings.Contains(exportJSON.Body.String(), "https://api.example.test/v1") ||
 		strings.Contains(exportJSON.Body.String(), "ultra-secret") ||
+		strings.Contains(exportJSON.Body.String(), "json-secret") ||
 		strings.Contains(exportJSON.Body.String(), "user:pass") ||
 		strings.Contains(exportJSON.Body.String(), "#fragment") ||
 		!strings.Contains(exportJSON.Body.String(), "[REDACTED]") {
@@ -808,7 +810,7 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 	exportCSV := httptest.NewRecorder()
 	server.exportAIAgentCapabilityAudit(exportCSV, exportCSVRequest)
 	if exportCSV.Code != http.StatusOK || !strings.Contains(exportCSV.Header().Get("Content-Type"), "text/csv") ||
-		strings.Contains(exportCSV.Body.String(), "ultra-secret") || !strings.Contains(exportCSV.Body.String(), "[REDACTED]") {
+		strings.Contains(exportCSV.Body.String(), "ultra-secret") || strings.Contains(exportCSV.Body.String(), "json-secret") || !strings.Contains(exportCSV.Body.String(), "[REDACTED]") {
 		t.Fatalf("redacted audit CSV export = %d %s", exportCSV.Code, exportCSV.Body.String())
 	}
 	if safeCapabilityAuditCSVCell("=HYPERLINK(\"https://example.test\")") != "'=HYPERLINK(\"https://example.test\")" {
