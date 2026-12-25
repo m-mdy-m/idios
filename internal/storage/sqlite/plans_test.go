@@ -50,11 +50,11 @@ func TestPlansTasksAndReminderDeliveryPersist(t *testing.T) {
 	}
 
 	now := time.Date(2026, 10, 23, 8, 30, 0, 0, time.Local)
-	created, err := store.CreatePlanReminderNotification(ctx, "2026-10-23", "morning", "Today's plans", "A friendly nudge", now)
+	created, err := store.CreatePlanReminderNotification(ctx, "2026-10-23", "morning", "Today's plans", "A friendly nudge", now, false, "")
 	if err != nil || !created {
 		t.Fatalf("first reminder delivery created=%v err=%v", created, err)
 	}
-	duplicate, err := store.CreatePlanReminderNotification(ctx, "2026-10-23", "morning", "Today's plans", "Duplicate", now.Add(time.Minute))
+	duplicate, err := store.CreatePlanReminderNotification(ctx, "2026-10-23", "morning", "Today's plans", "Duplicate", now.Add(time.Minute), false, "")
 	if err != nil || duplicate {
 		t.Fatalf("duplicate reminder delivery created=%v err=%v", duplicate, err)
 	}
@@ -71,7 +71,7 @@ func TestPlanRemindersOnlyDeliverForDatesWithPlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	created, err := store.CreatePlanReminderNotification(ctx, "2026-10-24", "midday", "Reminder", "No plans", time.Now())
+	created, err := store.CreatePlanReminderNotification(ctx, "2026-10-24", "midday", "Reminder", "No plans", time.Now(), false, "")
 	if err != nil || created {
 		t.Fatalf("reminder with no plans created=%v err=%v", created, err)
 	}
