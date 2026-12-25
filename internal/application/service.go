@@ -32,6 +32,7 @@ type Service struct {
 	*SettingsService
 	*PlanService
 	*ShelfService
+	*WorkspaceBackupService
 }
 
 // New composes small domain services behind one stable application facade.
@@ -69,6 +70,7 @@ func New(store ports.Store) *Service {
 		SettingsService:         &SettingsService{store: store},
 		PlanService:             &PlanService{store: store},
 		ShelfService:            shelf,
+		WorkspaceBackupService:  &WorkspaceBackupService{store: store},
 	}
 }
 
