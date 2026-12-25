@@ -320,6 +320,7 @@ export interface AppConfig {
   PULL_REQUEST_TEMPLATE: { title_prefix: string; body: string }
   server: { host: string; port: number; open_browser: boolean; refresh_interval_seconds: number }
   web: { theme: string; custom_themes?: Record<string, CustomWebTheme>; sidebar_collapsed: boolean; compact: boolean }
+  mimi: { root: string; name: string; read_enabled: boolean }
 }
 
 export interface HealthPayload {
