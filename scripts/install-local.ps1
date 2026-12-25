@@ -11,6 +11,7 @@ if (-not $InstallDir) {
 }
 $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
 $CliPath = Join-Path $InstallDir 'idios.exe'
+$DesktopAppPath = Join-Path $InstallDir 'idios-desktop.exe'
 $Root = Split-Path -Parent $PSScriptRoot
 $LauncherSource = Join-Path $Root 'packaging/windows/launch-idios.vbs'
 $IconSource = Join-Path $Root 'clients/web/public/favicon.ico'
@@ -18,8 +19,8 @@ $LauncherPath = Join-Path $InstallDir 'launch-idios.vbs'
 $IconPath = Join-Path $InstallDir 'idios.ico'
 $PathMarker = Join-Path $InstallDir '.idios-path-added'
 if ($Uninstall) {
-    foreach ($process in (Get-CimInstance Win32_Process | Where-Object { ($_.Name -in @('idios.exe', 'idios-tui.exe')) -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($InstallDir, [System.StringComparison]::OrdinalIgnoreCase) })) { throw "Close $($process.Name) before uninstalling IDIOS." }
-    Remove-Item -LiteralPath $CliPath, $LauncherPath, $IconPath, (Join-Path $InstallDir 'idios-tui.exe'), (Join-Path $InstallDir 'idios-tui-demo.exe') -Force -ErrorAction SilentlyContinue
+    foreach ($process in (Get-CimInstance Win32_Process | Where-Object { ($_.Name -in @('idios.exe', 'idios-desktop.exe', 'idios-tui.exe')) -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($InstallDir, [System.StringComparison]::OrdinalIgnoreCase) })) { throw "Close $($process.Name) before uninstalling IDIOS." }
+    Remove-Item -LiteralPath $CliPath, $DesktopAppPath, $LauncherPath, $IconPath, (Join-Path $InstallDir 'idios-tui.exe'), (Join-Path $InstallDir 'idios-tui-demo.exe') -Force -ErrorAction SilentlyContinue
     $Shell = New-Object -ComObject WScript.Shell
     $DesktopLink = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'IDIOS.lnk'
     $StartMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'IDIOS/IDIOS.lnk'
@@ -40,23 +41,39 @@ if ($Uninstall) {
     exit 0
 }
 $SourceCli = Join-Path $SourceDir 'idios.exe'
+$SourceDesktop = Join-Path $SourceDir 'idios-desktop.exe'
 if (-not (Test-Path -LiteralPath $SourceCli -PathType Leaf)) { throw "Expected idios.exe in '$SourceDir'. Run make build first." }
+if (-not (Test-Path -LiteralPath $SourceDesktop -PathType Leaf)) { throw "Expected idios-desktop.exe in '$SourceDir'. Build the native desktop target before installing." }
 if (Test-Path -LiteralPath $InstallDir) {
-    $running = Get-CimInstance Win32_Process | Where-Object { ($_.Name -in @('idios.exe', 'idios-tui.exe')) -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($InstallDir, [System.StringComparison]::OrdinalIgnoreCase) }
+    $running = Get-CimInstance Win32_Process | Where-Object { ($_.Name -in @('idios.exe', 'idios-desktop.exe', 'idios-tui.exe')) -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($InstallDir, [System.StringComparison]::OrdinalIgnoreCase) }
     if ($running) { throw 'Close IDIOS before installing from a local build, then run make install again.' }
 }
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $Stage = Join-Path $InstallDir '.idios.new.exe'
+$DesktopStage = Join-Path $InstallDir '.idios-desktop.new.exe'
 $Backup = Join-Path $InstallDir '.idios.backup.exe'
+$DesktopBackup = Join-Path $InstallDir '.idios-desktop.backup.exe'
 Copy-Item -LiteralPath $SourceCli -Destination $Stage -Force
+Copy-Item -LiteralPath $SourceDesktop -Destination $DesktopStage -Force
 $HadOld = Test-Path -LiteralPath $CliPath
-try { if ($HadOld) { Move-Item -LiteralPath $CliPath -Destination $Backup -Force }; Move-Item -LiteralPath $Stage -Destination $CliPath -Force }
-catch { Remove-Item -LiteralPath $CliPath -Force -ErrorAction SilentlyContinue; if ($HadOld -and (Test-Path -LiteralPath $Backup)) { Move-Item -LiteralPath $Backup -Destination $CliPath -Force -ErrorAction SilentlyContinue }; throw }
+$HadOldDesktop = Test-Path -LiteralPath $DesktopAppPath
+try {
+    if ($HadOld) { Move-Item -LiteralPath $CliPath -Destination $Backup -Force }
+    if ($HadOldDesktop) { Move-Item -LiteralPath $DesktopAppPath -Destination $DesktopBackup -Force }
+    Move-Item -LiteralPath $Stage -Destination $CliPath -Force
+    Move-Item -LiteralPath $DesktopStage -Destination $DesktopAppPath -Force
+} catch {
+    Remove-Item -LiteralPath $CliPath, $DesktopAppPath -Force -ErrorAction SilentlyContinue
+    if ($HadOld -and (Test-Path -LiteralPath $Backup)) { Move-Item -LiteralPath $Backup -Destination $CliPath -Force -ErrorAction SilentlyContinue }
+    if ($HadOldDesktop -and (Test-Path -LiteralPath $DesktopBackup)) { Move-Item -LiteralPath $DesktopBackup -Destination $DesktopAppPath -Force -ErrorAction SilentlyContinue }
+    throw
+}
+Remove-Item -LiteralPath $Backup, $DesktopBackup -Force -ErrorAction SilentlyContinue
 if (-not (Test-Path -LiteralPath $LauncherSource)) { throw "Desktop launcher source is missing: $LauncherSource" }
 if (-not (Test-Path -LiteralPath $IconSource)) { throw "IDIOS icon source is missing: $IconSource" }
 Copy-Item -LiteralPath $LauncherSource -Destination $LauncherPath -Force
 Copy-Item -LiteralPath $IconSource -Destination $IconPath -Force
-Remove-Item -LiteralPath $Backup, (Join-Path $InstallDir 'idios-tui.exe'), (Join-Path $InstallDir 'idios-tui-demo.exe') -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $Stage, $DesktopStage, $Backup, $DesktopBackup, (Join-Path $InstallDir 'idios-tui.exe'), (Join-Path $InstallDir 'idios-tui-demo.exe') -Force -ErrorAction SilentlyContinue
 $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $Entries = @($UserPath -split ';' | Where-Object { $_ })
 if (-not ($Entries | Where-Object { $_.TrimEnd('\') -ieq $InstallDir.TrimEnd('\') })) { $Entries += $InstallDir; [Environment]::SetEnvironmentVariable('Path', ($Entries -join ';'), 'User'); New-Item -ItemType File -Force -Path $PathMarker | Out-Null }
@@ -75,4 +92,4 @@ foreach ($LinkPath in @((Join-Path $Desktop 'IDIOS.lnk'), (Join-Path $StartMenu 
     $Shortcut.Save()
 }
 Write-Host "Installed IDIOS local build to $InstallDir" -ForegroundColor Green
-Write-Host 'Desktop and Start Menu shortcuts created.'
+Write-Host 'Native desktop app, Desktop and Start Menu shortcuts installed.'
