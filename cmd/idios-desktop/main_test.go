@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -79,8 +80,35 @@ func TestProbeServiceRequiresHealthyJSONResponse(t *testing.T) {
 }
 
 func TestDesktopIconUsesEmbeddedIDIOSBrandMark(t *testing.T) {
-  signature := []byte{137, 80, 78, 71, 13, 10, 26, 10}
-  if len(idiosDesktopIcon) < len(signature) || !bytes.Equal(idiosDesktopIcon[:len(signature)], signature) {
-    t.Fatal("embedded desktop icon is not a valid PNG brand mark")
-  }
+	signature := []byte{137, 80, 78, 71, 13, 10, 26, 10}
+	if len(idiosDesktopIcon) < len(signature) || !bytes.Equal(idiosDesktopIcon[:len(signature)], signature) {
+		t.Fatal("embedded desktop icon is not a valid PNG brand mark")
+	}
+	if len(idiosTrayTemplateIcon) < len(signature) || !bytes.Equal(idiosTrayTemplateIcon[:len(signature)], signature) {
+		t.Fatal("derived macOS tray template is not a valid PNG")
+	}
+	template, err := png.Decode(bytes.NewReader(idiosTrayTemplateIcon))
+	if err != nil {
+		t.Fatalf("decode tray template: %v", err)
+	}
+	bounds := template.Bounds()
+	if _, _, _, alpha := template.At(bounds.Min.X, bounds.Min.Y).RGBA(); alpha != 0 {
+		t.Fatal("tray template must preserve the transparent background")
+	}
+	visible := 0
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			r, g, b, a := template.At(x, y).RGBA()
+			if a == 0 {
+				continue
+			}
+			visible++
+			if r != 0 || g != 0 || b != 0 {
+				t.Fatal("tray template must be monochrome black with an alpha mask")
+			}
+		}
+	}
+	if visible < 100 {
+		t.Fatalf("tray template contains only %d visible pixels", visible)
+	}
 }
