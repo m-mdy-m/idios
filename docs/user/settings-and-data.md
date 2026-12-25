@@ -34,7 +34,7 @@ The server listens on `127.0.0.1:43170` by default. It binds to the loopback int
 
 Open **Settings → Workspace → Workspace backup** and choose **Download backup**. IDIOS creates a consistent SQLite snapshot while the local engine is running and streams it to the browser. The temporary server-side file is held in a private directory and removed when the download stream closes.
 
-The snapshot includes workspace records and local repository files. Provider credentials remain encrypted at rest in SQLite, but the encryption key is stored outside the database and is **not** included in the backup. Keep the same `IDIOS_PROVIDER_ENCRYPTION_KEY` (or your configured provider-encryption key) separately in a secure password manager or secret store. Without that key, copied provider credentials cannot be decrypted after restoring the database.
+The snapshot includes SQLite workspace records and local repository file contents stored in the database. Files kept outside SQLite—such as the original Shelf PDF files in their library folders—are **not** copied by this database-only backup. Provider credentials remain encrypted at rest in SQLite, but the encryption key is stored outside the database and is **not** included in the backup. Keep the same `IDIOS_PROVIDER_ENCRYPTION_KEY` (or your configured provider-encryption key) separately in a secure password manager or secret store. Without that key, copied provider credentials cannot be decrypted after restoring the database.
 
 To restore a downloaded snapshot:
 
