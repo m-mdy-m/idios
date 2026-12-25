@@ -332,7 +332,7 @@ func (s *Store) CheckAIAgentCapability(ctx context.Context, agentID, capability,
 		}
 		decision = domain.AgentCapabilityDecision{
 			Allowed: allowed,
-			Reason: reason,
+			Reason:  reason,
 			GrantID: grantID,
 			AuditID: auditID,
 		}
