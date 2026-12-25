@@ -2512,6 +2512,17 @@ func discussionIsIndependentOpening(round int, hasPriorDebate bool, chairTurn bo
 
 // discussionFailureDiagnostic preserves actionable turn-level errors without allowing
 // a large or malformed set of failed turns to inflate a task's terminal error.
+// discussionHasFailedTurn reports failures from any round, even when the same
+// agent produced a successful contribution in an earlier round.
+func discussionHasFailedTurn(contributions []AgentContribution) bool {
+	for _, contribution := range contributions {
+		if contribution.Status == "failed" {
+			return true
+		}
+	}
+	return false
+}
+
 func discussionFailureDiagnostic(contributions []AgentContribution) string {
 	const (
 		maxReportedFailures = 5
@@ -2914,7 +2925,7 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 	if ctx.Err() != nil {
 		return result, ctx.Err()
 	}
-	if len(successful) < len(chosen) && !pausedForReader {
+	if (len(successful) < len(chosen) || discussionHasFailedTurn(result.Contributions)) && !pausedForReader {
 		result.Warnings = append(result.Warnings, "Some agents did not produce a usable contribution; the final synthesis uses successful contributions from the latest successful rounds.")
 	}
 	if req.SkipSynthesis {
