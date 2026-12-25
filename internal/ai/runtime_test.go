@@ -2713,8 +2713,7 @@ func discussionNotePreservesConsideredJudgments(content string) bool {
 	// paired ideas of order and system.
 	return strings.Contains(normalized, "moral") &&
 		strings.Contains(normalized, "consideration") &&
-		strings.Contains(normalized, "order") &&
-		strings.Contains(normalized, "system")
+		strings.Contains(normalized, "order and system")
 }
 
 func TestDiscussionNoteValidatorAcceptsGroundedJudgmentParaphrase(t *testing.T) {
