@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -75,4 +76,11 @@ func TestProbeServiceRequiresHealthyJSONResponse(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDesktopIconUsesEmbeddedIDIOSBrandMark(t *testing.T) {
+  signature := []byte{137, 80, 78, 71, 13, 10, 26, 10}
+  if len(idiosDesktopIcon) < len(signature) || !bytes.Equal(idiosDesktopIcon[:len(signature)], signature) {
+    t.Fatal("embedded desktop icon is not a valid PNG brand mark")
+  }
 }
