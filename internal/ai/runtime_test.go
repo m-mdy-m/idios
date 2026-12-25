@@ -2901,3 +2901,53 @@ func TestDeletingAgentAlsoDeletesItsMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteAgentRestoresProfileAndMemoriesWhenPersistenceFails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runtime.json")
+	manager, err := NewManager(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+
+	agent, err := manager.UpsertAgent(AgentDefinition{
+		ID: "custom-rollback-owner",
+		Name: "Rollback owner",
+		Role: "test agent",
+		Instructions: "Keep profile and memory intact if persistence fails.",
+		Tasks: []string{"chat"},
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	memory, err := manager.CreateAgentMemory(agent.ID, "A memory that must survive a failed delete.")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	blocker := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(blocker, []byte("file blocks directory creation"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager.path = filepath.Join(blocker, "runtime.json")
+	if err := manager.DeleteAgent(agent.ID); err == nil {
+		t.Fatal("DeleteAgent should report persistence failure")
+	}
+
+	found := false
+	for _, current := range manager.Agents() {
+		if current.ID == agent.ID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("agent profile was not restored after persistence failure")
+	}
+	memories := manager.AgentMemories(agent.ID)
+	if len(memories) != 1 || memories[0].ID != memory.ID {
+		t.Fatalf("agent memories were not restored after persistence failure: %#v", memories)
+	}
+	manager.path = path
+}

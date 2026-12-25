@@ -126,3 +126,25 @@ func TestUnknownOSReturnsExplicitError(t *testing.T) {
 		t.Fatalf("unsupported OS error = %v", err)
 	}
 }
+
+func TestAppleScriptEscapesQuotesAndBackslashesExactlyOnce(t *testing.T) {
+	input := `C:\temp "quoted"`
+	got := escapeAppleScript(input)
+	want := `C:\\temp \"quoted\"`
+	if got != want {
+		t.Fatalf("escapeAppleScript(%q) = %q, want %q", input, got, want)
+	}
+}
+
+func TestMacOSCommandPlanPreservesQuotedNotificationText(t *testing.T) {
+	plan, err := buildCommandPlan("darwin", `IDIOS "Desk"`, `A "quoted" reminder`, "", fakeLookPath(map[string]string{"osascript": "/usr/bin/osascript"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := plan.args[1]
+	for _, expected := range []string{`display notification "A \"quoted\" reminder"`, `with title "IDIOS \"Desk\""}`} {
+		if !strings.Contains(script, expected) {
+			t.Fatalf("AppleScript %q does not contain properly escaped %q", script, expected)
+		}
+	}
+}

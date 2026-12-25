@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Bot, BrainCircuit, ChevronRight, CirclePlus, MessageSquare, Plus, Save, Search, Send, ShieldCheck, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { Bot, BrainCircuit, ChevronRight, CirclePlus, MessageSquare, Pencil, Plus, Save, Search, Send, ShieldCheck, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { api, type AIAgent, type AIAgentMemory, type AIStatus, type AIRuntimeConfig } from '@/lib/api';
 import { READING_SKILLS } from '@/features/reading-skills';
 import { Badge, Button, Card, EmptyState, Field, LoadingState, PageHeading } from '@/design-system';
@@ -171,6 +171,10 @@ async function listContextSources(scope: Scope): Promise<ContextSource[]> {
   }
 }
 const STORAGE_KEY = 'idios.agent-workbench.v1';
+const MAX_LOCAL_CONVERSATIONS = 50;
+const MAX_MESSAGES_PER_CONVERSATION = 80;
+const MAX_MESSAGE_CHARACTERS = 12000;
+const MAX_LOCAL_HISTORY_CHARACTERS = 1_500_000;
 const scopes: { id: Scope; label: string; description: string }[] = [
   { id: 'workspace', label: 'Whole workspace', description: 'Workspace overview, repository, issue, project, and note summaries. Choose the sources to attach.' },
   { id: 'books', label: 'Books & Shelf', description: 'Select a Shelf book to attach its metadata, README, saved highlights, notes, and questions.' },
@@ -181,12 +185,38 @@ const scopes: { id: Scope; label: string; description: string }[] = [
 ];
 const nowISO = () => new Date().toISOString();
 const localID = (prefix: string) => prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+function boundedConversations(input: unknown): Conversation[] {
+  if (!Array.isArray(input)) return [];
+  const normalized = (input as unknown[])
+    .filter((item): item is Conversation => Boolean(item && typeof item === 'object'
+      && typeof (item as Conversation).id === 'string'
+      && typeof (item as Conversation).agent_id === 'string'
+      && Array.isArray((item as Conversation).messages)))
+    .map((item) => ({
+      ...item,
+      title: String(item.title || 'Conversation').slice(0, 72),
+      updated_at: typeof item.updated_at === 'string' ? item.updated_at : nowISO(),
+      messages: item.messages
+        .filter((message) => message && (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string')
+        .slice(-MAX_MESSAGES_PER_CONVERSATION)
+        .map((message) => ({ ...message, content: message.content.slice(0, MAX_MESSAGE_CHARACTERS) })),
+    }))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    .slice(0, MAX_LOCAL_CONVERSATIONS);
+
+  let serialized = JSON.stringify({ conversations: normalized });
+  while (serialized.length > MAX_LOCAL_HISTORY_CHARACTERS && normalized.length > 1) {
+    normalized.pop();
+    serialized = JSON.stringify({ conversations: normalized });
+  }
+  return normalized;
+}
 function readConversations(): Conversation[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const value = JSON.parse(raw) as { conversations?: unknown };
-    return Array.isArray(value.conversations) ? value.conversations as Conversation[] : [];
+    return boundedConversations(value.conversations);
   } catch { return []; }
 }
 function skillPrompt(ids: string[]): string {
@@ -245,6 +275,8 @@ export function AgentsPage() {
   const [attachingContext, setAttachingContext] = useState(false);
   const [message, setMessage] = useState('');
   const [memoryDraft, setMemoryDraft] = useState('');
+  const [editingMemoryID, setEditingMemoryID] = useState('');
+  const [editingMemoryContent, setEditingMemoryContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -255,14 +287,13 @@ export function AgentsPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([api.aiAgents(), api.aiStatus(), api.aiConfig(), api.aiAgentMemories()])
-      .then(([nextAgents, nextStatus, nextConfig, nextMemories]) => {
+    Promise.all([api.aiAgents(), api.aiStatus(), api.aiConfig()])
+      .then(([nextAgents, nextStatus, nextConfig]) => {
         if (!active) return;
         const safeAgents = Array.isArray(nextAgents) ? nextAgents : [];
         setAgents(safeAgents);
         setStatus(nextStatus);
         setConfig(nextConfig);
-        setMemories(Array.isArray(nextMemories) ? nextMemories : []);
         const first = safeAgents.find((item) => item.enabled) ?? safeAgents[0];
         if (first) {
           setSelectedAgentID(first.id);
@@ -275,8 +306,28 @@ export function AgentsPage() {
   }, []);
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ conversations })); }
-    catch { setNotice('Browser storage is full or unavailable. Conversation history may not persist in this browser profile.'); }
+    if (!selectedAgentID) {
+      setMemories([]);
+      return;
+    }
+    let active = true;
+    setMemories([]);
+    api.aiAgentMemories(selectedAgentID)
+      .then((items) => { if (active) setMemories(Array.isArray(items) ? items : []); })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : 'Could not load this agent memory.');
+      });
+    return () => { active = false; };
+  }, [selectedAgentID]);
+
+  useEffect(() => {
+    const bounded = boundedConversations(conversations);
+    const trimmed = bounded.length !== conversations.length
+      || bounded.some((item, index) => item.messages.length !== conversations[index]?.messages.length);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ conversations: bounded }));
+      if (trimmed) setNotice('Older conversation history was trimmed to keep browser storage bounded.');
+    } catch { setNotice('Browser storage is unavailable. Conversation history may not persist in this browser profile.'); }
   }, [conversations]);
 
   const selectedAgent = agents.find((item) => item.id === selectedAgentID) ?? null;
@@ -380,6 +431,22 @@ export function AgentsPage() {
       setError(cause instanceof Error ? cause.message : 'Could not delete this agent memory.');
     }
   }
+  function beginEditMemory(item: AIAgentMemory) {
+    setEditingMemoryID(item.id);
+    setEditingMemoryContent(item.content);
+  }
+  async function saveMemoryEdit() {
+    if (!editingMemoryID || !editingMemoryContent.trim()) return;
+    setSaving(true); setError('');
+    try {
+      const updated = await api.updateAIAgentMemory(editingMemoryID, editingMemoryContent.trim());
+      setMemories((current) => current.map((item) => item.id === updated.id ? updated : item));
+      setEditingMemoryID(''); setEditingMemoryContent('');
+      setNotice('Agent memory note updated.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not update this agent memory.');
+    } finally { setSaving(false); }
+  }
   async function browseContext() {
     setLoadingContext(true); setError(''); setNotice('');
     setContextSources([]); setSelectedContextIDs([]);
@@ -435,7 +502,7 @@ export function AgentsPage() {
   }
   async function send(event: FormEvent) {
     event.preventDefault();
-    const text = message.trim();
+    const text = message.trim().slice(0, MAX_MESSAGE_CHARACTERS);
     if (!text || !selectedAgent || busy) return;
     if (!selectedAgent.enabled) { setError("This agent is disabled. Enable it before starting a conversation."); return; }
     const targets = runMode === 'panel' ? selectedPanelAgents : [selectedAgent];
@@ -460,7 +527,7 @@ export function AgentsPage() {
     try {
       if (runMode === 'single') {
         const response = await api.aiChatStream(chatRequest(selectedAgent, existing?.messages ?? [], text), (delta) => {
-          setConversationMessages(id, (items) => items.map((item) => item.id === assistantID ? { ...item, content: item.content + delta } : item));
+          setConversationMessages(id, (items) => items.map((item) => item.id === assistantID ? { ...item, content: (item.content + delta).slice(0, MAX_MESSAGE_CHARACTERS) } : item));
         }, controller.signal);
         if (!response.content.trim()) throw new Error('The model completed without returning an answer.');
       } else {
@@ -468,7 +535,7 @@ export function AgentsPage() {
           try {
             let content = '';
             await api.aiChatStream(chatRequest(agent, existing?.messages ?? [], text), (delta) => { content += delta; }, controller.signal);
-            return { name: agent.name, content: content.trim(), error: '' };
+            return { name: agent.name, content: content.trim().slice(0, MAX_MESSAGE_CHARACTERS), error: '' };
           } catch (cause) {
             return { name: agent.name, content: '', error: cause instanceof Error ? cause.message : 'Agent request failed.' };
           }
@@ -574,7 +641,15 @@ export function AgentsPage() {
           <div className="agents-panel-heading"><div><span className="eyebrow">LONG-TERM CONTEXT</span><h2>Agent memory</h2></div><Badge tone="neutral">{activeMemories.length}</Badge></div>
           <p>Keep concise facts, preferences, project decisions, and unresolved questions in the local AI Runtime so this agent can recall them in later sessions.</p>
           <form onSubmit={addMemory} className="agents-memory-form"><textarea rows={4} value={memoryDraft} onChange={(event) => setMemoryDraft(event.target.value)} placeholder="A decision, useful fact, or ongoing thread to remember…" disabled={!selectedAgent} /><Button className="agents-button--small agents-button--block" type="submit" disabled={!selectedAgent || !memoryDraft.trim()}><Plus size={14} /> Save memory</Button></form>
-          <div className="agents-memory-list">{activeMemories.map((item) => <article className="agents-memory-item" key={item.id}><p>{item.content}</p><div><small>{new Date(item.created_at).toLocaleDateString()}</small><button type="button" onClick={() => removeMemory(item.id)} aria-label="Delete memory note"><Trash2 size={13} /></button></div></article>)}{!activeMemories.length && <p className="agents-memory-empty">No memory notes yet. Save a decision or important context to carry it into the next conversation.</p>}</div>
+          <div className="agents-memory-list">{activeMemories.map((item) => <article className="agents-memory-item" key={item.id}>
+            {editingMemoryID === item.id ? <>
+              <textarea rows={4} value={editingMemoryContent} onChange={(event) => setEditingMemoryContent(event.target.value)} maxLength={4000} aria-label="Edit agent memory note" />
+              <div><small>{new Date(item.created_at).toLocaleDateString()}</small><button type="button" onClick={() => void saveMemoryEdit()} aria-label="Save memory note" disabled={saving}><Save size={13} /></button><button type="button" onClick={() => { setEditingMemoryID(''); setEditingMemoryContent(''); }} aria-label="Cancel memory edit"><X size={13} /></button></div>
+            </> : <>
+              <p>{item.content}</p>
+              <div><small>{new Date(item.created_at).toLocaleDateString()}</small><button type="button" onClick={() => beginEditMemory(item)} aria-label="Edit memory note"><Pencil size={13} /></button><button type="button" onClick={() => void removeMemory(item.id)} aria-label="Delete memory note"><Trash2 size={13} /></button></div>
+            </>}
+          </article>)}{!activeMemories.length && <p className="agents-memory-empty">No memory notes yet. Save a decision or important context to carry it into the next conversation.</p>}</div>
         </Card>
         <Card className="agents-runtime-card"><div className="agents-panel-heading"><div><span className="eyebrow">RUNTIME</span><h2>Execution status</h2></div><Badge tone={status ? 'green' : 'neutral'}>{status ? status.mode : 'Unavailable'}</Badge></div><div className="agents-runtime-stat"><span>Providers</span><strong>{status?.providers?.filter((item) => item.enabled).length ?? 0}</strong></div><div className="agents-runtime-stat"><span>Models discovered</span><strong>{status?.models?.length ?? 0}</strong></div><div className="agents-runtime-stat"><span>Running tasks</span><strong>{status?.running_tasks ?? 0}</strong></div><div className="agents-runtime-stat"><span>Queued tasks</span><strong>{status?.queued_tasks ?? 0}</strong></div><a href="/settings/ai">Manage AI Runtime <ChevronRight size={13} /></a></Card>
       </aside>
