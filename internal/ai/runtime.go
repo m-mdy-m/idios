@@ -3044,8 +3044,9 @@ func discussionQualityWarnings(content string, allowedSources map[string]bool, p
 	if words := len(strings.Fields(trimmed)); words > maxWords {
 		warnings = append(warnings, fmt.Sprintf("This contribution is complete but exceeds the %d-word style budget (%d words); the text was preserved rather than discarded.", maxWords, words))
 	}
-	needsCitation := discussionAnswerNeedsCitation(trimmed) || agentID == "reader"
-	if len(passages) > 0 && len(allowedSources) > 0 && !sourceMarker.MatchString(trimmed) && needsCitation && !evidenceLimitationCue.MatchString(trimmed) {
+	needsCitation := discussionAnswerNeedsCitation(trimmed) ||
+		(agentID == "reader" && !evidenceLimitationCue.MatchString(trimmed))
+	if len(passages) > 0 && len(allowedSources) > 0 && !sourceMarker.MatchString(trimmed) && needsCitation {
 		warnings = append(warnings, "This contribution was retained after repair, but it lacks an exact source marker. Treat claims about the supplied text as unverified until another agent grounds them.")
 	}
 	if peerProblem := discussionPeerResponseProblem(trimmed, previous, agentID, finalTurn); peerProblem != "" {
@@ -3077,12 +3078,12 @@ func discussionResponseProblem(content string, allowedSources map[string]bool, h
 }
 
 var sourceClaimCue = regexp.MustCompile(`(?i)\b(?:the|this|that|these|those)\s+(?:passage|text|page|excerpt|author|book|theory|argument|section|chapter)\b|\b(?:according to|as stated in|the author (?:says|argues|claims|emphasizes|discusses)|the passage (?:says|argues|claims|emphasizes|discusses|shows|suggests)|the text (?:says|argues|claims|emphasizes|discusses|shows|suggests)|the page (?:says|shows|mentions|discusses|suggests)|explicitly states|the book (?:argues|claims|emphasizes|discusses|presents))\b`)
-var evidenceLimitationCue = regexp.MustCompile(`(?i)\b(?:i|we)\s+(?:cannot|can't|can not|do not know whether|can't determine|cannot determine|can't verify|cannot verify|can't infer|cannot infer|can't conclude|cannot conclude|can't identify|cannot identify|can't find|cannot find|don't see|do not see|don't find|do not find)\b|\b(?:not enough|insufficient)\s+(?:evidence|context|information|basis)\b|\bno (?:direct |clear |grounded )?connection\b|\b(?:from|within) the (?:supplied|available|current) (?:page|passage|excerpt|context)(?: alone)?\b|\bthe supplied context does not establish\b|\bnot established by the (?:supplied|available|current) (?:text|passage|context)\b`)
+var evidenceLimitationCue = regexp.MustCompile(`(?i)\b(?:i|we)\s+(?:cannot|can't|can not|do not know whether|can't determine|cannot determine|can't verify|cannot verify|can't infer|cannot infer|can't conclude|cannot conclude|can't identify|cannot identify|can't find|cannot find|don't see|do not see|don't find|do not find)\b|\b(?:one|a single)\s+page\s+(?:is\s+)?not\s+enough\s+to\s+(?:assess|judge|evaluate|determine)\b|\b(?:not enough|insufficient)\s+(?:evidence|context|information|basis)\b|\bno (?:direct |clear |grounded )?connection\b|\b(?:from|within) the (?:supplied|available|current) (?:page|passage|excerpt|context)(?: alone)?\b|\bthe supplied context does not establish\b|\bnot established by the (?:supplied|available|current) (?:text|passage|context)\b`)
 
 func discussionAnswerNeedsCitation(content string) bool {
-	if evidenceLimitationCue.MatchString(content) {
-		return false
-	}
+	// A transparent limitation must not hide a separate factual claim about the
+	// supplied text in the same response. Pure limitation statements are excluded
+	// naturally because they do not match sourceClaimCue.
 	return sourceClaimCue.MatchString(content)
 }
 
@@ -3212,7 +3213,7 @@ func ensureRequiredDiscussionSourceMarker(content string, passages []ContextPass
 	// a substantive page claim, so attach its exact marker even for compact agents
 	// that repeatedly forget the citation rule. Pure peer-logic critiques and
 	// transparent evidence limitations remain uncited.
-	requiresMarker := discussionAnswerNeedsCitation(trimmed)
+	requiresMarker := discussionAnswerNeedsCitation(trimmed) && !evidenceLimitationCue.MatchString(trimmed)
 	if agentID == "evidence-auditor" || (agentID == "discussion-chair" && finalTurn) {
 		requiresMarker = true
 	}
