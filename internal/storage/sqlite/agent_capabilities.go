@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	capabilityAuditSecretPattern = regexp.MustCompile(`(?i)(authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|password|secret)([[:space:]]*[:=][[:space:]]*)("[^"]*"|'[^']*'|[^[:space:]&,;]+)`)
+	capabilityAuditSecretPattern = regexp.MustCompile(`(?i)(authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|password|secret)["']?([[:space:]]*[:=][[:space:]]*)("[^"]*"|'[^']*'|[^[:space:]&,;}]+)`)
 	capabilityAuditBearerPattern = regexp.MustCompile(`(?i)Bearer[[:space:]]+[A-Za-z0-9._~+/-]+=*`)
 	capabilityAuditURLPattern    = regexp.MustCompile(`(?i)https?://[^[:space:]"'<>]+`)
 )
