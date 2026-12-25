@@ -21,7 +21,10 @@ var (
 	errMimiWorkspaceBrokerUnavailable  = errors.New("Mimi workspace broker grant is no longer available")
 )
 
-const mimiWorkspaceBrokerSessionTTL = 12 * time.Hour
+const (
+	mimiWorkspaceBrokerSessionTTL = 12 * time.Hour
+	maxMimiWorkspaceBrokerSessions = 256
+)
 
 type mimiWorkspaceBrokerSession struct {
 	sessionID string
@@ -43,7 +46,7 @@ type mimiWorkspaceBrokerCredentials struct {
 // only this loopback origin, the session ID, and the scoped bearer token.
 func (s *Server) createMimiWorkspaceBrokerSession(sessionID string) (mimiWorkspaceBrokerCredentials, error) {
 	sessionID = strings.TrimSpace(sessionID)
-	if sessionID == "" || len(sessionID) > 128 || strings.ContainsAny(sessionID, "/\\\\?#") {
+	if !validMimiWorkspaceBrokerSessionID(sessionID) {
 		return mimiWorkspaceBrokerCredentials{}, errors.New("a valid Mimi broker session ID is required")
 	}
 
@@ -78,15 +81,24 @@ func (s *Server) createMimiWorkspaceBrokerSession(sessionID string) (mimiWorkspa
 	}
 	token := base64.RawURLEncoding.EncodeToString(randomToken[:])
 	hash := sha256.Sum256([]byte(token))
-	expiresAt := time.Now().UTC().Add(mimiWorkspaceBrokerSessionTTL)
+	now := time.Now().UTC()
+	expiresAt := now.Add(mimiWorkspaceBrokerSessionTTL)
 
 	s.mimiBrokerMu.Lock()
 	defer s.mimiBrokerMu.Unlock()
 	if s.mimiBrokerSessions == nil {
 		s.mimiBrokerSessions = make(map[string]mimiWorkspaceBrokerSession)
 	}
+	for id, session := range s.mimiBrokerSessions {
+		if !now.Before(session.expiresAt) {
+			delete(s.mimiBrokerSessions, id)
+		}
+	}
 	if _, exists := s.mimiBrokerSessions[sessionID]; exists {
 		return mimiWorkspaceBrokerCredentials{}, errors.New("a Mimi workspace broker session with this ID already exists")
+	}
+	if len(s.mimiBrokerSessions) >= maxMimiWorkspaceBrokerSessions {
+		return mimiWorkspaceBrokerCredentials{}, errors.New("too many active Mimi workspace broker sessions")
 	}
 	s.mimiBrokerSessions[sessionID] = mimiWorkspaceBrokerSession{
 		sessionID: sessionID, grantID: cfg.GrantID, tokenHash: hash, expiresAt: expiresAt,
@@ -95,6 +107,19 @@ func (s *Server) createMimiWorkspaceBrokerSession(sessionID string) (mimiWorkspa
 		SessionID: sessionID, GrantID: cfg.GrantID, Endpoint: endpoint,
 		Token: token, ExpiresAt: expiresAt,
 	}, nil
+}
+
+func validMimiWorkspaceBrokerSessionID(value string) bool {
+	if value == "" || len(value) > 128 || value == "." || value == ".." {
+		return false
+	}
+	for _, char := range value {
+		if !((char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
+			(char >= '0' && char <= '9') || char == '-' || char == '_' || char == '.') {
+			return false
+		}
+	}
+	return true
 }
 
 // revokeMimiWorkspaceBrokerSession invalidates one session token immediately.
@@ -134,7 +159,7 @@ func (s *Server) withMimiBrokerWorkspace(sessionID, bearer string, operation fun
 
 	s.mimiBrokerMu.Lock()
 	session, exists := s.mimiBrokerSessions[sessionID]
-	if exists && time.Now().UTC().After(session.expiresAt) {
+	if exists && !time.Now().UTC().Before(session.expiresAt) {
 		delete(s.mimiBrokerSessions, sessionID)
 		exists = false
 	}
@@ -170,7 +195,7 @@ func (s *Server) revokeMimiBrokerSession(w http.ResponseWriter, r *http.Request)
 	s.mimiBrokerMu.Lock()
 	defer s.mimiBrokerMu.Unlock()
 	session, exists := s.mimiBrokerSessions[sessionID]
-	if !exists || time.Now().UTC().After(session.expiresAt) || subtle.ConstantTimeCompare(hash[:], session.tokenHash[:]) != 1 {
+	if !exists || !time.Now().UTC().Before(session.expiresAt) || subtle.ConstantTimeCompare(hash[:], session.tokenHash[:]) != 1 {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "workspace broker token is invalid or expired"})
 		return
 	}
