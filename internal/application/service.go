@@ -69,6 +69,7 @@ func New(store ports.Store) *Service {
 		SettingsService:         &SettingsService{store: store},
 		PlanService:             &PlanService{store: store},
 		ShelfService:            shelf,
+		WorkspaceBackupService:  &WorkspaceBackupService{store: store},
 	}
 }
 
