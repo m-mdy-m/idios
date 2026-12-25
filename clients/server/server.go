@@ -477,6 +477,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/mimi/broker/{session}/tree", s.mimiBrokerTree)
 	mux.HandleFunc("GET /api/mimi/broker/{session}/file", s.mimiBrokerFile)
 	mux.HandleFunc("GET /api/mimi/broker/{session}/search", s.mimiBrokerSearch)
+	mux.HandleFunc("DELETE /api/mimi/broker/{session}", s.revokeMimiBrokerSession)
 	mux.HandleFunc("GET /api/ai/agent-memories", s.listAIAgentMemories)
 	mux.HandleFunc("POST /api/ai/agent-memories", s.createAIAgentMemory)
 	mux.HandleFunc("PUT /api/ai/agent-memories/{id}", s.updateAIAgentMemory)
