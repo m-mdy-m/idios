@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"io"
 	"idios/internal/domain"
 	"time"
 )
