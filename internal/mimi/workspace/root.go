@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
