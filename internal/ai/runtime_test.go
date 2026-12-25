@@ -836,18 +836,22 @@ func TestDiscussionStyleBudgetIsWarningRatherThanHardFailure(t *testing.T) {
 func TestRequiredDiscussionSourceMarkerUsesOnlyOneSuppliedPassage(t *testing.T) {
 	passage := []ContextPassage{{ID: "rawls-page-21", Page: 21, Text: "Chapters IV–VIII are not peripheral."}}
 	content := "The author explicitly rejects calling Chapters IV–VIII peripheral."
-	got := ensureRequiredDiscussionSourceMarker(content, passage, "evidence-auditor", false)
-	if !strings.HasSuffix(got, "[source:rawls-page-21]") {
-		t.Fatalf("single supplied passage was not attached as an exact source marker: %q", got)
+	for _, agentID := range []string{"reader", "tutor", "steelman", "evidence-auditor", "discussion-chair"} {
+		got := ensureRequiredDiscussionSourceMarker(content, passage, agentID, agentID == "discussion-chair")
+		if !strings.HasSuffix(got, "[source:rawls-page-21]") {
+			t.Fatalf("%s text claim was not attached to the sole supplied source marker: %q", agentID, got)
+		}
 	}
 	withQuestion := ensureRequiredDiscussionSourceMarker(content+" Question for you: Which reading follows?", passage, "discussion-chair", true)
 	if strings.Index(withQuestion, "[source:rawls-page-21]") > strings.Index(withQuestion, "Question for you:") {
 		t.Fatalf("source marker should qualify the conclusion before the reader question: %q", withQuestion)
 	}
-	if got := ensureRequiredDiscussionSourceMarker(content, append(passage, ContextPassage{ID: "page-22", Text: "Other text."}), "evidence-auditor", false); got != content {
+	multiplePassages := append(passage, ContextPassage{ID: "page-22", Text: "Other text."})
+	if got := ensureRequiredDiscussionSourceMarker(content, multiplePassages, "tutor", false); got != content {
 		t.Fatalf("multiple passages must not receive an arbitrary citation: %q", got)
 	}
-	if got := ensureRequiredDiscussionSourceMarker("I cannot verify that claim from the supplied page.", passage, "reader", false); got != "I cannot verify that claim from the supplied page." {
+	limitation := "I cannot verify that claim from the supplied page."
+	if got := ensureRequiredDiscussionSourceMarker(limitation, passage, "tutor", false); got != limitation {
 		t.Fatalf("transparent limitation should not receive an automatic citation: %q", got)
 	}
 }
