@@ -60,37 +60,48 @@ func TestRPCEngineRequiresSandboxLauncher(t *testing.T) {
 	}
 }
 
-func TestRPCEnginePassesExplicitFilesystemEnvironmentAndNetworkPolicy(t *testing.T) {
-	spec := engineSpec(t)
+func TestRPCEnginePassesOnlyPrivateAndDistributionFilesystems(t *testing.T) {
+	spec, runtime := engineSpec(t)
 	process := newFakeProcess()
 	launcher := &fakeLauncher{process: process}
-	runtime := &RPCEngine{BinaryPath: filepath.Join(spec.DistributionRoot, "nodecode.exe"), DistributionRoot: spec.DistributionRoot, Launcher: launcher}
+	runtime.Launcher = launcher
 	session, err := runtime.OpenSession(context.Background(), spec)
 	if err != nil { t.Fatalf("OpenSession: %v", err) }
 	defer session.Close()
 
 	if !launcher.called { t.Fatal("sandbox launcher was not called") }
 	launch := launcher.spec
-	if !launch.WorkspaceReadOnly || !launch.NoHostHome || !launch.NoHostCredentials || !launch.NoUnapprovedMounts {
+	if !launch.NoHostHome || !launch.NoHostCredentials || !launch.NoUnapprovedMounts || launch.RawWorkspaceMounted {
 		t.Fatalf("unsafe sandbox contract: %+v", launch)
 	}
-	if launch.NetworkPolicy != "deny-by-default" || len(launch.AllowedNetworkDestinations) != 0 {
-		t.Fatalf("default network policy must deny all destinations: %+v", launch)
+	if launch.NetworkPolicy != "loopback-brokers-only" || len(launch.AllowedNetworkDestinations) != 2 {
+		t.Fatalf("expected only two loopback services to be reachable: %+v", launch)
 	}
-	if len(launch.Filesystem) != 3 ||
+	if len(launch.Filesystem) != 2 ||
 		!launch.Filesystem[0].ReadOnly || launch.Filesystem[0].ReadWrite ||
-		!launch.Filesystem[1].ReadOnly || launch.Filesystem[1].ReadWrite ||
-		!launch.Filesystem[2].ReadWrite || launch.Filesystem[2].ReadOnly {
+		!launch.Filesystem[1].ReadWrite || launch.Filesystem[1].ReadOnly {
 		t.Fatalf("unexpected filesystem grants: %+v", launch.Filesystem)
+	}
+	if launch.Filesystem[0].Path != runtime.DistributionRoot || launch.Filesystem[1].Path != spec.PrivateHome {
+		t.Fatalf("unexpected filesystem roots: %+v", launch.Filesystem)
+	}
+	if launch.WorkingDirectory != spec.PrivateHome {
+		t.Fatalf("Nodecode working directory = %q, want private home %q", launch.WorkingDirectory, spec.PrivateHome)
 	}
 	if launch.Environment["NODECODE_HOME"] != spec.PrivateHome || launch.Environment["HOME"] != spec.PrivateHome {
 		t.Fatalf("private Nodecode home missing from explicit environment: %+v", launch.Environment)
 	}
+	if launch.Environment["MIMI_WORKSPACE_GRANT_ID"] != spec.WorkspaceGrantID ||
+		launch.Environment["MIMI_WORKSPACE_BROKER_TOKEN"] != spec.WorkspaceBrokerToken ||
+		launch.Environment["MIMI_WORKSPACE_BROKER"] != spec.WorkspaceBrokerEndpoint ||
+		launch.Environment["NODECODE_ENDPOINT"] != spec.ModelProxyEndpoint {
+		t.Fatalf("scoped broker/model proxy environment missing: %+v", launch.Environment)
+	}
 	if _, leaked := launch.Environment["PATH"]; leaked {
 		t.Fatalf("host PATH must not be inherited by default: %+v", launch.Environment)
 	}
-	if launch.WorkingDirectory != launch.WorkspaceRoot || launch.WorkspaceRoot == "" {
-		t.Fatalf("unexpected workspace working directory: %+v", launch)
+	if launch.RawWorkspaceMounted {
+		t.Fatal("the raw user workspace must never be mounted into Nodecode eval")
 	}
 	if len(launch.Arguments) != 4 || launch.Arguments[0] != "rpc" || launch.Arguments[1] != spec.ID || launch.Arguments[2] != "--store" {
 		t.Fatalf("Nodecode arguments = %#v", launch.Arguments)
@@ -118,64 +129,55 @@ func TestRPCEnginePassesExplicitFilesystemEnvironmentAndNetworkPolicy(t *testing
 	if err := session.Close(); err != nil { t.Fatalf("Close: %v", err) }
 }
 
-func TestRPCEngineRejectsRelativeWorkspaceOrDistributionPaths(t *testing.T) {
-	spec := engineSpec(t)
+func TestRPCEngineRejectsRelativeDistributionPaths(t *testing.T) {
+	spec, runtime := engineSpec(t)
 	launcher := &fakeLauncher{process: newFakeProcess()}
-	runtime := &RPCEngine{BinaryPath: filepath.Join(spec.DistributionRoot, "nodecode.exe"), DistributionRoot: spec.DistributionRoot, Launcher: launcher}
-	spec.WorkspaceRoot = "relative/workspace"
+	runtime.Launcher = launcher
+	runtime.DistributionRoot = "relative/distribution"
 	if _, err := runtime.OpenSession(context.Background(), spec); err == nil || !strings.Contains(err.Error(), "must be absolute") {
 		t.Fatalf("OpenSession error = %v, want absolute path validation", err)
-	}
-	if launcher.called { t.Fatal("sandbox was launched for an invalid path") }
-	spec.WorkspaceRoot = t.TempDir()
-	spec.DistributionRoot = "relative/distribution"
-	if _, err := runtime.OpenSession(context.Background(), spec); err == nil || !strings.Contains(err.Error(), "must be absolute") {
-		t.Fatalf("OpenSession distribution error = %v, want absolute path validation", err)
 	}
 	if launcher.called { t.Fatal("sandbox was launched for an invalid distribution path") }
 }
 
 func TestRPCEngineRequiresStoreInsidePrivateHome(t *testing.T) {
-	spec := engineSpec(t)
+	spec, runtime := engineSpec(t)
 	spec.StorePath = filepath.Join(t.TempDir(), "outside.sqlite")
 	launcher := &fakeLauncher{process: newFakeProcess()}
-	runtime := &RPCEngine{BinaryPath: filepath.Join(spec.DistributionRoot, "nodecode.exe"), DistributionRoot: spec.DistributionRoot, Launcher: launcher}
+	runtime.Launcher = launcher
 	if _, err := runtime.OpenSession(context.Background(), spec); err == nil || !strings.Contains(err.Error(), "inside its private home") {
 		t.Fatalf("OpenSession store path error = %v", err)
 	}
 	if launcher.called { t.Fatal("sandbox was launched for an out-of-home store path") }
 }
 
-func TestRPCEngineValidatesNetworkDestinationOrigins(t *testing.T) {
-	for _, destination := range []string{
-		"https://api.example.com",
-		"https://api.example.com/v1",
-		"https://user:pass@example.com",
-		"http://example.com",
-		"https://api.example.com?key=secret",
-	} {
-		if err := validateNetworkDestinations([]string{destination}); err == nil {
-			t.Fatalf("validateNetworkDestinations(%q) unexpectedly succeeded", destination)
+func TestRPCEngineRequiresBrokerAndProxyEndpointsToBeLoopback(t *testing.T) {
+	spec, runtime := engineSpec(t)
+	for _, bad := range []string{"https://api.example.com", "http://192.0.2.10:43170", "http://localhost:43170/path", "http://user:pass@127.0.0.1:43170"} {
+		spec.WorkspaceBrokerEndpoint = bad
+		launcher := &fakeLauncher{process: newFakeProcess()}
+		runtime.Launcher = launcher
+		if _, err := runtime.OpenSession(context.Background(), spec); err == nil {
+			t.Fatalf("OpenSession with untrusted broker %q unexpectedly succeeded", bad)
 		}
-	}
-	for _, destination := range []string{"https://api.example.com", "http://127.0.0.1:11434"} {
-		if err := validateNetworkDestinations([]string{destination}); err != nil {
-			t.Fatalf("validateNetworkDestinations(%q): %v", destination, err)
-		}
+		if launcher.called { t.Fatalf("sandbox was launched with untrusted broker %q", bad) }
 	}
 }
 
-func engineSpec(t *testing.T) engine.SessionSpec {
+func engineSpec(t *testing.T) (engine.SessionSpec, *RPCEngine) {
 	t.Helper()
-	root := t.TempDir()
 	dist := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dist, "nodecode.exe"), []byte("binary"), 0o600); err != nil { t.Fatal(err) }
+	binary := filepath.Join(dist, "nodecode.exe")
+	if err := os.WriteFile(binary, []byte("binary"), 0o600); err != nil { t.Fatal(err) }
 	privateHome := t.TempDir()
-	return engine.SessionSpec{
+	spec := engine.SessionSpec{
 		ID: "mimi-test-session",
-		WorkspaceRoot: root,
-		DistributionRoot: dist,
+		WorkspaceGrantID: "workspace-grant-1",
+		WorkspaceBrokerEndpoint: "http://127.0.0.1:43171",
+		WorkspaceBrokerToken: "scoped-session-token",
+		ModelProxyEndpoint: "http://127.0.0.1:43172",
 		PrivateHome: privateHome,
 		StorePath: filepath.Join(privateHome, "store.sqlite"),
 	}
+	return spec, &RPCEngine{BinaryPath: binary, DistributionRoot: dist}
 }
