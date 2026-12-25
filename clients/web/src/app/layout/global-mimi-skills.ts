@@ -22,8 +22,21 @@ export const MAX_CUSTOM_MIMI_SKILL_DESCRIPTION = 180;
 export const MAX_CUSTOM_MIMI_SKILL_CONTENT = 4000;
 export const MAX_CUSTOM_MIMI_SKILL_CONTEXT = 14000;
 
-const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 const CUSTOM_SKILL_ID = /^custom-[a-z0-9-]{8,80}$/;
+
+function stripControlCharacters(value: string): string {
+  let cleaned = '';
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    const isDisallowedControl = (code >= 0 && code <= 8)
+      || code === 11
+      || code === 12
+      || (code >= 14 && code <= 31)
+      || code === 127;
+    if (!isDisallowedControl) cleaned += value.charAt(index);
+  }
+  return cleaned;
+}
 
 function storageOrNull(storage?: StorageLike): StorageLike | null {
   if (storage) return storage;
@@ -36,7 +49,7 @@ function storageOrNull(storage?: StorageLike): StorageLike | null {
 
 function cleanText(value: unknown, maxLength: number): string {
   return typeof value === 'string'
-    ? value.replace(CONTROL_CHARACTERS, '').replace(/\r\n?/g, '\n').trim().slice(0, maxLength)
+    ? stripControlCharacters(value).replace(/\r\n?/g, '\n').trim().slice(0, maxLength)
     : '';
 }
 
