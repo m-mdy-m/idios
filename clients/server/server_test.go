@@ -751,3 +751,73 @@ func TestLocalGitAPIUsesRealOfflineWorkingCopy(t *testing.T) {
 		t.Fatalf("read local Git commit history status/body = %d/%s", log.Code, log.Body.String())
 	}
 }
+
+
+func TestRetryDesktopNotificationDeliveryEndpointRequeuesFailedNotification(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "notification-delivery-api.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	item, err := store.CreateNotification(ctx, "Reminder", "Retry via API", "warning")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.QueueDesktopNotification(ctx, item.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	startedAt := time.Now().UTC().Add(time.Second)
+	if err := store.BeginDesktopNotificationDelivery(ctx, item.ID, startedAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FailDesktopNotificationDelivery(ctx, item.ID, "native adapter unavailable", startedAt.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(application.New(store), Options{
+		Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}},
+	})
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43170/api/notifications/"+item.ID+"/desktop-delivery/retry", strings.NewReader("{}"))
+	response := httptest.NewRecorder()
+	s.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("POST desktop delivery retry status = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	var payload map[string]string
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode retry response: %v", err)
+	}
+	if payload["status"] != "queued" {
+		t.Fatalf("retry response = %#v, want queued", payload)
+	}
+
+	items, err := store.ListNotifications(ctx, 10)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("ListNotifications = %+v err=%v", items, err)
+	}
+	if items[0].DesktopDeliveryStatus != "pending" || items[0].DesktopDeliveryRetryCount != 0 ||
+		items[0].DesktopDeliveryError != "" || len(items[0].DesktopDeliveryHistory) != 1 ||
+		items[0].DesktopDeliveryHistory[0].Outcome != "failed" {
+		t.Fatalf("manual retry did not retain history and reset retry state: %+v", items[0])
+	}
+}
+
+func TestRetryDesktopNotificationDeliveryEndpointRejectsUnknownNotification(t *testing.T) {
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "notification-delivery-api-missing.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	s := New(application.New(store), Options{
+		Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}},
+	})
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43170/api/notifications/missing/desktop-delivery/retry", strings.NewReader("{}"))
+	response := httptest.NewRecorder()
+	s.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("POST missing desktop delivery retry status = %d, want 404: %s", response.Code, response.Body.String())
+	}
+}
