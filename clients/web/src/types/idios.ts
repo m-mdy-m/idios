@@ -365,6 +365,7 @@ export interface ScheduledJob { id: string; name: string; description?: string; 
 export interface Branch { id: string; repository_id: string; name: string; is_default: boolean; base_branch_id?: string; created_at: string; updated_at: string }
 export interface CompletionRecord { id: string; repository_id: string; repository_name?: string; branch_id: string; branch_name?: string; issue_id: string; issue_number: number; pull_request_id: string; summary: string; sequence: number; created_at: string; commit_hash?: string }
 export interface RepositoryFile { id: string; repository_id: string; path: string; content: string; updated_at: string; updated_in_completion_id?: string }
+export interface RepositoryFileMetadata { id: string; repository_id: string; path: string; size: number; updated_at: string; updated_in_completion_id?: string }
 export interface RepositoryTag { id: string; repository_id: string; repository_name?: string; name: string; message: string; completion_sequence: number; completion_id?: string; previous_tag_id?: string; previous_tag_name?: string; created_at: string; file_count?: number }
 export interface TagFileChange { path: string; status: 'added' | 'modified' | 'deleted' | string; previous_content?: string; content?: string }
 export interface RepositoryTagComparison { tag: RepositoryTag; previous_tag: string; changes: TagFileChange[]; history: CompletionRecord[] }
