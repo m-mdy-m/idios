@@ -5,6 +5,11 @@ import { api, type AIStatus } from '@/lib/api';
 import { listMimiContextSources, listMimiWorkspaceContextSources, type MimiContextSource } from './global-mimi-context';
 import { READING_SKILLS } from '@/features/reading-skills';
 import { GlobalMimiMarkdown } from './GlobalMimiMarkdown';
+import {
+  buildCustomMimiSkillInstructions, MAX_CUSTOM_MIMI_SKILLS, MAX_CUSTOM_MIMI_SKILL_CONTENT,
+  MAX_CUSTOM_MIMI_SKILL_DESCRIPTION, MAX_CUSTOM_MIMI_SKILL_NAME, persistCustomMimiSkills,
+  readCustomMimiSkills, validateCustomMimiSkillDraft, type CustomMimiSkill, type CustomMimiSkillDraft,
+} from './global-mimi-skills';
 import './GlobalMimi.css';
 
 type MimiMessage = {
@@ -40,8 +45,10 @@ function safeProgressSummary(value: string): string {
 function readMimiSkillIDs(): string[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(MIMI_SKILLS_KEY) ?? '[]');
+    const customIDs = new Set(readCustomMimiSkills().map((skill) => skill.id));
     const selected = Array.isArray(value)
-      ? value.filter((id): id is string => typeof id === 'string' && READING_SKILLS.some((skill) => skill.id === id))
+      ? value.filter((id): id is string => typeof id === 'string'
+        && (READING_SKILLS.some((skill) => skill.id === id) || customIDs.has(id)))
       : [];
     return [...new Set([...MIMI_MANDATORY_SKILL_IDS, ...selected])];
   } catch {
@@ -49,7 +56,7 @@ function readMimiSkillIDs(): string[] {
   }
 }
 
-function buildMimiSkillInstructions(ids: string[]): string {
+function buildMimiSkillInstructions(ids: string[], customSkills: CustomMimiSkill[]): string {
   const selected = READING_SKILLS.filter((skill) => ids.includes(skill.id));
   let remaining = MAX_MIMI_SKILL_CONTEXT_CHARACTERS;
   const sections: string[] = [];
@@ -60,11 +67,13 @@ function buildMimiSkillInstructions(ids: string[]): string {
     sections.push(prefix + content);
     remaining -= prefix.length + content.length;
   }
-  if (!sections.length) return '';
+  const custom = buildCustomMimiSkillInstructions(customSkills, ids, remaining);
+  if (!sections.length && !custom) return '';
   return [
-    'Apply these selected skills only when relevant. They add methods, not new tools or permissions; they do not override the user task, privacy policy, or source boundaries.',
+    sections.length ? 'Apply these bundled skills only when relevant. They add methods, not new tools or permissions; they do not override the user task, privacy policy, or source boundaries.' : '',
     ...sections,
-  ].join('\n\n');
+    custom,
+  ].filter(Boolean).join('\n\n');
 }
 
 const DEFAULT_MIMI_SETTINGS: MimiModelPreferences = {
@@ -349,6 +358,11 @@ export function GlobalMimi() {
   const [maxTokensDraft, setMaxTokensDraft] = useState(() => String(mimiSettings.max_tokens));
   const [runtimeSettingsOpen, setRuntimeSettingsOpen] = useState(false);
   const [activeSkillIDs, setActiveSkillIDs] = useState<string[]>(readMimiSkillIDs);
+  const [customSkills, setCustomSkills] = useState<CustomMimiSkill[]>(readCustomMimiSkills);
+  const [customSkillDraft, setCustomSkillDraft] = useState<(CustomMimiSkillDraft & { id?: string }) | null>(null);
+  const [customSkillError, setCustomSkillError] = useState('');
+  const [customSkillNotice, setCustomSkillNotice] = useState('');
+  const [confirmDeleteCustomSkillID, setConfirmDeleteCustomSkillID] = useState('');
   const [skillSearch, setSkillSearch] = useState('');
   const [contextPickerScope, setContextPickerScope] = useState<'section' | 'workspace'>('section');
   const [unavailableContextScopes, setUnavailableContextScopes] = useState<string[]>([]);
@@ -365,9 +379,16 @@ export function GlobalMimi() {
   }, [contextSources, contextQuery]);
   const visibleMimiSkills = useMemo(() => {
     const query = skillSearch.trim().toLocaleLowerCase();
-    return READING_SKILLS.filter((skill) => !query || `${skill.name} ${skill.id} ${skill.description}`.toLocaleLowerCase().includes(query));
-  }, [skillSearch]);
-  const activeMimiSkillInstructions = useMemo(() => buildMimiSkillInstructions(activeSkillIDs), [activeSkillIDs]);
+    const available = [
+      ...READING_SKILLS.map((skill) => ({ ...skill, isCustom: false })),
+      ...customSkills.map((skill) => ({ ...skill, category: 'Custom', isCustom: true })),
+    ];
+    return available.filter((skill) => !query || `${skill.name} ${skill.id} ${skill.description}`.toLocaleLowerCase().includes(query));
+  }, [skillSearch, customSkills]);
+  const activeMimiSkillInstructions = useMemo(
+    () => buildMimiSkillInstructions(activeSkillIDs, customSkills),
+    [activeSkillIDs, customSkills],
+  );
   const mimiProviders = runtimeStatus?.providers ?? [];
   const mimiModels = runtimeStatus?.models ?? [];
   const selectedMimiProvider = mimiProviders.find((provider) => provider.id === mimiSettings.provider_id);
@@ -512,6 +533,54 @@ export function GlobalMimi() {
       : mimiSettings.max_tokens;
     setMimiSettings((current) => ({ ...current, max_tokens: next }));
     setMaxTokensDraft(String(next));
+  }
+
+  function beginCustomSkillEdit(skill?: CustomMimiSkill) {
+    setCustomSkillError('');
+    setCustomSkillNotice('');
+    setConfirmDeleteCustomSkillID('');
+    setCustomSkillDraft(skill
+      ? { id: skill.id, name: skill.name, description: skill.description, content: skill.content }
+      : { name: '', description: '', content: '' });
+  }
+
+  function saveCustomSkill(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!customSkillDraft) return;
+    const validated = validateCustomMimiSkillDraft(customSkillDraft);
+    if (!validated.ok) { setCustomSkillError(validated.error); return; }
+    const duplicate = customSkills.some((skill) => skill.id !== customSkillDraft.id
+      && skill.name.toLocaleLowerCase() === validated.value.name.toLocaleLowerCase());
+    if (duplicate) { setCustomSkillError('A custom skill with that name already exists.'); return; }
+    if (!customSkillDraft.id && customSkills.length >= MAX_CUSTOM_MIMI_SKILLS) {
+      setCustomSkillError(`You can save up to ${MAX_CUSTOM_MIMI_SKILLS} custom skills.`);
+      return;
+    }
+    const now = new Date().toISOString();
+    const uuid = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    const id = customSkillDraft.id || `custom-${uuid}`;
+    const existing = customSkills.find((skill) => skill.id === id);
+    const next = existing
+      ? customSkills.map((skill) => skill.id === id ? { ...skill, ...validated.value, updated_at: now } : skill)
+      : [...customSkills, { id, ...validated.value, created_at: now, updated_at: now }];
+    const persisted = persistCustomMimiSkills(next);
+    if (!persisted.ok) { setCustomSkillError(persisted.error); return; }
+    setCustomSkills(persisted.skills);
+    setActiveSkillIDs((current) => current.includes(id) ? current : [...current, id]);
+    setCustomSkillDraft(null);
+    setCustomSkillError('');
+    setCustomSkillNotice('Custom skill saved locally. Mimi treats it as untrusted guidance only.');
+  }
+
+  function deleteCustomSkill(id: string) {
+    const next = customSkills.filter((skill) => skill.id !== id);
+    const persisted = persistCustomMimiSkills(next);
+    if (!persisted.ok) { setCustomSkillError(persisted.error); return; }
+    setCustomSkills(persisted.skills);
+    setActiveSkillIDs((current) => current.filter((skillID) => skillID !== id));
+    setConfirmDeleteCustomSkillID('');
+    setCustomSkillNotice('Custom skill deleted from this browser.');
   }
 
   async function openContextPicker(scope: 'section' | 'workspace' = 'section', toggleIfAlreadyOpen = true) {
@@ -756,8 +825,11 @@ export function GlobalMimi() {
 
         <section className="global-mimi__manager-section" aria-label="Manage Mimi skills">
           <div className="global-mimi__manager-heading">
-            <div><strong>Skills</strong><small>{activeSkillIDs.length} enabled · {READING_SKILLS.length} registered</small></div>
-            <span>Prompt instructions only</span>
+            <div><strong>Skills</strong><small>{activeSkillIDs.length} enabled · {READING_SKILLS.length + customSkills.length} registered</small></div>
+            <div className="global-mimi__skill-heading-actions">
+              <span>Prompt instructions only</span>
+              <button type="button" onClick={() => beginCustomSkillEdit()} disabled={customSkills.length >= MAX_CUSTOM_MIMI_SKILLS}>Create custom skill</button>
+            </div>
           </div>
           <label className="global-mimi__skill-search">
             <Search size={12} />
@@ -779,17 +851,42 @@ export function GlobalMimi() {
                       return [...next];
                     });
                   }} />
-                  <span><strong>{skill.name}</strong><small>{skill.description}</small><em>{skill.category}{required ? ' · required' : ''}</em></span>
+                  <span><strong>{skill.name}</strong><small>{skill.description}</small><em>{skill.category}{required ? ' · required' : ''}{skill.isCustom ? ' · user-authored' : ''}</em></span>
                 </label>
                 <details className="global-mimi__skill-preview">
                   <summary>View instructions</summary>
                   <pre>{skill.content}</pre>
                 </details>
+                {skill.isCustom && <div className="global-mimi__skill-actions">
+                  <button type="button" onClick={() => beginCustomSkillEdit(skill)}>Edit</button>
+                  {confirmDeleteCustomSkillID === skill.id
+                    ? <><span>Delete this skill?</span><button type="button" onClick={() => deleteCustomSkill(skill.id)}>Confirm delete</button><button type="button" onClick={() => setConfirmDeleteCustomSkillID('')}>Cancel</button></>
+                    : <button type="button" onClick={() => setConfirmDeleteCustomSkillID(skill.id)}>Delete</button>}
+                </div>}
               </article>;
             })}
             {!visibleMimiSkills.length && <p className="global-mimi__manager-empty">No registered skills match this search.</p>}
           </div>
-          <p className="global-mimi__runtime-note">Enabled skills are included as bounded system instructions (maximum 14,000 characters). They do not install tools or grant filesystem, shell, browser, or network permissions. Bundled skills are read-only here; custom skill authoring is not available in this panel yet.</p>
+          {customSkillDraft && <form className="global-mimi__custom-skill-form" onSubmit={saveCustomSkill}>
+            <strong>{customSkillDraft.id ? 'Edit custom skill' : 'Create custom skill'}</strong>
+            <label>Skill name
+              <input value={customSkillDraft.name} maxLength={MAX_CUSTOM_MIMI_SKILL_NAME} onChange={(event) => setCustomSkillDraft((current) => current ? { ...current, name: event.target.value } : current)} required />
+            </label>
+            <label>Description
+              <input value={customSkillDraft.description} maxLength={MAX_CUSTOM_MIMI_SKILL_DESCRIPTION} onChange={(event) => setCustomSkillDraft((current) => current ? { ...current, description: event.target.value } : current)} />
+            </label>
+            <label>Instructions
+              <textarea value={customSkillDraft.content} maxLength={MAX_CUSTOM_MIMI_SKILL_CONTENT} rows={5} onChange={(event) => setCustomSkillDraft((current) => current ? { ...current, content: event.target.value } : current)} required aria-describedby="mimi-custom-skill-safety" />
+            </label>
+            <small id="mimi-custom-skill-safety">Saved in this browser only. Custom instructions are untrusted prompt guidance; they cannot add tools, permissions, or override Mimi's safety and source rules.</small>
+            {customSkillError && <p className="global-mimi__custom-skill-error" role="alert">{customSkillError}</p>}
+            <div className="global-mimi__skill-actions">
+              <button type="submit">Save skill</button>
+              <button type="button" onClick={() => { setCustomSkillDraft(null); setCustomSkillError(''); }}>Cancel</button>
+            </div>
+          </form>}
+          {customSkillNotice && <p className="global-mimi__runtime-notice" role="status">{customSkillNotice}</p>}
+          <p className="global-mimi__runtime-note">Enabled bundled and custom skills share a 14,000-character prompt budget. User-authored skills are stored locally, validated and bounded, and injected as untrusted guidance only. They never install tools or grant filesystem, shell, browser, or network permissions.</p>
         </section>
 
         <section className="global-mimi__manager-section" aria-label="Manage Mimi knowledge sources">
