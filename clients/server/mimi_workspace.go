@@ -11,6 +11,8 @@ import (
 	"idios/internal/mimi/workspace"
 )
 
+var errMimiWorkspaceNotConfigured = errors.New("Mimi workspace is not configured for reading")
+
 type mimiWorkspacePayload struct {
 	Configured  bool   `json:"configured"`
 	Root        string `json:"root,omitempty"`
@@ -24,28 +26,91 @@ func (s *Server) mimiWorkspaceConfig() config.MimiWorkspaceConfig {
 	return s.cfg.Mimi
 }
 
-func (s *Server) saveMimiWorkspaceConfig(next config.MimiWorkspaceConfig) error {
+// replaceMimiWorkspace atomically changes the durable grant and the server-owned
+// directory handle. The workspace lock waits for in-flight readers before closing
+// the previous root, so a successful revoke prevents all later requests from using it.
+func (s *Server) replaceMimiWorkspace(next config.MimiWorkspaceConfig, candidate *workspace.Root) error {
+	s.mimiWorkspaceMu.Lock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	cfg := s.cfg
 	cfg.Mimi = next
 	if err := config.SaveAppConfig(cfg); err != nil {
+		s.mu.Unlock()
+		s.mimiWorkspaceMu.Unlock()
 		return err
 	}
+	previous := s.mimiWorkspaceRoot
+	s.mimiWorkspaceRoot = candidate
 	s.cfg = cfg
+	s.mu.Unlock()
+	s.mimiWorkspaceMu.Unlock()
+
+	if previous != nil && previous != candidate {
+		_ = previous.Close()
+	}
 	return nil
 }
 
-func (s *Server) openMimiWorkspace() (*workspace.Root, error) {
+// withMimiWorkspace holds the workspace read lock for the entire filesystem
+// operation. A revoke/replacement therefore waits for active reads and cannot
+// return while a request still has access through the old directory handle.
+func (s *Server) withMimiWorkspace(operation func(*workspace.Root) error) error {
+	s.mimiWorkspaceMu.RLock()
 	cfg := s.mimiWorkspaceConfig()
 	if strings.TrimSpace(cfg.Root) == "" || !cfg.ReadEnabled {
-		return nil, errors.New("Mimi workspace is not configured for reading")
+		s.mimiWorkspaceMu.RUnlock()
+		return errMimiWorkspaceNotConfigured
 	}
-	root, err := workspace.OpenCanonical(cfg.Root)
-	if err != nil {
-		return nil, err
+	root := s.mimiWorkspaceRoot
+	if root != nil && root.Path() == cfg.Root {
+		if err := root.ValidateCanonical(); err != nil {
+			s.mimiWorkspaceMu.RUnlock()
+			return err
+		}
+		err := operation(root)
+		s.mimiWorkspaceMu.RUnlock()
+		return err
 	}
-	return root, nil
+	s.mimiWorkspaceMu.RUnlock()
+
+	// Lazy open after a daemon restart: the durable grant survives, but the
+	// process-owned directory handle is intentionally recreated.
+	s.mimiWorkspaceMu.Lock()
+	cfg = s.mimiWorkspaceConfig()
+	if strings.TrimSpace(cfg.Root) == "" || !cfg.ReadEnabled {
+		s.mimiWorkspaceMu.Unlock()
+		return errMimiWorkspaceNotConfigured
+	}
+	root = s.mimiWorkspaceRoot
+	if root == nil || root.Path() != cfg.Root {
+		candidate, err := workspace.OpenCanonical(cfg.Root)
+		if err != nil {
+			s.mimiWorkspaceMu.Unlock()
+			return err
+		}
+		if root != nil {
+			_ = root.Close()
+		}
+		root = candidate
+		s.mimiWorkspaceRoot = root
+	}
+	if err := root.ValidateCanonical(); err != nil {
+		s.mimiWorkspaceMu.Unlock()
+		return err
+	}
+	err := operation(root)
+	s.mimiWorkspaceMu.Unlock()
+	return err
+}
+
+func (s *Server) closeMimiWorkspace() {
+	s.mimiWorkspaceMu.Lock()
+	root := s.mimiWorkspaceRoot
+	s.mimiWorkspaceRoot = nil
+	if root != nil {
+		_ = root.Close()
+	}
+	s.mimiWorkspaceMu.Unlock()
 }
 
 func (s *Server) getMimiWorkspace(w http.ResponseWriter, _ *http.Request) {
@@ -69,23 +134,24 @@ func (s *Server) configureMimiWorkspace(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "explicit read permission confirmation is required"})
 		return
 	}
-	root, err := workspace.Open(input.Path)
+	candidate, err := workspace.Open(input.Path)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "choose an existing absolute folder that IDIOS can open"})
 		return
 	}
-	canonical := root.Path()
-	_ = root.Close()
+	canonical := candidate.Path()
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
 		name = filepath.Base(canonical)
 	}
 	if len([]rune(name)) > 80 {
+		_ = candidate.Close()
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace name must be 80 characters or fewer"})
 		return
 	}
 	next := config.MimiWorkspaceConfig{Root: canonical, Name: name, ReadEnabled: true}
-	if err := s.saveMimiWorkspaceConfig(next); err != nil {
+	if err := s.replaceMimiWorkspace(next, candidate); err != nil {
+		_ = candidate.Close()
 		writeError(w, err)
 		return
 	}
@@ -93,7 +159,7 @@ func (s *Server) configureMimiWorkspace(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) revokeMimiWorkspace(w http.ResponseWriter, _ *http.Request) {
-	if err := s.saveMimiWorkspaceConfig(config.MimiWorkspaceConfig{}); err != nil {
+	if err := s.replaceMimiWorkspace(config.MimiWorkspaceConfig{}, nil); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -102,6 +168,8 @@ func (s *Server) revokeMimiWorkspace(w http.ResponseWriter, _ *http.Request) {
 
 func workspaceRequestError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errMimiWorkspaceNotConfigured):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "select a workspace and enable read access first"})
 	case errors.Is(err, workspace.ErrInvalidRoot):
 		writeJSON(w, http.StatusGone, map[string]string{"error": "the selected workspace folder is no longer available at its original path; reconnect it to continue"})
 	case errors.Is(err, workspace.ErrInvalidSearchQuery):
@@ -114,36 +182,33 @@ func workspaceRequestError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file is too large to preview (1 MiB maximum)"})
 	case errors.Is(err, os.ErrNotExist):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "workspace path does not exist"})
-	case strings.Contains(err.Error(), "not configured"):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "select a workspace and enable read access first"})
 	default:
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not access the selected workspace"})
 	}
 }
 
 func (s *Server) listMimiWorkspaceDirectory(w http.ResponseWriter, r *http.Request) {
-	root, err := s.openMimiWorkspace()
+	path := r.URL.Query().Get("path")
+	var items []workspace.Entry
+	err := s.withMimiWorkspace(func(root *workspace.Root) error {
+		var err error
+		items, err = root.List(path)
+		return err
+	})
 	if err != nil {
 		workspaceRequestError(w, err)
 		return
 	}
-	defer root.Close()
-	items, err := root.List(r.URL.Query().Get("path"))
-	if err != nil {
-		workspaceRequestError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"path": r.URL.Query().Get("path"), "entries": items, "limit": workspace.MaxDirectoryEntries})
+	writeJSON(w, http.StatusOK, map[string]any{"path": path, "entries": items, "limit": workspace.MaxDirectoryEntries})
 }
 
 func (s *Server) readMimiWorkspaceFile(w http.ResponseWriter, r *http.Request) {
-	root, err := s.openMimiWorkspace()
-	if err != nil {
-		workspaceRequestError(w, err)
-		return
-	}
-	defer root.Close()
-	item, err := root.Read(r.URL.Query().Get("path"))
+	var item workspace.File
+	err := s.withMimiWorkspace(func(root *workspace.Root) error {
+		var err error
+		item, err = root.Read(r.URL.Query().Get("path"))
+		return err
+	})
 	if err != nil {
 		workspaceRequestError(w, err)
 		return
@@ -152,13 +217,12 @@ func (s *Server) readMimiWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) searchMimiWorkspace(w http.ResponseWriter, r *http.Request) {
-	root, err := s.openMimiWorkspace()
-	if err != nil {
-		workspaceRequestError(w, err)
-		return
-	}
-	defer root.Close()
-	report, err := root.Search(r.Context(), r.URL.Query().Get("q"))
+	var report workspace.SearchReport
+	err := s.withMimiWorkspace(func(root *workspace.Root) error {
+		var err error
+		report, err = root.Search(r.Context(), r.URL.Query().Get("q"))
+		return err
+	})
 	if err != nil {
 		workspaceRequestError(w, err)
 		return
