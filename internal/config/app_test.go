@@ -149,3 +149,23 @@ func TestLoadAppConfigAppliesConfigFragmentsInLexicalOrder(t *testing.T) {
 		t.Fatal("unspecified fragment property should retain packaged/main config value")
 	}
 }
+
+func TestDefaultMimiWorkspaceStartsUnconfigured(t *testing.T) {
+	cfg := DefaultAppConfig()
+	if cfg.Mimi.Root != "" || cfg.Mimi.Name != "" || cfg.Mimi.ReadEnabled {
+		t.Fatalf("new installs must not grant Mimi filesystem access by default: %+v", cfg.Mimi)
+	}
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("IDIOS_CONFIG", path)
+	if err := SaveAppConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadAppConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Mimi.ReadEnabled || loaded.Mimi.Root != "" {
+		t.Fatalf("unconfigured Mimi workspace changed after config round trip: %+v", loaded.Mimi)
+	}
+}
