@@ -161,6 +161,37 @@ export interface Notification {
   created_at: string
 }
 
+export interface NativeNotificationAttempt {
+  id: string
+  delivery_id: string
+  number: number
+  outcome: 'started' | 'delivered' | 'failed' | string
+  error?: string
+  started_at: string
+  finished_at?: string
+}
+
+export interface NativeNotificationDelivery {
+  id: string
+  notification_id?: string
+  dedupe_key: string
+  source_type: string
+  source_id?: string
+  title: string
+  body: string
+  action_url?: string
+  status: 'pending' | 'delivering' | 'retry' | 'delivered' | 'failed' | 'suppressed' | string
+  attempt_count: number
+  last_error?: string
+  created_at: string
+  updated_at: string
+  next_attempt_at: string
+  last_attempt_at?: string
+  delivered_at?: string
+  acknowledged_at?: string
+  attempts: NativeNotificationAttempt[]
+}
+
 export interface PlanTask {
   id: string
   plan_id: string
