@@ -96,6 +96,15 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 	if strings.TrimSpace(spec.ID) == "" || strings.TrimSpace(spec.WorkspaceGrantID) == "" {
 		return nil, errors.New("a persistent Mimi session ID and workspace grant ID are required")
 	}
+	if strings.TrimSpace(spec.ModelProxyToken) == "" {
+		return nil, errors.New("a per-session model proxy token is required")
+	}
+	if strings.TrimSpace(spec.ProviderID) == "" || strings.TrimSpace(spec.ModelID) == "" {
+		return nil, errors.New("an explicit provider and model route are required")
+	}
+	if strings.ContainsAny(spec.ProviderID+spec.ModelID, "\\r\\n\\x00") {
+		return nil, errors.New("provider and model identifiers cannot contain control characters")
+	}
 	if strings.TrimSpace(spec.WorkspaceBrokerToken) == "" {
 		return nil, errors.New("a scoped workspace broker token is required")
 	}
