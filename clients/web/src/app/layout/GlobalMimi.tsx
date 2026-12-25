@@ -462,8 +462,8 @@ export function GlobalMimi() {
     }
   }
 
-  async function openContextPicker(scope: 'section' | 'workspace' = 'section') {
-    if (showContextPicker && contextPickerScope === scope) { setShowContextPicker(false); return; }
+  async function openContextPicker(scope: 'section' | 'workspace' = 'section', toggleIfAlreadyOpen = true) {
+    if (toggleIfAlreadyOpen && showContextPicker && contextPickerScope === scope) { setShowContextPicker(false); return; }
     setLoadingContextSources(true);
     setContextPickerScope(scope);
     setSelectedContextIDs([]);
@@ -737,8 +737,8 @@ export function GlobalMimi() {
           </div>
           <p className="global-mimi__runtime-note">Browse the current section or catalogue sources across Shelf, repositories, issues, pull requests, projects, notes, and the knowledge graph. Source contents are fetched only after you select them.</p>
           <div className="global-mimi__runtime-actions">
-            <button type="button" onClick={() => { setRuntimeSettingsOpen(false); void openContextPicker('workspace'); }}>Browse entire workspace</button>
-            <button type="button" onClick={() => { setRuntimeSettingsOpen(false); void openContextPicker('section'); }}>Browse current section</button>
+            <button type="button" onClick={() => { setRuntimeSettingsOpen(false); void openContextPicker('workspace', false); }}>Browse entire workspace</button>
+            <button type="button" onClick={() => { setRuntimeSettingsOpen(false); void openContextPicker('section', false); }}>Browse current section</button>
           </div>
         </section>
 
