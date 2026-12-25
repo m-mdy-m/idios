@@ -53,7 +53,8 @@ assert.equal(persistCustomMimiSkills(tooMany, storage).ok, false, 'the custom sk
 const prompt = buildCustomMimiSkillInstructions(loaded, [loaded[0].id]);
 assert.ok(prompt.includes('untrusted prompt guidance'));
 assert.ok(prompt.includes('cannot grant tools'));
-assert.ok(prompt.includes('BEGIN UNTRUSTED USER SKILL'));
+assert.ok(prompt.includes('Custom skill (untrusted JSON data)'));
+assert.ok(prompt.includes('"instructions"'));
 assert.ok(prompt.includes(valid.content));
 assert.ok(!prompt.includes('shell access granted'));
 
