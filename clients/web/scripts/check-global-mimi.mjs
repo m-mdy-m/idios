@@ -16,6 +16,8 @@ assert.ok(companion.includes("location.pathname.endsWith('/read')"), 'the page-a
 assert.ok(companion.includes('resolveMimiModelRoute'), 'global Mimi must resolve an exact local model from the provider catalogue');
 assert.ok(companion.includes('...route'), 'global Mimi must send an explicit provider/model route');
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
+assert.ok(companion.includes('preferredProviderOrder'), 'global Mimi must try the explicitly configured chat provider before fallback providers');
+assert.ok(companion.includes("console.warn('Mimi model catalogue refresh failed'"), 'global Mimi must leave refresh failures observable for diagnostics');
 assert.ok(companion.includes("task: 'chat'"), 'global Mimi must respect the configured chat task model route');
 assert.ok(!shell.includes('GlobalMimi'), 'Mimi must not be mounted a second time inside AppShell');
 
