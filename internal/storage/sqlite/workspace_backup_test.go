@@ -54,11 +54,17 @@ func TestWorkspaceBackupIsConsistentAndCanBeOpenedSeparately(t *testing.T) {
 		t.Fatalf("open downloaded workspace backup: %v", err)
 	}
 	defer restored.Close()
-	file, err := restored.GetRepositoryFile(ctx, repository.ID, "src/private.txt")
+	files, err := restored.ListRepositoryFiles(ctx, repository.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if file.Content != expected {
-		t.Fatalf("restored repository file = %q; want %q", file.Content, expected)
+	var found string
+	for _, file := range files {
+		if file.Path == "src/private.txt" {
+			found = file.Content
+		}
+	}
+	if found != expected {
+		t.Fatalf("restored repository file = %q; want %q", found, expected)
 	}
 }
