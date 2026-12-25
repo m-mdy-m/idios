@@ -604,9 +604,14 @@ func scheduledReminderMessage(job domain.ScheduledJob) string {
 func executeScheduledJob(ctx context.Context, p provider, job domain.ScheduledJob, now time.Time, notificationsEnabled bool) error {
 	message := scheduledReminderMessage(job)
 	if notificationsEnabled && job.Notify {
-		if _, err := p.changes(ctx, `INSERT INTO notifications(id,title,body,level,created_at) VALUES(?,?,?,?,?)`, domain.NewID(), job.Name, message, "info", timeText(now)); err != nil {
-			return err
-		}
+		occurrence := now
+		if job.NextRunAt != nil { occurrence = *job.NextRunAt }
+		_, err := createReminderNotification(ctx, p, domain.NativeNotificationDraft{
+			DedupeKey: fmt.Sprintf("scheduled-job:%s:%s", job.ID, timeText(occurrence)),
+			SourceType: "scheduled-job", SourceID: job.ID, Title: job.Name, Body: message,
+			Level: "info", NativeEnabled: true, CreatedAt: now,
+		})
+		if err != nil { return err }
 	}
 	if _, err := p.changes(ctx, `INSERT INTO job_runs(id,job_id,status,message,created_at) VALUES(?,?,?,?,?)`, domain.NewID(), job.ID, "completed", message, timeText(now)); err != nil {
 		return err
@@ -699,8 +704,13 @@ func (s *Store) ListNotifications(ctx context.Context, limit int) ([]domain.Noti
 }
 
 func (s *Store) MarkNotificationsRead(ctx context.Context) error {
-	_, err := s.p().changes(ctx, `UPDATE notifications SET read_at=? WHERE read_at IS NULL`, nowText())
-	return err
+	now := nowText()
+	return s.run(ctx, func(p provider) error {
+		if _, err := p.changes(ctx, `UPDATE notifications SET read_at=? WHERE read_at IS NULL`, now); err != nil { return err }
+		_, err := p.changes(ctx, `UPDATE native_notification_deliveries SET acknowledged_at=COALESCE(acknowledged_at,?),updated_at=?
+			WHERE notification_id IN (SELECT id FROM notifications WHERE read_at IS NOT NULL) AND acknowledged_at IS NULL`, now, now)
+		return err
+	})
 }
 
 func (s *Store) SetAppSetting(ctx context.Context, key, value string) error {
