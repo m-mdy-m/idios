@@ -47,7 +47,7 @@ type PathAccess struct {
 // LaunchSpec is a security contract, not a hint. Paths are host paths.
 // The raw user workspace is deliberately NOT mounted into Nodecode: the only
 // way to access it is through the per-session Go broker, which applies IDIOS
-// path filtering, exact-resource grants, approvals, and revocation.
+// path filtering, grant-level read-only authorization, and revocation.
 // A compliant launcher must enforce exactly these filesystem grants, use
 // Environment as an allowlist (never inherit the parent environment), and
 // permit network access only to the loopback broker and model proxy.
