@@ -3957,6 +3957,52 @@ func discussionMessages(req DiscussionRequest, agent AgentDefinition, synthesis 
 	return []Message{{Role: "system", Content: systemPrompt}, {Role: "user", Content: b.String()}}
 }
 
+// discussionSourceLogicGuidance turns a difficult logical distinction in the source
+// into an explicit, compact instruction for small local models. It is activated only
+// when the supplied page itself states both propositions; it never adds book facts.
+func discussionSourceLogicGuidance(passages []ContextPassage, agentID string) string {
+	var source strings.Builder
+	for _, passage := range passages {
+		source.WriteString(passage.Text)
+		source.WriteByte('\n')
+	}
+	text := source.String()
+	lower := strings.ToLower(text)
+	references := sourceChapterReferencePattern.FindAllString(text, -1)
+	seen := make(map[string]bool)
+	uniqueReferences := make([]string, 0, len(references))
+	for _, reference := range references {
+		reference = strings.Join(strings.Fields(reference), " ")
+		key := strings.ToLower(reference)
+		if !seen[key] {
+			seen[key] = true
+			uniqueReferences = append(uniqueReferences, reference)
+		}
+	}
+	sort.Strings(uniqueReferences)
+
+	var guidance strings.Builder
+	if len(uniqueReferences) > 0 {
+		guidance.WriteString("Chapter references actually present in the supplied text: ")
+		guidance.WriteString(strings.Join(uniqueReferences, "; "))
+		guidance.WriteString(". Do not introduce any other chapter number, section, or unseen chapter content.\n")
+	}
+	importanceClaim := strings.Contains(lower, "do not mean to suggest") &&
+		strings.Contains(lower, "peripheral") && strings.Contains(lower, "applications")
+	readerChoice := strings.Contains(lower, "preferences") &&
+		(strings.Contains(lower, "more free") || strings.Contains(lower, "free to follow"))
+	if importanceClaim && readerChoice {
+		guidance.WriteString("The page makes two separate points: it explicitly says the named chapters are not peripheral or merely applications and describes them as an important test of the theory; separately, the reader is freer to choose which problems to approach first. The second point grants flexibility about reading route/order; it does not qualify, reverse, or downgrade the first point. Do not call the chapters optional, skippable, peripheral, or unimportant, and do not invent their contents. Preserve both propositions without turning them into a disagreement.\n")
+		switch agentID {
+		case "tutor":
+			guidance.WriteString("Tutor deliverable: explain this distinction plainly. Do not invent a counterclaim, do not infer chapter contents, and do not use 'optional reading' as shorthand for reader choice. If you need a limitation, say only that this page does not describe the detailed contents of each chapter.")
+		case "steelman":
+			guidance.WriteString("Steelman deliverable: steelman only a genuine interpretation that remains open on this page. You must not manufacture the claim that the chapters are optional or unimportant; that directly contradicts the supplied text. A fair limitation is that this page does not describe the detailed contents of each chapter or show exactly how each topic modifies the theory.")
+		}
+	}
+	return strings.TrimSpace(guidance.String())
+}
+
 type builtinAgentSkillPreset struct {
 	IDs          []string
 	Instructions string
