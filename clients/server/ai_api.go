@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"idios/internal/ai"
+	"idios/internal/diagnostics"
+	"idios/internal/domain"
+	"idios/internal/storage/sqlite"
 )
 
 func (s *Server) aiManager() (*ai.Manager, error) {
@@ -41,6 +44,65 @@ func (s *Server) closeAIRuntime() {
 	s.aiMu.Unlock()
 	if manager != nil {
 		manager.Close()
+	}
+}
+
+func (s *Server) aiWorkspaceStore() (*sqlite.Store, error) {
+	s.aiStoreMu.Lock()
+	defer s.aiStoreMu.Unlock()
+	if s.aiStore != nil {
+		return s.aiStore, nil
+	}
+	if s.aiStoreErr != nil {
+		return nil, s.aiStoreErr
+	}
+	path := strings.TrimSpace(s.opts.DBPath)
+	if path == "" {
+		path = ":memory:"
+	}
+	store, err := sqlite.OpenStore(path)
+	if err != nil {
+		s.aiStoreErr = err
+		return nil, err
+	}
+
+	// Migrate legacy notes from ai-runtime.json exactly once. Import is idempotent,
+	// so a failed legacy-file cleanup is safe to retry on the next server start.
+	manager, err := s.aiManager()
+	if err != nil {
+		_ = store.Close()
+		s.aiStoreErr = err
+		return nil, err
+	}
+	legacy := manager.AgentMemories("")
+	if len(legacy) > 0 {
+		items := make([]sqlite.AIAgentMemory, 0, len(legacy))
+		for _, memory := range legacy {
+			items = append(items, sqlite.AIAgentMemory{
+				ID: memory.ID, AgentID: memory.AgentID, Content: memory.Content,
+				CreatedAt: memory.CreatedAt, UpdatedAt: memory.UpdatedAt,
+			})
+		}
+		if err := store.ImportAIAgentMemories(context.Background(), items); err != nil {
+			_ = store.Close()
+			s.aiStoreErr = err
+			return nil, err
+		}
+		if err := manager.ClearAgentMemories(); err != nil {
+			diagnostics.Write("WARN", "agent memories were imported into SQLite but legacy JSON cleanup failed: "+err.Error(), s.debugEnabled())
+		}
+	}
+	s.aiStore = store
+	return store, nil
+}
+
+func (s *Server) closeAIWorkspaceStore() {
+	s.aiStoreMu.Lock()
+	store := s.aiStore
+	s.aiStore = nil
+	s.aiStoreMu.Unlock()
+	if store != nil {
+		_ = store.Close()
 	}
 }
 
@@ -398,13 +460,102 @@ type aiAgentMemoryInput struct {
 	Content string `json:"content"`
 }
 
-func (s *Server) listAIAgentMemories(w http.ResponseWriter, r *http.Request) {
+type aiAgentConversationInput struct {
+	ID string `json:"id"`
+	AgentID string `json:"agent_id"`
+	Title string `json:"title"`
+	Scope string `json:"scope"`
+	Messages []sqlite.AIConversationMessage `json:"messages"`
+	CreatedAt time.Time `json:"created_at,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitempty"`
+}
+
+func (s *Server) listAIAgentConversations(w http.ResponseWriter, r *http.Request) {
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI workspace storage could not be opened"})
+		return
+	}
+	agentID := strings.TrimSpace(r.URL.Query().Get("agent_id"))
+	if agentID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "agent_id is required"})
+		return
+	}
+	items, err := store.ListAIConversations(r.Context(), agentID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *Server) saveAIAgentConversation(w http.ResponseWriter, r *http.Request) {
 	manager, err := s.aiManager()
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
 		return
 	}
-	writeJSON(w, http.StatusOK, manager.AgentMemories(strings.TrimSpace(r.URL.Query().Get("agent_id"))))
+	var input aiAgentConversationInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	found := false
+	for _, agent := range manager.Agents() {
+		if agent.ID == strings.TrimSpace(input.AgentID) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the selected AI agent does not exist"})
+		return
+	}
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI workspace storage could not be opened"})
+		return
+	}
+	item, err := store.SaveAIConversation(r.Context(), sqlite.AIConversation{
+		ID: input.ID, AgentID: input.AgentID, Title: input.Title, Scope: input.Scope,
+		Messages: input.Messages, CreatedAt: input.CreatedAt,
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
+}
+
+func (s *Server) deleteAIAgentConversation(w http.ResponseWriter, r *http.Request) {
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI workspace storage could not be opened"})
+		return
+	}
+	agentID := strings.TrimSpace(r.URL.Query().Get("agent_id"))
+	if agentID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "agent_id is required"})
+		return
+	}
+	if err := store.DeleteAIConversation(r.Context(), r.PathValue("id"), agentID); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+func (s *Server) listAIAgentMemories(w http.ResponseWriter, r *http.Request) {
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI workspace storage could not be opened"})
+		return
+	}
+	items, err := store.ListAIAgentMemories(r.Context(), strings.TrimSpace(r.URL.Query().Get("agent_id")))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
 }
 
 func (s *Server) createAIAgentMemory(w http.ResponseWriter, r *http.Request) {
@@ -417,40 +568,58 @@ func (s *Server) createAIAgentMemory(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	memory, err := manager.CreateAgentMemory(input.AgentID, input.Content)
-	if err != nil {
-		writeAIError(w, err)
+	found := false
+	for _, agent := range manager.Agents() {
+		if agent.ID == strings.TrimSpace(input.AgentID) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the selected AI agent does not exist"})
 		return
 	}
-	writeJSON(w, http.StatusCreated, memory)
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI workspace storage could not be opened"})
+		return
+	}
+	item, err := store.CreateAIAgentMemory(r.Context(), sqlite.AIAgentMemory{
+		ID: domain.NewID(), AgentID: input.AgentID, Content: input.Content, CreatedAt: time.Now().UTC(),
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, item)
 }
 
 func (s *Server) updateAIAgentMemory(w http.ResponseWriter, r *http.Request) {
-	manager, err := s.aiManager()
+	store, err := s.aiWorkspaceStore()
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI workspace storage could not be opened"})
 		return
 	}
 	var input aiAgentMemoryInput
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	memory, err := manager.UpdateAgentMemory(r.PathValue("id"), input.Content)
+	item, err := store.UpdateAIAgentMemory(r.Context(), r.PathValue("id"), input.Content)
 	if err != nil {
-		writeAIError(w, err)
+		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, memory)
+	writeJSON(w, http.StatusOK, item)
 }
 
 func (s *Server) deleteAIAgentMemory(w http.ResponseWriter, r *http.Request) {
-	manager, err := s.aiManager()
+	store, err := s.aiWorkspaceStore()
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI workspace storage could not be opened"})
 		return
 	}
-	if err := manager.DeleteAgentMemory(r.PathValue("id")); err != nil {
-		writeAIError(w, err)
+	if err := store.DeleteAIAgentMemory(r.Context(), r.PathValue("id")); err != nil {
+		writeError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
@@ -497,9 +666,23 @@ func (s *Server) deleteAIAgent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
 		return
 	}
-	if err := manager.DeleteAgent(r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if err := manager.DeleteAgent(id); err != nil {
 		writeAIError(w, err)
 		return
+	}
+	// The profile is authoritative in the AI Runtime; workspace records are now safe
+	// to cascade-delete. A failed cleanup is logged and retried during reconciliation.
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		diagnostics.Write("WARN", "deleted agent "+id+" but could not open workspace storage for cleanup: "+err.Error(), s.debugEnabled())
+	} else {
+		if err := store.DeleteAIAgentMemories(r.Context(), id); err != nil {
+			diagnostics.Write("WARN", "delete agent memory records for "+id+": "+err.Error(), s.debugEnabled())
+		}
+		if err := store.DeleteAIAgentConversations(r.Context(), id); err != nil {
+			diagnostics.Write("WARN", "delete agent conversations for "+id+": "+err.Error(), s.debugEnabled())
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }

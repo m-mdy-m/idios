@@ -12,6 +12,7 @@ import (
 	"idios/internal/diagnostics"
 	"idios/internal/domain"
 	"idios/internal/reminders"
+	"idios/internal/storage/sqlite"
 	"io"
 	"net"
 	"net/http"
@@ -43,6 +44,9 @@ type Server struct {
 	aiMu              sync.Mutex
 	aiRuntime         *ai.Manager
 	aiRuntimeErr      error
+	aiStoreMu         sync.Mutex
+	aiStore           *sqlite.Store
+	aiStoreErr        error
 	cfg               config.AppConfig
 	http              *http.Server
 	stopOnce          sync.Once
@@ -158,6 +162,7 @@ func (s *Server) Run(ctx context.Context) error {
 	close(serverExited)
 	cancelRun()
 	s.closeAIRuntime()
+	s.closeAIWorkspaceStore()
 	if errors.Is(err, http.ErrServerClosed) {
 		diagnostics.Write("INFO", "local HTTP server stopped", s.debugEnabled())
 		return nil
@@ -415,6 +420,9 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/ai/agent-memories", s.createAIAgentMemory)
 	mux.HandleFunc("PUT /api/ai/agent-memories/{id}", s.updateAIAgentMemory)
 	mux.HandleFunc("DELETE /api/ai/agent-memories/{id}", s.deleteAIAgentMemory)
+	mux.HandleFunc("GET /api/ai/agent-conversations", s.listAIAgentConversations)
+	mux.HandleFunc("PUT /api/ai/agent-conversations", s.saveAIAgentConversation)
+	mux.HandleFunc("DELETE /api/ai/agent-conversations/{id}", s.deleteAIAgentConversation)
 	mux.HandleFunc("POST /api/ai/agents/runs", s.startAIAgentRun)
 	mux.HandleFunc("GET /api/ai/agents/runs/{id}", s.getAIAgentRun)
 	mux.HandleFunc("POST /api/ai/agents/runs/{id}/cancel", s.cancelAIAgentRun)

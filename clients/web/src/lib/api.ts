@@ -181,6 +181,15 @@ export type AIModel = { provider_id: string; id: string; name?: string; architec
 export type AIStatus = { mode: AIExecutionMode; allow_local_fallback: boolean; allow_cloud_fallback: boolean; providers: AIProvider[]; models: AIModel[]; default_model?: string; running_tasks: number; queued_tasks: number; last_refresh?: string; resource_limits: AIRuntimeConfig };
 export type AIAgent = { id: string; name: string; description?: string; role: string; instructions: string; tasks?: string[]; preferred_model?: string; skill_ids?: string[]; skill_instructions?: string; output_format?: string; max_tokens?: number; enabled: boolean };
 export type AIAgentMemory = { id: string; agent_id: string; content: string; created_at: string; updated_at: string };
+export type AIAgentConversation = {
+  id: string;
+  agent_id: string;
+  title: string;
+  scope: 'workspace' | 'books' | 'repositories' | 'notes' | 'knowledge-graph' | 'projects';
+  messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; created_at: string }>;
+  created_at: string;
+  updated_at: string;
+};
 export type AIAPIError = { code: string; message: string };
 export type AIAgentContribution = { round?: number; agent_id: string; agent_name: string; provider_id?: string; model?: string; local: boolean; status: string; content?: string; source_ids?: string[]; warnings?: string[]; error?: AIAPIError };
 export type AITask = { id: string; kind: string; status: 'pending' | 'running' | 'completed' | 'partially_completed' | 'failed' | 'cancelled'; created_at: string; updated_at: string; provider_id?: string; model?: string; result?: { provider_id: string; model: string; content: string; duration_ms: number }; workflow?: { book_id: string; question: string; contributions: AIAgentContribution[]; synthesis?: string; disagreements?: string[]; warnings?: string[] }; error?: AIAPIError };
@@ -411,6 +420,9 @@ export const api = {
   createAIAgentMemory: (body: { agent_id: string; content: string }) => request<AIAgentMemory>('/api/ai/agent-memories', json('POST', body)),
   updateAIAgentMemory: (id: string, content: string) => request<AIAgentMemory>(`/api/ai/agent-memories/${encodeURIComponent(id)}`, json('PUT', { content })),
   deleteAIAgentMemory: (id: string) => request<{ deleted: boolean }>(`/api/ai/agent-memories/${encodeURIComponent(id)}`, json('DELETE')),
+  aiAgentConversations: (agentID: string) => request<AIAgentConversation[]>(`/api/ai/agent-conversations?agent_id=${encodeURIComponent(agentID)}`),
+  saveAIAgentConversation: (body: AIAgentConversation) => request<AIAgentConversation>('/api/ai/agent-conversations', json('PUT', body)),
+  deleteAIAgentConversation: (id: string, agentID: string) => request<{ deleted: boolean }>(`/api/ai/agent-conversations/${encodeURIComponent(id)}?agent_id=${encodeURIComponent(agentID)}`, json('DELETE')),
   startAIAgentRun: (body: AIDiscussionRequest) => request<AITask>('/api/ai/agents/runs', json('POST', body)),
   aiAgentRun: (id: string) => request<AITask>(`/api/ai/agents/runs/${encodeURIComponent(id)}`),
   cancelAIAgentRun: (id: string) => request<{ status: string }>(`/api/ai/agents/runs/${encodeURIComponent(id)}/cancel`, json('POST')),

@@ -5,6 +5,7 @@ on:
     paths:
       - "internal/desktopnotify/**"
       - "internal/ai/**"
+      - "internal/storage/sqlite/**"
       - "clients/server/**"
       - "clients/web/src/features/agents/**"
       - "clients/web/src/features/ai-settings/**"
@@ -27,6 +28,7 @@ on:
     paths:
       - "internal/desktopnotify/**"
       - "internal/ai/**"
+      - "internal/storage/sqlite/**"
       - "clients/server/**"
       - "clients/web/src/features/agents/**"
       - "clients/web/src/features/ai-settings/**"
@@ -99,5 +101,7 @@ jobs:
           cache: true
       - name: Preserve customized agents and add workspace roles once
         run: go test ./internal/ai -run 'TestWorkspaceAgentMigrationAddsBuiltinsWithoutOverwritingCustomProfiles|TestAgentMemoryLifecyclePersistsAndScopesNotes|TestAgentMemoryRequiresKnownAgentAndBoundsContent|TestDeletingAgentAlsoDeletesItsMemory' -count=1 -v
-      - name: Verify agent memory HTTP API
-        run: go test ./clients/server -run TestAIAgentMemoryEndpointsCreateListUpdateAndDelete -count=1 -v
+      - name: Verify SQLite conversation and memory storage
+        run: go test ./internal/storage/sqlite -run 'TestAIAgentMemory|TestAIConversation' -count=1 -v
+      - name: Verify agent memory migration and HTTP APIs
+        run: go test ./clients/server -run 'TestAIAgentMemoryEndpointsCreateListUpdateAndDelete|TestAIAgentConversationEndpointsPersistCRUD|TestAgentMemoryMigratesFromRuntimeJSONIntoWorkspaceSQLite' -count=1 -v

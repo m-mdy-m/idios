@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Bot, BrainCircuit, ChevronRight, CirclePlus, MessageSquare, Pencil, Plus, Save, Search, Send, ShieldCheck, Sparkles, Trash2, Users, X } from 'lucide-react';
-import { api, type AIAgent, type AIAgentMemory, type AIStatus, type AIRuntimeConfig } from '@/lib/api';
+import { api, type AIAgent, type AIAgentConversation, type AIAgentMemory, type AIStatus, type AIRuntimeConfig } from '@/lib/api';
 import { READING_SKILLS } from '@/features/reading-skills';
 import { Badge, Button, Card, EmptyState, Field, LoadingState, PageHeading } from '@/design-system';
 import './AgentsPage.css';
@@ -8,7 +8,7 @@ import './AgentsPage.css';
 type Scope = 'workspace' | 'books' | 'repositories' | 'notes' | 'knowledge-graph' | 'projects';
 type RunMode = 'single' | 'panel';
 type ChatMessage = { id: string; role: 'user' | 'assistant'; content: string; created_at: string };
-type Conversation = { id: string; agent_id: string; title: string; scope: Scope; messages: ChatMessage[]; updated_at: string };
+type Conversation = AIAgentConversation;
 type ContextSource = { id: string; label: string; summary: string; load: () => Promise<string> };
 const MAX_ATTACHED_CONTEXT = 32000;
 function boundedJSON(value: unknown, limit = 12000): string {
@@ -174,6 +174,7 @@ const STORAGE_KEY = 'idios.agent-workbench.v1';
 const MAX_LOCAL_CONVERSATIONS = 50;
 const MAX_MESSAGES_PER_CONVERSATION = 80;
 const MAX_MESSAGE_CHARACTERS = 12000;
+const MAX_CHARACTERS_PER_CONVERSATION = 120000;
 const MAX_LOCAL_HISTORY_CHARACTERS = 1_500_000;
 const scopes: { id: Scope; label: string; description: string }[] = [
   { id: 'workspace', label: 'Whole workspace', description: 'Workspace overview, repository, issue, project, and note summaries. Choose the sources to attach.' },
@@ -195,12 +196,21 @@ function boundedConversations(input: unknown): Conversation[] {
     .map((item) => ({
       ...item,
       title: String(item.title || 'Conversation').slice(0, 72),
+      created_at: typeof item.created_at === 'string' ? item.created_at : (typeof item.updated_at === 'string' ? item.updated_at : nowISO()),
       updated_at: typeof item.updated_at === 'string' ? item.updated_at : nowISO(),
       messages: item.messages
         .filter((message) => message && (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string')
         .slice(-MAX_MESSAGES_PER_CONVERSATION)
         .map((message) => ({ ...message, content: message.content.slice(0, MAX_MESSAGE_CHARACTERS) })),
     }))
+    .map((item) => {
+      let total = item.messages.reduce((sum, message) => sum + message.content.length, 0);
+      while (total > MAX_CHARACTERS_PER_CONVERSATION && item.messages.length > 1) {
+        total -= item.messages[0].content.length;
+        item.messages.shift();
+      }
+      return item;
+    })
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
     .slice(0, MAX_LOCAL_CONVERSATIONS);
 
@@ -265,6 +275,9 @@ export function AgentsPage() {
   const [memories, setMemories] = useState<AIAgentMemory[]>([]);
   const [selectedAgentID, setSelectedAgentID] = useState('');
   const [conversationID, setConversationID] = useState('');
+  const [conversationSyncReady, setConversationSyncReady] = useState(false);
+  const [conversationSyncAgentID, setConversationSyncAgentID] = useState('');
+  const conversationsRef = useRef(conversations);
   const [panelAgentIDs, setPanelAgentIDs] = useState<string[]>([]);
   const [runMode, setRunMode] = useState<RunMode>('single');
   const [scope, setScope] = useState<Scope>('workspace');
@@ -321,14 +334,72 @@ export function AgentsPage() {
   }, [selectedAgentID]);
 
   useEffect(() => {
+    conversationsRef.current = conversations;
     const bounded = boundedConversations(conversations);
     const trimmed = bounded.length !== conversations.length
       || bounded.some((item, index) => item.messages.length !== conversations[index]?.messages.length);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ conversations: bounded }));
       if (trimmed) setNotice('Older conversation history was trimmed to keep browser storage bounded.');
-    } catch { setNotice('Browser storage is unavailable. Conversation history may not persist in this browser profile.'); }
+    } catch { setNotice('Browser storage is unavailable. Local conversation cache may not be retained.'); }
   }, [conversations]);
+
+  // SQLite is the source of truth for a workspace conversation. The local browser
+  // cache is merged on first load so existing users do not lose their old threads.
+  useEffect(() => {
+    if (!selectedAgentID) {
+      setConversationSyncReady(false);
+      setConversationSyncAgentID('');
+      return;
+    }
+    let active = true;
+    setConversationSyncReady(false);
+    setConversationSyncAgentID('');
+    api.aiAgentConversations(selectedAgentID)
+      .then((remote) => {
+        if (!active) return;
+        const merged = new Map<string, Conversation>();
+        for (const item of remote) merged.set(item.id, item);
+        for (const item of conversationsRef.current.filter((entry) => entry.agent_id === selectedAgentID)) {
+          const previous = merged.get(item.id);
+          if (!previous || item.updated_at.localeCompare(previous.updated_at) > 0) merged.set(item.id, item);
+        }
+        const loaded = [...merged.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+        setConversations((current) => boundedConversations([
+          ...current.filter((entry) => entry.agent_id !== selectedAgentID),
+          ...loaded,
+        ]));
+        setConversationID((currentID) => loaded.some((item) => item.id === currentID) ? currentID : (loaded[0]?.id ?? ''));
+        setConversationSyncAgentID(selectedAgentID);
+        setConversationSyncReady(true);
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        setNotice(cause instanceof Error
+          ? 'Workspace conversation sync is unavailable; this browser cache remains usable. ' + cause.message
+          : 'Workspace conversation sync is unavailable; this browser cache remains usable.');
+        setConversationSyncAgentID(selectedAgentID);
+        setConversationSyncReady(true);
+      });
+    return () => { active = false; };
+  }, [selectedAgentID]);
+
+  // Debounce writes so streamed token deltas do not create a request storm. The
+  // server applies per-agent and per-message limits and keeps the newest 50 threads.
+  useEffect(() => {
+    if (!selectedAgentID || !conversationSyncReady || conversationSyncAgentID !== selectedAgentID) return;
+    const pending = conversations.filter((item) => item.agent_id === selectedAgentID);
+    if (!pending.length) return;
+    const timer = window.setTimeout(() => {
+      void Promise.allSettled(pending.map((item) => api.saveAIAgentConversation(item)))
+        .then((results) => {
+          if (results.some((result) => result.status === 'rejected')) {
+            setNotice('Some conversation changes could not be saved to the workspace database.');
+          }
+        });
+    }, 750);
+    return () => window.clearTimeout(timer);
+  }, [conversations, selectedAgentID, conversationSyncReady, conversationSyncAgentID]);
 
   const selectedAgent = agents.find((item) => item.id === selectedAgentID) ?? null;
   const activeConversation = conversations.find((item) => item.id === conversationID && item.agent_id === selectedAgentID) ?? null;
@@ -349,7 +420,7 @@ export function AgentsPage() {
     setConversationID('');
     setScope('workspace');
     setContext('');
-    setNotice('New conversation ready. Previous conversations remain saved in this browser.');
+    setNotice('New conversation ready. Previous threads remain saved to this workspace database.');
   }
   function togglePanelAgent(id: string) {
     setPanelAgentIDs((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
@@ -509,14 +580,15 @@ export function AgentsPage() {
     if (!targets.length) { setError('Select at least one enabled agent for the panel.'); return; }
     const id = activeConversation?.id ?? localID('conversation');
     const assistantID = localID('assistant');
-    const userMessage: ChatMessage = { id: localID('user'), role: 'user', content: text, created_at: nowISO() };
-    const placeholder: ChatMessage = { id: assistantID, role: 'assistant', content: '', created_at: nowISO() };
+    const createdAt = nowISO();
+    const userMessage: ChatMessage = { id: localID('user'), role: 'user', content: text, created_at: createdAt };
+    const placeholder: ChatMessage = { id: assistantID, role: 'assistant', content: '', created_at: createdAt };
     const existing = activeConversation;
     if (existing) {
       setConversationMessages(id, (items) => [...items, userMessage, placeholder]);
     } else {
       setConversations((current) => [{
-        id, agent_id: selectedAgent.id, title: text.slice(0, 72), scope, messages: [userMessage, placeholder], updated_at: nowISO(),
+        id, agent_id: selectedAgent.id, title: text.slice(0, 72), scope, messages: [userMessage, placeholder], created_at: createdAt, updated_at: createdAt,
       }, ...current]);
       setConversationID(id);
     }
@@ -597,7 +669,7 @@ export function AgentsPage() {
           </Card>
 
           <Card className="agents-chat">
-            <div className="agents-chat-heading"><div><span className="eyebrow">WORKSPACE SESSION</span><h2>{activeConversation?.title || 'New conversation'}</h2><p>{activeConversation ? 'Saved locally · updated ' + new Date(activeConversation.updated_at).toLocaleString() : 'Start a new thread with this agent.'}</p></div><div className="agents-chat-heading-actions"><Button className="agents-button--small" variant="secondary" onClick={newConversation}><Plus size={14} /> New thread</Button><select aria-label="Conversation history" value={conversationID} onChange={(event) => setConversationID(event.target.value)}><option value="">Current / new</option>{conversations.filter((item) => item.agent_id === selectedAgent.id).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></div></div>
+            <div className="agents-chat-heading"><div><span className="eyebrow">WORKSPACE SESSION</span><h2>{activeConversation?.title || 'New conversation'}</h2><p>{activeConversation ? 'Saved to workspace · updated ' + new Date(activeConversation.updated_at).toLocaleString() : 'Start a new thread with this agent.'}</p></div><div className="agents-chat-heading-actions"><Button className="agents-button--small" variant="secondary" onClick={newConversation}><Plus size={14} /> New thread</Button><select aria-label="Conversation history" value={conversationID} onChange={(event) => { const nextID = event.target.value; setConversationID(nextID); const next = conversations.find((item) => item.id === nextID); if (next) setScope(next.scope); }}><option value="">Current / new</option>{conversations.filter((item) => item.agent_id === selectedAgent.id).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></div></div>
             <div className="agents-context-bar">
               <label><span>Working scope</span><select value={scope} onChange={(event) => { setScope(event.target.value as Scope); setContextSources([]); setSelectedContextIDs([]); }}><option value="workspace">Whole workspace</option><option value="books">Books & Shelf</option><option value="repositories">Repositories</option><option value="notes">Notes</option><option value="knowledge-graph">Knowledge graph</option><option value="projects">Projects</option></select></label>
               <label><span>Execution</span><select value={runMode} onChange={(event) => setRunMode(event.target.value as RunMode)}><option value="single">Single agent</option><option value="panel">Parallel review panel</option></select></label>
@@ -631,7 +703,7 @@ export function AgentsPage() {
               <textarea rows={3} value={message} onChange={(event) => setMessage(event.target.value)} placeholder={'Message ' + selectedAgent.name + '…'} disabled={busy} />
               {busy ? <Button type="button" variant="danger" onClick={stop}><X size={15} /> Stop</Button> : <Button type="submit" disabled={!message.trim()}><Send size={15} /> {runMode === 'panel' ? 'Ask panel' : 'Send'}</Button>}
             </form>
-            <p className="agents-storage-note">Conversation history stays in this browser profile. Agent memory notes are persisted by the local IDIOS AI Runtime and shared across sessions on this workspace; they are not synchronized to remote devices yet.</p>
+            <p className="agents-storage-note">Conversations and agent memories are stored in the workspace SQLite database and shared across browser sessions on that workspace; they are not synchronized to remote devices yet.</p>
           </Card>
         </> : <Card><EmptyState title="Select an agent" body="Choose an agent from the roster or create a new one." /></Card>}
       </section>
@@ -639,7 +711,7 @@ export function AgentsPage() {
       <aside className="agents-memory-column">
         <Card className="agents-memory">
           <div className="agents-panel-heading"><div><span className="eyebrow">LONG-TERM CONTEXT</span><h2>Agent memory</h2></div><Badge tone="neutral">{activeMemories.length}</Badge></div>
-          <p>Keep concise facts, preferences, project decisions, and unresolved questions in the local AI Runtime so this agent can recall them in later sessions.</p>
+          <p>Keep concise facts, preferences, project decisions, and unresolved questions in the local workspace database so this agent can recall them in later sessions.</p>
           <form onSubmit={addMemory} className="agents-memory-form"><textarea rows={4} value={memoryDraft} onChange={(event) => setMemoryDraft(event.target.value)} placeholder="A decision, useful fact, or ongoing thread to remember…" disabled={!selectedAgent} /><Button className="agents-button--small agents-button--block" type="submit" disabled={!selectedAgent || !memoryDraft.trim()}><Plus size={14} /> Save memory</Button></form>
           <div className="agents-memory-list">{activeMemories.map((item) => <article className="agents-memory-item" key={item.id}>
             {editingMemoryID === item.id ? <>

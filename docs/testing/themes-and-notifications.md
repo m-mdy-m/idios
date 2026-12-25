@@ -33,6 +33,6 @@ Run the persistent profile and memory lifecycle checks:
 - `go test ./clients/server -run TestAIAgentMemoryEndpointsCreateListUpdateAndDelete -count=1`
 - `node clients/web/scripts/check-agent-workbench.mjs`
 
-These verify AI Runtime JSON persistence and API behavior. They do not yet test SQLite session storage, cross-device synchronization, or automatic read/write access to module records.
+These verify AI Runtime profile migration, one-time import of legacy memory notes, SQLite memory/conversation CRUD and API behavior. They do not test cross-device synchronization or automatic write access to module records.
 
 Verify: UI closed while the service remains alive; due reminder; native-adapter success; native-adapter failure and retry after restart; muted global/per-job options; sleep/resume; local timezone and daylight-saving transitions; duplicate prevention; durable inbox record. Issue #86 defines the resident daemon requirement: until that daemon is implemented, closing the current Go server still stops the scheduler.
