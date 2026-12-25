@@ -3383,14 +3383,13 @@ func discussionSpeakerAliases(turn AgentContribution) []string {
 	if turn.AgentID == "reader-input" {
 		return []string{"your reply", "your answer", "your point", "you said"}
 	}
+	// Role labels such as "Reader", "Tutor", or "Chair" are ordinary words in
+	// discussion prose and must not count as naming a participant. Accept the
+	// full displayed name and the distinctive personal-name prefix only.
 	aliases := []string{name}
-	if strings.Contains(name, "·") {
-		parts := strings.Split(name, "·")
-		if len(parts) > 0 {
-			aliases = append(aliases, strings.TrimSpace(parts[len(parts)-1]))
-		}
-		if len(parts) > 1 {
-			aliases = append(aliases, strings.TrimSpace(parts[0]))
+	if separator := strings.Index(name, "·"); separator >= 0 {
+		if first := strings.TrimSpace(name[:separator]); first != "" {
+			aliases = append(aliases, first)
 		}
 	}
 	return aliases
