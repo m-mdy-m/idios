@@ -2826,7 +2826,32 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 		if ctx.Err() != nil {
 			return result, ctx.Err()
 		}
-		return result, &Error{Code: "provider_unavailable", Message: "Every discussion agent failed. Check provider health and assigned models."}
+		// Do not collapse individual turn failures into a generic provider error.
+		// The workflow is already retained on the task; its terminal error should
+		// also tell the caller which agent failed and why, without exposing raw
+		// provider payloads or credentials.
+		failures := make([]string, 0, len(result.Contributions))
+		seenFailures := make(map[string]bool)
+		for _, contribution := range result.Contributions {
+			if contribution.Status != "failed" || contribution.Error == nil {
+				continue
+			}
+			key := contribution.AgentID + ":" + contribution.Error.Code + ":" + contribution.Error.Message
+			if seenFailures[key] {
+				continue
+			}
+			seenFailures[key] = true
+			detail := compactDiscussionExcerpt(contribution.Error.Message, 180)
+			if detail == "" {
+				detail = "No safe diagnostic message was provided."
+			}
+			failures = append(failures, fmt.Sprintf("%s [%s]: %s", contribution.AgentName, contribution.Error.Code, detail))
+		}
+		message := "Every discussion agent failed. Check provider health and assigned models."
+		if len(failures) > 0 {
+			message += " Turn failures: " + strings.Join(failures, "; ")
+		}
+		return result, &Error{Code: "provider_unavailable", Message: message}
 	}
 	if ctx.Err() != nil {
 		return result, ctx.Err()
