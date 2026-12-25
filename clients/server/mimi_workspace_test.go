@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"errors"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -172,7 +173,7 @@ func TestMimiWorkspaceRevocationWaitsForActiveRead(t *testing.T) {
 	release := make(chan struct{})
 	readDone := make(chan error, 1)
 	go func() {
-		readDone <- s.withMimiWorkspace(func(root interface{ List(string) ([]workspace.Entry, error) }) error {
+		readDone <- s.withMimiWorkspace(func(root *workspace.Root) error {
 			close(started)
 			<-release
 			_, err := root.List(".")
