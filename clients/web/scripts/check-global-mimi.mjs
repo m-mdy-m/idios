@@ -14,12 +14,17 @@ assert.ok(app.includes("import { GlobalMimi } from '@/app/layout/GlobalMimi'"), 
 assert.ok(app.includes('<GlobalMimi />'), 'Mimi must render outside the workspace shell');
 assert.ok(companion.includes("location.pathname.endsWith('/read')"), 'the page-aware Shelf reader companion must not be duplicated');
 assert.ok(companion.includes('resolveMimiModelRoute'), 'global Mimi must resolve an exact local model from the provider catalogue');
-assert.ok(companion.includes('api.aiChatStream'), 'global Mimi must use the existing streaming chat endpoint');
+assert.ok(companion.includes('api.aiChatStreamEvents'), 'global Mimi must use the typed reasoning/content streaming endpoint');
+assert.ok(api.includes('aiChatStream: streamAIChat') && api.includes('aiChatStreamEvents: streamAIChatEvents'), 'the shared API must preserve the legacy text-only stream callback for existing consumers');
 assert.ok(!companion.includes('api.aiChat('), 'global Mimi must not fall back to one-shot chat');
 assert.ok(companion.includes("streamEvent.type === 'reasoning'"), 'global Mimi must preserve provider reasoning events');
 assert.ok(companion.includes("streamEvent.type === 'delta'"), 'global Mimi must preserve final-answer deltas');
 assert.ok(companion.includes('global-mimi__reasoning'), 'global Mimi must render reasoning in a separate collapsible panel');
 assert.ok(companion.includes('cancelGeneration'), 'global Mimi must support cancelling an active stream');
+assert.ok(companion.includes('streamedContent + streamEvent.text).slice(0, MAX_MESSAGE_LENGTH)'), 'streamed answer content must remain bounded');
+assert.ok(companion.includes('streamedReasoning + streamEvent.text).slice(0, MAX_MESSAGE_LENGTH)'), 'streamed reasoning content must remain bounded');
+assert.ok(companion.includes('wasCancelled || message.id !== userMessage.id'), 'hard failures without partial output must not duplicate the restored prompt');
+assert.ok(companion.includes('streamAbortRef.current?.abort()') && companion.includes('[isShelfReaderRoute]'), 'active streaming must stop when Mimi unmounts or the Shelf reader takes over');
 assert.ok(companion.includes('...route'), 'global Mimi must send an explicit provider/model route');
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
 assert.ok(companion.includes('preferredProviderOrder'), 'global Mimi must try the explicitly configured chat provider before fallback providers');
