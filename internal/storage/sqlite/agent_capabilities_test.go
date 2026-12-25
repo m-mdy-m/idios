@@ -191,6 +191,15 @@ func TestAgentCapabilityApprovalRejectsUnboundedGrantLifetime(t *testing.T) {
 	}
 	defer store.Close()
 
+	defaultApproval, err := store.CreateAIAgentCapabilityApproval(ctx, domain.AgentCapabilityApproval{
+		AgentID: "agent-ttl-default", Capability: domain.AgentCapabilityFilesystemRead,
+		Resource: "/workspace/default",
+	})
+	if err != nil || defaultApproval.GrantTTLSeconds != domain.DefaultAgentCapabilityGrantTTLSeconds {
+		t.Fatalf("default grant lifetime = %+v err=%v, want %d seconds",
+			defaultApproval, err, domain.DefaultAgentCapabilityGrantTTLSeconds)
+	}
+
 	for _, ttl := range []int64{domain.MinAgentCapabilityGrantTTLSeconds - 1, domain.MaxAgentCapabilityGrantTTLSeconds + 1, -1} {
 		_, err := store.CreateAIAgentCapabilityApproval(ctx, domain.AgentCapabilityApproval{
 			AgentID: "agent-ttl", Capability: domain.AgentCapabilityFilesystemRead,
