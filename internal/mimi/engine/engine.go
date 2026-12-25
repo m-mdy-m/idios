@@ -4,10 +4,12 @@ package engine
 import "context"
 
 type SessionSpec struct {
-	ID            string
-	WorkspaceRoot string
-	PrivateHome   string
-	StorePath     string
+	ID                        string
+	WorkspaceRoot             string
+	DistributionRoot          string
+	PrivateHome               string
+	StorePath                 string
+	AllowedNetworkDestinations []string
 }
 
 type Frame struct {
