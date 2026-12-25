@@ -201,7 +201,6 @@ Remote Hub Releases and Tags are not the local IDIOS simulated release/tag recor
 - **SourceForge code browser is unavailable:** install Git on the IDIOS host and make sure the linked tool returned an HTTPS clone URL.
 - **SourceForge cannot create a change request:** Allura Tracker/Discussion is not a Pull/Merge Request API; IDIOS reports this as unsupported.
 
-
 ## Offline Sync Center
 
 Local Git work remains available offline. Provider operations are queued in a durable outbox and remain visible across application restarts, provider disconnects and repository unlinking. When connectivity is available again, choose **Sync** to process eligible queued work; the application does not silently publish just because a connection becomes available.

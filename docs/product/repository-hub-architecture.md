@@ -83,7 +83,6 @@ The current `CLIEngine` is a desktop backend and requires a system Git executabl
 - #67 — dialog-driven Issues and Change Request workflows.
 - #68 — real Local Git working copies and offline branch/commit workflows.
 
-
 ## Offline provider publishing
 
 Remote publishing is recorded in a durable SQLite outbox rather than being performed as part of local Git actions. Each operation captures an immutable remote identity snapshot and a client-generated idempotency key. Disconnecting an account or unlinking a repository must not erase queued work.
