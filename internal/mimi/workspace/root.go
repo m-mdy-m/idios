@@ -112,7 +112,21 @@ func openRoot(path string, requireCanonical bool) (*Root, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open authorized workspace: %w", err)
 	}
-	return &Root{path: canonical, root: root, info: info}, nil
+	// Stat the directory through the opened Root itself and compare it with
+	// the path lookup above. This closes the gap where the path could be
+	// replaced between os.Stat/EvalSymlinks and os.OpenRoot.
+	openedDirectory, err := root.Open(".")
+	if err != nil {
+		_ = root.Close()
+		return nil, fmt.Errorf("verify opened workspace root: %w", err)
+	}
+	openedInfo, statErr := openedDirectory.Stat()
+	closeErr := openedDirectory.Close()
+	if statErr != nil || closeErr != nil || !openedInfo.IsDir() || !os.SameFile(info, openedInfo) {
+		_ = root.Close()
+		return nil, fmt.Errorf("%w: workspace path changed while it was being opened", ErrInvalidRoot)
+	}
+	return &Root{path: canonical, root: root, info: openedInfo}, nil
 }
 
 func samePath(a, b string) bool {
