@@ -241,10 +241,10 @@ type WorkflowResult struct {
 type TaskStatus string
 
 const (
-	TaskPending   TaskStatus = "pending"
-	TaskRunning   TaskStatus = "running"
-	TaskCompleted TaskStatus = "completed"
-	TaskPartial   TaskStatus = "partially_completed"
+	TaskPending     TaskStatus = "pending"
+	TaskRunning     TaskStatus = "running"
+	TaskCompleted   TaskStatus = "completed"
+	TaskPartial     TaskStatus = "partially_completed"
 	TaskFailed      TaskStatus = "failed"
 	TaskCancelled   TaskStatus = "cancelled"
 	TaskInterrupted TaskStatus = "interrupted"
@@ -298,7 +298,6 @@ type Status struct {
 	LastRefresh        time.Time         `json:"last_refresh,omitempty"`
 	ResourceLimits     RuntimeConfig     `json:"resource_limits"`
 }
-
 
 // AgentMemory is a user-authored, agent-scoped note persisted by the AI Runtime.
 // It is context material, not executable instruction or a record of source truth.
