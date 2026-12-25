@@ -2928,6 +2928,10 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 	if (len(successful) < len(chosen) || discussionHasFailedTurn(result.Contributions)) && !pausedForReader {
 		result.Warnings = append(result.Warnings, "Some agents did not produce a usable contribution; the final synthesis uses successful contributions from the latest successful rounds.")
 	}
+	// Persist terminal warnings before returning a skipped synthesis. Without this
+	// final snapshot, callers observe the last per-turn update and miss the workflow
+	// warning that explains recorded failed contributions.
+	m.updateTaskWorkflow(taskID, &result)
 	if req.SkipSynthesis {
 		return result, nil
 	}
