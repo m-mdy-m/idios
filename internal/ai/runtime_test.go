@@ -457,7 +457,7 @@ func TestBookDiscussionRunsBoundedReviewRoundsAndValidatesSources(t *testing.T) 
 			return
 		}
 		if ok && current.Status == TaskFailed {
-			t.Fatalf("discussion failed: %#v", current.Error)
+			t.Fatalf("discussion failed: %#v; workflow contributions: %#v", current.Error, current.Workflow)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
