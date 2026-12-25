@@ -2665,26 +2665,16 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 						repaired.Content = ensureRequiredDiscussionSourceMarker(repaired.Content, req.Context, agent.ID, finalTurn)
 						repaired.Content = ensureChairPeerAttributions(repaired.Content, priorTurns, agent.ID, chairTurn)
 					}
-					originalHardProblem := discussionHardResponseProblem(response.Content, allowedSources, req.Context)
-					originalRequiredCitationProblem := discussionRequiredCitationProblem(response.Content, req.Context, agent.ID, finalTurn)
 					if repairErr == nil {
-						repairedHardProblem := discussionHardResponseProblem(repaired.Content, allowedSources, req.Context)
-						repairedRequiredCitationProblem := discussionRequiredCitationProblem(repaired.Content, req.Context, agent.ID, finalTurn)
-						if repairedHardProblem == "" && repairedRequiredCitationProblem == "" {
+						// Re-run the complete validator after correction. Checking only
+						// citation and hard-response rules here let a repaired answer repeat
+						// a peer verbatim and still be persisted as completed.
+						repairedProblem := validateDiscussionContribution(repaired.Content, allowedSources, req.Context, priorTurns, agent.ID, finalTurn)
+						if repairedProblem == "" {
 							response = repaired
-						} else if originalHardProblem != "" || originalRequiredCitationProblem != "" {
-							if repairedHardProblem == "" {
-								repairedHardProblem = repairedRequiredCitationProblem
-							}
-							repairFailure = repairReason + "; correction still invalid: " + repairedHardProblem
 						} else {
-							// A poor repair must not destroy an otherwise complete, grounded answer.
-							contributionWarnings = append(contributionWarnings, "The correction attempt introduced a hard validation error; the original complete response was retained.")
+							repairFailure = repairReason + "; correction still invalid: " + repairedProblem
 						}
-					} else if originalHardProblem == "" && originalRequiredCitationProblem == "" {
-						// A repair timeout is a quality warning only when the original turn
-						// already meets every role-mandated citation requirement.
-						contributionWarnings = append(contributionWarnings, "The correction attempt did not finish ("+safeMessage(repairErr)+"); the original complete response was retained for peer review.")
 					} else {
 						repairFailure = repairReason + "; correction attempt failed: " + safeMessage(repairErr)
 					}
@@ -2901,11 +2891,18 @@ func discussionReviewMessages(messages []Message, agent AgentDefinition, round i
 	if !finalTurn && agent.ID != "discussion-chair" && len(previous) > 0 && previous[len(previous)-1].AgentID == "discussion-chair" {
 		review.WriteString("\nCHAIR-REVIEW RULE: MIMI's prior Chair turn is a conclusion to verify, not wording to echo. Independently test one concrete claim or qualification against the supplied source and earlier peer reasoning. Add your own role-specific point, or state that no additional supported point is available.")
 	}
+	reviewHistory := previous
+	if agent.ID == "evidence-auditor" && len(targets) > 0 {
+		// Keep the evidence auditor focused on the one role-relevant claim it must
+		// verify. The validator still checks against the full peer history below.
+		reviewHistory = []AgentContribution{targets[0]}
+		review.WriteString("\nAUDIT SCOPE: The named Steelman contribution below is the only peer claim to audit in this turn. Do not reproduce or summarize other participants' contributions; add one independent source-based finding.\n")
+	}
 	start := 0
-	if len(previous) > 8 {
-		start = len(previous) - 8
+	if len(reviewHistory) > 8 {
+		start = len(reviewHistory) - 8
 		review.WriteString("\nEARLIER DISCUSSION LEDGER (compressed; preserve these original claims and accepted corrections):\n")
-		for _, item := range previous[:start] {
+		for _, item := range reviewHistory[:start] {
 			content := compactDiscussionExcerpt(item.Content, 500)
 			if content == "" && item.Error != nil {
 				content = "No usable response; " + compactDiscussionExcerpt(item.Error.Message, 100)
@@ -2914,7 +2911,7 @@ func discussionReviewMessages(messages []Message, agent AgentDefinition, round i
 		}
 		review.WriteString("RECENT PEER TURNS (fuller context; address one actual claim and advance it):\n")
 	}
-	for _, item := range previous[start:] {
+	for _, item := range reviewHistory[start:] {
 		content := compactDiscussionExcerpt(item.Content, 700)
 		if content == "" && item.Error != nil {
 			content = "No usable response."
@@ -3602,6 +3599,9 @@ func discussionRepairInstructionWithPeers(reason string, allowedSources map[stri
 		return instruction + "\n\nREQUIRED ROUND CHAIR CHECKPOINT — compare the actual opening positions by the displayed names above. This is provisional, not the final answer; do not ask the reader a question and identify the next substantive issue for the specialists to test." + peers.String()
 	}
 	name := strings.TrimSpace(targets[0].AgentName)
+	if agentID == "evidence-auditor" {
+		return instruction + "\n\nREQUIRED EVIDENCE AUDIT — address this exact Steelman claim, not the Reader summary. Your first sentence MUST begin with " + fmt.Sprintf("%q", "Regarding "+name+"'s point,") + ". Then give: (1) one short claim fragment being checked, (2) whether the supplied passage supports, partly supports, or does not establish it, and (3) one concrete evidence boundary or citation gap. Add a new finding; do not copy any other contribution or merely restate the Chair."
+	}
 	return instruction + "\n\nREQUIRED PEER TARGET — address this exact participant and claim; do not choose another speaker:" + peers.String() + fmt.Sprintf("\nYour first sentence MUST begin with %q, then assess this claim. Do not start with a generic summary.", "Regarding "+name+"'s point,")
 }
 
