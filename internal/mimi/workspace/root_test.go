@@ -1,7 +1,9 @@
 package workspace
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -200,6 +202,60 @@ func TestRootListCapsVisibleEntries(t *testing.T) {
 	}
 	if len(entries) != MaxDirectoryEntries {
 		t.Fatalf("listed %d entries, want cap %d", len(entries), MaxDirectoryEntries)
+	}
+}
+
+
+func TestSearchFindsNestedProjectFilesAndSkipsSensitivePaths(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"), []byte("name: deploy\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "docs", "guide.md"), []byte("Use the deploy workflow for releases.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("DEPLOY_TOKEN=should-not-be-indexed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	report, err := root.Search(context.Background(), "deploy")
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(report.Results) != 2 || report.FilesScanned != 2 {
+		t.Fatalf("search report = %+v, want two matching source files", report)
+	}
+	if report.Results[0].Path != ".github/workflows/ci.yml" || report.Results[0].Line != 1 {
+		t.Fatalf("first search result = %+v", report.Results[0])
+	}
+	for _, result := range report.Results {
+		if strings.Contains(result.Path, ".env") || strings.Contains(result.Snippet, "should-not-be-indexed") {
+			t.Fatalf("sensitive path appeared in search results: %+v", result)
+		}
+	}
+}
+
+func TestSearchRejectsShortAndOversizedQueries(t *testing.T) {
+	root, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for _, query := range []string{"", " ", "x", strings.Repeat("a", 121)} {
+		if _, err := root.Search(context.Background(), query); !errors.Is(err, ErrInvalidSearchQuery) {
+			t.Fatalf("Search(%q) error = %v, want ErrInvalidSearchQuery", query, err)
+		}
 	}
 }
 
