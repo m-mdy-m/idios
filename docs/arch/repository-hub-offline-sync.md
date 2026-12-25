@@ -11,6 +11,7 @@ A disconnected provider must not make local status, branch creation, staging, co
 ## Outbox record
 
 A queued operation should persist:
+
 - stable operation ID and idempotency key;
 - operation kind (`push_branch`, `publish_tag`, `create_release`, `create_change_request`, `update_change_request`);
 - local repository and working-copy IDs;
@@ -27,6 +28,7 @@ Do not store provider tokens in outbox payloads. Resolve credentials at executio
 ## State machine
 
 Allowed states:
+
 - `queued` — waiting for connectivity or user-triggered sync;
 - `running` — currently executing;
 - `succeeded` — remote operation completed and result recorded;
@@ -51,6 +53,7 @@ State changes must be transactional and survive application restart. A retry aft
 A conflict moves an operation to `blocked`, not `failed` or `succeeded`.
 
 Show:
+
 - local and remote commit IDs;
 - ahead/behind counts when available;
 - conflicting paths;
@@ -64,6 +67,7 @@ Do not silently choose a winner. Do not discard local uncommitted changes while 
 The Sync Center should group items into Queued, Running, Blocked, Failed and Completed. Each row should show the target repository/provider, operation, branch/commit, last attempt, next action and a useful error.
 
 Actions:
+
 - Retry eligible operations;
 - Resolve conflict;
 - Open local branch/worktree;
