@@ -10,7 +10,7 @@ const source = 'A careful reader follows the argument. The result is not guarant
 const readerPageSource = await readFile(new URL('../src/features/shelf/ShelfPDFReaderPage.tsx', import.meta.url), 'utf8');
 const checkScriptSource = await readFile(new URL(import.meta.url), 'utf8');
 assert.equal(
-  [...checkScriptSource.matchAll(/^import\s+\{\s*readFile\s*\}\s+from\s+['"]node:fs\/promises['"];?\s*$/gm)].length,
+  [...checkScriptSource.matchAll(/^\s*import\b[^;]*from\s+['"]node:fs\/promises['"];?/gm)].length,
   1,
   'the Reader check must use a single node:fs/promises import',
 );
@@ -420,14 +420,14 @@ const compactReaderStyles = compactSource(readerStyles);
 
 assert.ok(compactReaderSource.includes('translationJobs.subscribe(setTranslationJobSnapshots)'));
 assert.ok(compactReaderSource.includes("requestTranslation(currentPageText,'page',signal,jobID)"));
-const pageTranslationEffect = compactReaderSource.match(
-  /useEffect\(\(\)=>\{if\(!translationOpen\|\|!currentPageText\.trim\(\)\|\|!pdf\|\|!translationModel\)return;[\s\S]*?\},\[([^\]]+)\]\);/,
+const pageTranslationEffect = readerSource.match(
+  /useEffect\(\(\)\s*=>\s*\{\s*if\s*\(!translationOpen\s*\|\|\s*!currentPageText\.trim\(\)\s*\|\|\s*!pdf\s*\|\|\s*!translationModel\)\s*return;[\s\S]*?\n\s*\},\s*\[([^\]]+)\]\s*\);/,
 );
 assert.ok(pageTranslationEffect, 'the page translation effect must remain discoverable as a focused lifecycle block');
 assert.match(pageTranslationEffect[1], /translationOpen/, 'opening the companion after mount must re-run the page effect');
 assert.match(pageTranslationEffect[1], /currentPageTranslationKey/, 'page changes and exact-source changes must re-run the page effect');
 assert.ok(compactReaderSource.includes('translationSourceIdentity(currentPageText)'));
-assert.ok(compactReaderSource.includes('constpageKey=currentPageTranslationKey'), 'learning-analysis cache must share the exact page/source identity');
+assert.ok(compactReaderSource.includes('constpageKey=currentPageTranslationKey;'), 'learning-analysis cache must share the exact page/source identity');
 assert.ok(compactReaderSource.includes('currentPageTranslationKeyRef.current!==pageKey'), 'late learning-analysis results must not update a different page');
 assert.ok(compactReaderSource.includes('learningAnalysisSequenceRef.current===requestSequence'), 'late learning-analysis results must not clear a newer request state');
 assert.ok(compactReaderSource.includes('learningAnalysisSequenceRef.current!==requestSequence'), 'superseded analysis must not restore stale page data or cache entries');
@@ -442,7 +442,7 @@ assert.ok(compactReaderSource.includes('chunkCachePrefixes.some((prefix)=>key.st
 assert.ok(compactReaderSource.includes('`${currentPageTranslationKey}:word:${normalizeTranslationMatch(word)}`'), 'word explanations must be cached against the exact page source');
 assert.ok(compactReaderSource.includes('normalizeReaderSelectionText'));
 assert.ok(compactCompanionSource.includes('dir={targetLanguage'));
-assert.ok(compactCompanionSource.includes('lang={targetLanguage'), 'the companion must expose the selected language semantically');
+assert.ok(compactCompanionSource.includes('lang={targetLanguage}'), 'the companion must expose the selected language semantically');
 assert.ok(compactCompanionSource.includes('splitMixedDirectionText(value)'), 'embedded LTR words and Western numerals must use the tested bidi splitter');
 assert.ok(compactCompanionSource.includes('className="shelf-translation-panel__header"') && compactCompanionSource.includes('className="shelf-translation-panel__actions"'), 'RTL header and control groups must remain explicit flex regions');
 assert.ok(compactPanelStyles.includes('.shelf-translation-panel__actions{display:flex;'), 'header controls must retain a flex layout in RTL');
