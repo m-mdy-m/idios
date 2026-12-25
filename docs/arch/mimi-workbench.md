@@ -26,7 +26,7 @@ The current milestone provides:
 - A per-session Workspace Broker can issue a cryptographically random bearer token (stored server-side as a SHA-256 hash, 12-hour TTL) bound to the current `GrantID`. The token grants only read/list/search on the pinned root; each session can be revoked independently.
 - Replacing or revoking the folder grant invalidates every token from the previous grant. Broker requests hold the workspace read lock for the entire operation, so revoke waits for active reads.
 
-The first version uses an explicit path entry plus a separate read-consent checkbox. The path alone never creates a grant. A native desktop folder picker can replace this input once the Wails/WebView bridge is established.
+The Workbench uses an explicit path entry plus a separate read-consent checkbox for regular browsers. In the native Wails desktop shell, the system tray menu provides “Choose Mimi workspace folder…” and opens the operating system's native directory picker; the selected folder is then sent directly to the local IDIOS service and the Workbench refreshes. The path alone never creates a grant; selecting the folder and the explicit read-consent confirmation create a read-only grant.
 
 No workspace writes, shell execution, Git mutations, network tools, or unrestricted filesystem access are granted by this milestone. The Workbench shows those capabilities as disabled rather than implying they work.
 
