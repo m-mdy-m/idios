@@ -50,3 +50,43 @@ For multi-agent discussions, every non-opening turn must identify an actual peer
 The runtime defines `text`, `json_object`, and `json_schema` response formats. An adapter must translate a format only when its backend supports it; callers must still validate returned JSON before trusting it.
 
 For implementation details, see [AI and Shelf architecture](../arch/ai-and-shelf.md), [provider refresh contract](../reference/provider-refresh.md), and [backend development](../develop/backend.md).
+
+
+## 7. Use Global Mimi
+
+Open the floating Mimi companion and use the settings button in its header.
+
+### Choose a provider and model
+
+- **Automatic** follows the AI Runtime chat route.
+- An explicit provider lets you choose one configured endpoint and then one model from that provider's catalogue.
+- Provider/model preferences and generation controls are stored in this browser separately from the general AI Runtime defaults.
+- Use **Refresh models** to query the selected provider only, or **Test connection** to check that provider's health. These actions do not provide public-web browsing.
+
+Global Mimi marks its chat requests as privacy-sensitive. As a result, cloud inference is available only when the runtime policy is explicitly **Cloud-first**. In Local-first mode, enabling the general cloud-fallback setting does not override this privacy-sensitive request rule. Offline-only blocks remote providers entirely. The server remains authoritative even if a browser sends a direct request.
+
+Temperature, maximum output tokens, and reasoning effort are per-Mimi preferences. A model or provider may ignore or not support an optional generation parameter.
+
+### Understand connectivity and internet access
+
+Global Mimi can contact its selected AI provider to generate a response. That is not the same as general internet access: the Global Mimi chat currently has no web-search or browser tool. A remote/cloud model endpoint does not mean Mimi can search arbitrary websites.
+
+The status panel distinguishes the runtime privacy mode, whether the selected provider is local or cloud-hosted, provider health, endpoint, and whether an API key is configured. Stored API keys are never displayed.
+
+### Inspect skills
+
+The **Skills** section lists the bundled skills registered by IDIOS. Search by name, ID, or description, read each instruction, and enable or disable optional skills for Global Mimi. The core reliability skill stays enabled. Selected skill instructions are included in Mimi's system prompt with a 14,000-character budget.
+
+These skills are instruction packages, not plugins or executable tools. They do not grant shell, filesystem-write, browser, or network access. The Global Mimi panel currently manages bundled skills; creating or installing custom skills is not supported there.
+
+### Attach knowledge
+
+The **Knowledge** section lets you browse either the current module or a bounded inventory across Shelf, repositories, issues, pull requests, projects, notes, and the knowledge graph.
+
+The inventory lists source metadata first. Mimi does not receive source contents until you explicitly select records and attach them. Up to six sources and 32,000 characters can be attached at once. Attachments are read-only; the current chat cannot write to those records.
+
+### Thinking and final answers
+
+When a provider exposes a separate reasoning channel, Mimi shows it in a collapsible **Thinking** section and renders the final answer separately. The section collapses after generation. Not every provider or model exposes reasoning through its API; an absent Thinking section does not imply that the model did not perform internal computation.
+
+Use **Stop** to cancel an active stream. Any partial text already received remains visible; it is not represented as a completed answer.
