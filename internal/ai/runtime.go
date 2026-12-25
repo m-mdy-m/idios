@@ -2860,7 +2860,7 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 	if ctx.Err() != nil {
 		return result, ctx.Err()
 	}
-	if len(successful) < len(chosen) && !pausedForReader {
+	if discussionNeedsIncompleteTurnWarning(len(successful), len(chosen), result.Contributions, pausedForReader) {
 		result.Warnings = append(result.Warnings, "Some agents did not produce a usable contribution; the final synthesis uses successful contributions from the latest successful rounds.")
 	}
 	if req.SkipSynthesis {
@@ -3332,6 +3332,22 @@ func ensureRequiredPeerAttribution(content string, previous []AgentContribution,
 		return content
 	}
 	return strings.TrimSpace(content) + fmt.Sprintf("\n\nPeer position reviewed: %s — “%s”", strings.TrimSpace(target.AgentName), excerpt)
+}
+
+// discussionNeedsIncompleteTurnWarning keeps user-input pauses independent from
+// failures that already occurred in the discussion. A Chair question may pause
+// later work, but it must never hide an earlier failed specialist contribution.
+func discussionNeedsIncompleteTurnWarning(successfulAgents, chosenAgents int, contributions []AgentContribution, pausedForReader bool) bool {
+	return discussionHasFailedTurn(contributions) || (successfulAgents < chosenAgents && !pausedForReader)
+}
+
+func discussionHasFailedTurn(contributions []AgentContribution) bool {
+	for _, contribution := range contributions {
+		if contribution.Status == "failed" {
+			return true
+		}
+	}
+	return false
 }
 
 func discussionPeerResponseProblem(content string, previous []AgentContribution, agentID string, finalTurn bool) string {
