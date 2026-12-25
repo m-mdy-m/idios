@@ -3080,14 +3080,25 @@ func discussionResponseProblem(content string, allowedSources map[string]bool, h
 var sourceClaimCue = regexp.MustCompile(`(?i)\b(?:the|this|that|these|those)\s+(?:passage|text|page|excerpt|author|book|theory|argument|section|chapter)\b|\b(?:according to|as stated in|the author (?:says|argues|claims|emphasizes|discusses)|the passage (?:says|argues|claims|emphasizes|discusses|shows|suggests)|the text (?:says|argues|claims|emphasizes|discusses|shows|suggests)|the page (?:says|shows|mentions|discusses|suggests)|explicitly states|the book (?:argues|claims|emphasizes|discusses|presents))\b`)
 var evidenceLimitationCue = regexp.MustCompile(`(?i)\b(?:i|we)\s+(?:cannot|can't|can not|do not know whether|can't determine|cannot determine|can't verify|cannot verify|can't infer|cannot infer|can't conclude|cannot conclude|can't identify|cannot identify|can't find|cannot find|don't see|do not see|don't find|do not find)\b|\b(?:one|a single)\s+page\s+(?:is\s+)?not\s+enough\s+to\s+(?:assess|judge|evaluate|determine)\b|\b(?:not enough|insufficient)\s+(?:evidence|context|information|basis)\b|\bno (?:direct |clear |grounded )?connection\b|\b(?:from|within) the (?:supplied|available|current) (?:page|passage|excerpt|context)(?: alone)?\b|\bthe supplied context does not establish\b|\bnot established by the (?:supplied|available|current) (?:text|passage|context)\b`)
 
+var discussionClaimClauseBoundary = regexp.MustCompile(`(?i)[,;.!?]|\b(?:though|although|but|however|whereas|while)\b`)
+
 func discussionAnswerNeedsCitation(content string) bool {
-	// Remove transparent limitation clauses before checking for a separate claim
-	// about the source. This keeps a pure limitation citation-free while ensuring
-	// that an adjacent factual claim still receives a citation requirement/warning.
+	// Check each clause independently. A pure evidence limitation must not be
+	// mistaken for a source claim merely because it mentions "the page"; a separate
+	// factual clause must still retain its citation requirement/warning.
+	clauses := []string{content}
 	if evidenceLimitationCue.MatchString(content) {
-		content = evidenceLimitationCue.ReplaceAllString(content, " ")
+		clauses = discussionClaimClauseBoundary.Split(content, -1)
 	}
-	return sourceClaimCue.MatchString(content)
+	for _, clause := range clauses {
+		if evidenceLimitationCue.MatchString(clause) {
+			continue
+		}
+		if sourceClaimCue.MatchString(clause) {
+			return true
+		}
+	}
+	return false
 }
 
 var sectionSymbolReference = regexp.MustCompile(`§{1,2}\s*(\d+)(?:\s*[-–—]\s*(\d+))?`)
