@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -27,7 +28,7 @@ func (s *SchedulerLeaseService) TryAcquireSchedulerLease(ctx context.Context, ke
 		now = time.Now().UTC()
 	}
 	if expiresAt.IsZero() || !expiresAt.After(now) || expiresAt.After(now.Add(10*time.Minute)) {
-		return false, invalidInput(validation.Text("scheduler lease expiry", "", true, 0))
+		return false, invalidInput(errors.New("scheduler lease expiry must be after now and within ten minutes"))
 	}
 	return s.store.TryAcquireSchedulerLease(ctx, key, owner, now.UTC(), expiresAt.UTC())
 }
@@ -45,7 +46,7 @@ func (s *SchedulerLeaseService) RenewSchedulerLease(ctx context.Context, key, ow
 		now = time.Now().UTC()
 	}
 	if expiresAt.IsZero() || !expiresAt.After(now) || expiresAt.After(now.Add(10*time.Minute)) {
-		return false, invalidInput(validation.Text("scheduler lease expiry", "", true, 0))
+		return false, invalidInput(errors.New("scheduler lease expiry must be after now and within ten minutes"))
 	}
 	return s.store.RenewSchedulerLease(ctx, key, owner, now.UTC(), expiresAt.UTC())
 }
