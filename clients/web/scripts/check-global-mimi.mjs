@@ -33,7 +33,11 @@ assert.ok(companion.includes('listMimiWorkspaceContextSources') && companion.inc
 assert.ok(companion.includes('Browse entire workspace') && companion.includes('Browse current section'), 'Global Mimi must expose both workspace-wide and module-specific knowledge scopes');
 assert.ok(companion.includes("if (contextPickerScope !== 'section') void openContextPicker('section', false)") && companion.includes("if (contextPickerScope !== 'workspace') void openContextPicker('workspace', false)"), 'scope toggles must not close the active picker');
 assert.ok(context.includes('Promise.allSettled') && context.includes('result.value.slice(0, maxSourcesPerScope)') && context.includes('sources.size >= maxWorkspaceSources'), 'workspace knowledge inventory must be partial-failure tolerant with per-scope and aggregate bounds');
-assert.ok(companion.includes('provider_id: route.provider_id') && companion.includes('model: route.model'), 'global Mimi must send an explicit selected provider/model route');
+const normalizedCompanion = companion.replace(/\s+/g, ' ');
+assert.ok(
+  normalizedCompanion.includes('await api.aiChatStreamEvents({ provider_id: route.provider_id, model: route.model,'),
+  'global Mimi must send the resolved provider/model explicitly in the streaming request',
+);
 assert.ok(companion.includes('maxTokensDraft') && companion.includes('onBlur={commitMaxTokensDraft}'), 'maximum token entry must allow multi-digit typing and clamp on blur');
 assert.ok(companion.includes('safeProviderEndpoint') && companion.includes('endpoint.username =') && companion.includes('endpoint.search ='), 'provider endpoint display must redact URL credentials and query data');
 assert.ok(companion.includes('const fallback = (): MimiModelPreferences => ({ ...DEFAULT_MIMI_SETTINGS })'), 'settings defaults must not share a mutable object reference');
@@ -47,7 +51,7 @@ assert.ok(companion.includes('streamedContent + streamEvent.text).slice(0, MAX_M
 assert.ok(companion.includes('streamedReasoning + streamEvent.text).slice(0, MAX_MESSAGE_LENGTH)'), 'streamed reasoning content must remain bounded');
 assert.ok(companion.includes('wasCancelled || message.id !== userMessage.id'), 'hard failures without partial output must not duplicate the restored prompt');
 assert.ok(companion.includes('streamAbortRef.current?.abort()') && companion.includes('[isShelfReaderRoute]'), 'active streaming must stop when Mimi unmounts or the Shelf reader takes over');
-assert.ok(companion.includes('...route'), 'global Mimi must send an explicit provider/model route');
+
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
 assert.ok(companion.includes('preferredProviderOrder'), 'global Mimi must try the explicitly configured chat provider before fallback providers');
 assert.ok(companion.includes("console.warn('Mimi model catalogue refresh failed'"), 'global Mimi must leave refresh failures observable for diagnostics');
