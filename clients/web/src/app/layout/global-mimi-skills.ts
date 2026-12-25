@@ -15,7 +15,7 @@ export type CustomMimiSkillDraft = {
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
-export const CUSTOM_MIMI_SKILLS_KEY = 'idios.mimi.custom-skills.v1';
+export const CUSTOM_MIMI_SKILLS_KEY = 'idios.mimi.custom-skills.v1'; // gitleaks:allow — non-secret localStorage namespace.
 export const MAX_CUSTOM_MIMI_SKILLS = 20;
 export const MAX_CUSTOM_MIMI_SKILL_NAME = 60;
 export const MAX_CUSTOM_MIMI_SKILL_DESCRIPTION = 180;
