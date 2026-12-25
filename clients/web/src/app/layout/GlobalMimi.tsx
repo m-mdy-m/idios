@@ -110,6 +110,7 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
         const model = refreshed.models.find((item) => item.id === modelID && item.availability !== 'unavailable' && item.availability !== 'blocked');
         if (model) return { provider_id: providerID, model: modelID };
       } catch {
+        refreshedModels.set(providerID, []);
         // Continue to other configured providers; never trust a stale default blindly.
       }
     }
