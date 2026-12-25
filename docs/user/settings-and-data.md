@@ -30,17 +30,30 @@ The server listens on `127.0.0.1:43170` by default. It binds to the loopback int
 
 ## Back up your workspace
 
-1. Stop IDIOS before copying the database:
+### Download a consistent snapshot
 
-   ```sh
-   idios server stop
-   ```
+Open **Settings → Workspace → Workspace backup** and choose **Download backup**. IDIOS creates a consistent SQLite snapshot while the local engine is running and streams it to the browser. The temporary server-side file is held in a private directory and removed when the download stream closes.
 
-2. Copy `idios-engine.sqlite3` to a private backup location.
-3. Copy `config.json` as well if you want to preserve preferences, themes, provider settings, and templates.
-4. Start IDIOS again with `idios server start` or `idios web`.
+The snapshot includes SQLite workspace records and local repository file contents stored in the database. Files kept outside SQLite—such as the original Shelf PDF files in their library folders—are **not** copied by this database-only backup. Provider credentials remain encrypted at rest in SQLite, but the encryption key is stored outside the database and is **not** included in the backup. Keep the same `IDIOS_PROVIDER_ENCRYPTION_KEY` (or your configured provider-encryption key) separately in a secure password manager or secret store. Without that key, copied provider credentials cannot be decrypted after restoring the database.
 
-Do not delete the database as a troubleshooting shortcut. Reinstalling the executable and deleting workspace data are different operations.
+To restore a downloaded snapshot:
+
+1. Stop every IDIOS process that uses the workspace.
+2. Keep a separate copy of the current database.
+3. Replace the workspace database file with the downloaded `.sqlite3` snapshot.
+4. Start IDIOS again so it can apply any newer schema migrations.
+
+### Manual copy
+
+For a manual offline copy, stop IDIOS first:
+
+```sh
+idios server stop
+```
+
+Copy `idios-engine.sqlite3` to a private backup location. Copy `config.json` separately if you also want to preserve preferences, themes, provider settings, and templates. Start IDIOS again with `idios server start` or `idios web`.
+
+Do not delete the database as a troubleshooting shortcut. Reinstalling the executable and deleting workspace data are different operations. Never upload workspace backups to shared storage unless you intend to share all included private data.
 
 ## Remove data
 
