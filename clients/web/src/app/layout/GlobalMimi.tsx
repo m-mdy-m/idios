@@ -96,29 +96,37 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
     throw new Error('Mimi needs an enabled AI provider allowed by the current runtime privacy policy. Open Settings → AI Runtime and configure a provider that matches the selected policy.');
   }
 
+  const refreshedModels = new Map<string, typeof status.models>();
   const defaultRef = (status.default_model || '').trim();
   const separator = defaultRef.indexOf('/');
   if (separator > 0) {
     const providerID = defaultRef.slice(0, separator);
     const modelID = defaultRef.slice(separator + 1);
     const provider = providers.find((item) => item.id === providerID);
-    const model = status.models.find((item) => item.provider_id === providerID && item.id === modelID);
-    if (provider && model && model.availability !== 'unavailable' && model.availability !== 'blocked') {
-      return { provider_id: providerID, model: modelID };
+    if (provider) {
+      try {
+        const refreshed = await api.refreshAIModels(providerID);
+        refreshedModels.set(providerID, refreshed.models);
+        const model = refreshed.models.find((item) => item.id === modelID && item.availability !== 'unavailable' && item.availability !== 'blocked');
+        if (model) return { provider_id: providerID, model: modelID };
+      } catch {
+        // Continue to other configured providers; never trust a stale default blindly.
+      }
     }
   }
 
   for (const provider of providers) {
-    let models = status.models.filter((item) => item.provider_id === provider.id);
-    if (!models.length) {
+    let models = refreshedModels.get(provider.id) ?? status.models.filter((item) => item.provider_id === provider.id);
+    const preferred = (provider.default_model || '').trim();
+    if (!refreshedModels.has(provider.id) && (!models.length || (preferred && !models.some((item) => item.id === preferred)))) {
       try {
         const refreshed = await api.refreshAIModels(provider.id);
         models = refreshed.models;
+        refreshedModels.set(provider.id, models);
       } catch {
         continue;
       }
     }
-    const preferred = (provider.default_model || '').trim();
     const selected = models.find((item) => item.id === preferred && item.availability !== 'unavailable' && item.availability !== 'blocked')
       || models.find((item) => item.availability === 'available')
       || models.find((item) => item.availability !== 'unavailable' && item.availability !== 'blocked');
