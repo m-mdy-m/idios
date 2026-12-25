@@ -341,7 +341,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
             <ToggleSetting title="Debug logging" description="Enable extra diagnostic events for troubleshooting." checked={config.debug} onChange={(value) => patchConfig({ debug: value })} />
             <div className="settings-subsection-heading"><span className="settings-heading-icon"><Download size={16} /></span><div><h3>Workspace backup</h3><p>Download a consistent SQLite snapshot of your local workspace.</p></div></div>
             <div className="settings-backup-row">
-              <div><strong>Local database snapshot</strong><p>Includes workspace records and local repository files. Provider credentials remain encrypted at rest; the encryption key is not included in the backup.</p></div>
+              <div><strong>Local database snapshot</strong><p>Includes SQLite workspace records and local repository file contents. Shelf PDFs stored outside SQLite are not copied. Provider credentials remain encrypted at rest; the encryption key is not included.</p></div>
               <a className="button button--secondary" href="/api/workspace/export" download><Download size={15} /> Download backup</a>
             </div>
             <p className="settings-muted-copy">Keep your provider encryption key separately in a secure password manager or secret store. Workspace backups contain private data.</p>
