@@ -36,28 +36,28 @@ type Options struct {
 
 // Server serves API requests, static UI assets, and scheduled-work processing over one listener.
 type Server struct {
-	app                               *application.Service
-	opts                              Options
-	startedAt                         time.Time
-	listenAddr                        string
-	schedulerOwnerID                  string
-	mu                                sync.RWMutex
-	aiMu                              sync.Mutex
-	aiRuntime                         *ai.Manager
-	aiRuntimeErr                      error
-	aiStoreMu                         sync.Mutex
-	aiStore                           *sqlite.Store
-	aiStoreErr                        error
-	cfg                               config.AppConfig
-	http                              *http.Server
-	stopOnce                          sync.Once
-	updateState                       string
-	updateError                       string
-	updateVersion                     string
-	requestCount                      uint64
-	requestErrorCount                 uint64
-	totalRequestNanos                 uint64
-	lastRequestAt                     time.Time
+	app               *application.Service
+	opts              Options
+	startedAt         time.Time
+	listenAddr        string
+	schedulerOwnerID  string
+	mu                sync.RWMutex
+	aiMu              sync.Mutex
+	aiRuntime         *ai.Manager
+	aiRuntimeErr      error
+	aiStoreMu         sync.Mutex
+	aiStore           *sqlite.Store
+	aiStoreErr        error
+	cfg               config.AppConfig
+	http              *http.Server
+	stopOnce          sync.Once
+	updateState       string
+	updateError       string
+	updateVersion     string
+	requestCount      uint64
+	requestErrorCount uint64
+	totalRequestNanos uint64
+	lastRequestAt     time.Time
 	sendDesktopNotification           func(context.Context, string, string) error
 	sendDesktopNotificationWithAction func(context.Context, string, string, string) error
 }
@@ -233,7 +233,7 @@ func (s *Server) processQuoteReminder(ctx context.Context, now time.Time) {
 		return
 	}
 	if r.DesktopEnabled {
-		if err := s.app.QueueDesktopNotificationAt(ctx, notification.ID, "", now); err != nil {
+		if err := s.app.QueueDesktopNotification(ctx, notification.ID, ""); err != nil {
 			diagnostics.Write("WARN", "queue native quote reminder: "+err.Error(), s.debugEnabled())
 		}
 	}
