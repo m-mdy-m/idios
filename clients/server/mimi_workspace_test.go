@@ -8,8 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"runtime"
+	"time"
 
 	"idios/internal/config"
+	"idios/internal/mimi/workspace"
 )
 
 func TestMimiWorkspaceGrantReadRevokeLifecycle(t *testing.T) {
@@ -95,3 +98,111 @@ func TestMimiWorkspaceRequiresExplicitReadConsent(t *testing.T) {
 		t.Fatalf("workspace was granted without explicit confirmation: %+v", s.cfg.Mimi)
 	}
 }
+
+
+func TestMimiWorkspaceRejectsDirectoryReplacementAfterGrant(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory symlink creation may require elevated Windows permissions")
+	}
+	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	base := t.TempDir()
+	rootPath := filepath.Join(base, "workspace")
+	replacement := filepath.Join(base, "replacement")
+	moved := filepath.Join(base, "workspace-original")
+	if err := os.Mkdir(rootPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(replacement, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rootPath, "README.md"), []byte("trusted"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(replacement, "README.md"), []byte("replacement"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s := &Server{cfg: config.DefaultAppConfig()}
+	defer s.closeMimiWorkspace()
+	payload, _ := json.Marshal(map[string]any{"path": rootPath, "confirm_read": true})
+	response := httptest.NewRecorder()
+	s.configureMimiWorkspace(response, httptest.NewRequest(http.MethodPost, "/api/mimi/workspace", bytes.NewReader(payload)))
+	if response.Code != http.StatusOK {
+		t.Fatalf("configure status = %d, body = %s", response.Code, response.Body.String())
+	}
+
+	response = httptest.NewRecorder()
+	s.readMimiWorkspaceFile(response, httptest.NewRequest(http.MethodGet, "/api/mimi/workspace/file?path=README.md", nil))
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte("trusted")) {
+		t.Fatalf("initial read status = %d, body = %s", response.Code, response.Body.String())
+	}
+
+	if err := os.Rename(rootPath, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(replacement, rootPath); err != nil {
+		t.Fatal(err)
+	}
+	response = httptest.NewRecorder()
+	s.readMimiWorkspaceFile(response, httptest.NewRequest(http.MethodGet, "/api/mimi/workspace/file?path=README.md", nil))
+	if response.Code != http.StatusGone {
+		t.Fatalf("read after directory replacement status = %d, want %d; body=%s", response.Code, http.StatusGone, response.Body.String())
+	}
+	if bytes.Contains(response.Body.Bytes(), []byte("replacement")) {
+		t.Fatal("Mimi read content from the replacement directory")
+	}
+}
+
+func TestMimiWorkspaceRevocationWaitsForActiveRead(t *testing.T) {
+	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	rootPath := filepath.Join(t.TempDir(), "workspace")
+	if err := os.Mkdir(rootPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{cfg: config.DefaultAppConfig()}
+	defer s.closeMimiWorkspace()
+	payload, _ := json.Marshal(map[string]any{"path": rootPath, "confirm_read": true})
+	response := httptest.NewRecorder()
+	s.configureMimiWorkspace(response, httptest.NewRequest(http.MethodPost, "/api/mimi/workspace", bytes.NewReader(payload)))
+	if response.Code != http.StatusOK {
+		t.Fatalf("configure status = %d, body = %s", response.Code, response.Body.String())
+	}
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	readDone := make(chan error, 1)
+	go func() {
+		readDone <- s.withMimiWorkspace(func(root interface{ List(string) ([]workspace.Entry, error) }) error {
+			close(started)
+			<-release
+			_, err := root.List(".")
+			return err
+		})
+	}()
+	<-started
+
+	revokeDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		recorder := httptest.NewRecorder()
+		s.revokeMimiWorkspace(recorder, httptest.NewRequest(http.MethodDelete, "/api/mimi/workspace", nil))
+		revokeDone <- recorder
+	}()
+	select {
+	case recorder := <-revokeDone:
+		t.Fatalf("revoke returned before the active workspace read finished: %d %s", recorder.Code, recorder.Body.String())
+	case <-time.After(40 * time.Millisecond):
+	}
+
+	close(release)
+	if err := <-readDone; err != nil {
+		t.Fatalf("active workspace read: %v", err)
+	}
+	recorder := <-revokeDone
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("revoke status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if _, err := s.withMimiWorkspace(func(_ *workspace.Root) error { return nil }); !errors.Is(err, errMimiWorkspaceNotConfigured) {
+		t.Fatalf("workspace access after revoke error = %v, want not configured", err)
+	}
+}
+
