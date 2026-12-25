@@ -1,16 +1,16 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"time"
-	"context"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"idios/internal/ai"
 	"idios/internal/storage/sqlite"
@@ -275,7 +275,10 @@ func TestAIChatStreamDeliversProviderTranslationDeltas(t *testing.T) {
 			return
 		}
 		reasoningPayload, err := json.Marshal(map[string]any{
-			"choices": []any{map[string]any{"delta": map[string]string{"reasoning_content": "I should preserve the source meaning."}}},
+			"choices": []any{map[string]any{"delta": map[string]string{
+				"reasoning_content": "PRIVATE RAW CHAIN OF THOUGHT",
+				"reasoning_summary": "I should preserve the source meaning.",
+			}}},
 		})
 		if err != nil {
 			return
@@ -325,13 +328,15 @@ func TestAIChatStreamDeliversProviderTranslationDeltas(t *testing.T) {
 		t.Fatalf("stream status = %d, want 200: %s", response.Code, response.Body.String())
 	}
 	stream := response.Body.String()
-	for _, expected := range []string{"event: start", "event: reasoning", "I should preserve the source meaning.", "event: delta", "event: done", "سرعنوان‌های بخش‌ها", "راهنمایی می‌کنند"} {
+	for _, expected := range []string{"event: start", "event: reasoning_summary", "I should preserve the source meaning.", "event: delta", "event: done", "سرعنوان‌های بخش‌ها", "راهنمایی می‌کنند"} {
 		if !strings.Contains(stream, expected) {
 			t.Fatalf("stream does not contain %q: %s", expected, stream)
 		}
 	}
+	if strings.Contains(stream, "PRIVATE RAW CHAIN OF THOUGHT") || strings.Contains(stream, "event: reasoning\\n") {
+		t.Fatalf("private chain-of-thought must not be forwarded to the API client: %s", stream)
+	}
 }
-
 
 func TestAIAgentMemoryEndpointsCreateListUpdateAndDelete(t *testing.T) {
 	server := &Server{}
@@ -375,7 +380,6 @@ func TestAIAgentMemoryEndpointsCreateListUpdateAndDelete(t *testing.T) {
 	}
 }
 
-
 func TestAIAgentConversationEndpointsPersistCRUD(t *testing.T) {
 	server := &Server{}
 	defer server.closeAIRuntime()
@@ -383,17 +387,19 @@ func TestAIAgentConversationEndpointsPersistCRUD(t *testing.T) {
 
 	createdAt := time.Date(2026, 12, 25, 8, 0, 0, 0, time.UTC)
 	input, err := json.Marshal(map[string]any{
-		"id": "conversation-http-test",
-		"agent_id": "reader",
-		"title": "Evidence and inference",
-		"scope": "books",
+		"id":         "conversation-http-test",
+		"agent_id":   "reader",
+		"title":      "Evidence and inference",
+		"scope":      "books",
 		"created_at": createdAt,
 		"messages": []map[string]string{
-			{"id":"message-user","role":"user","content":"Explain this passage.","created_at":createdAt.Format(time.RFC3339Nano)},
-			{"id":"message-assistant","role":"assistant","content":"It separates evidence from inference.","created_at":createdAt.Format(time.RFC3339Nano)},
+			{"id": "message-user", "role": "user", "content": "Explain this passage.", "created_at": createdAt.Format(time.RFC3339Nano)},
+			{"id": "message-assistant", "role": "assistant", "content": "It separates evidence from inference.", "created_at": createdAt.Format(time.RFC3339Nano)},
 		},
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	saved := httptest.NewRecorder()
 	server.saveAIAgentConversation(saved, httptest.NewRequest(http.MethodPut, "/api/ai/agent-conversations", strings.NewReader(string(input))))
@@ -401,7 +407,9 @@ func TestAIAgentConversationEndpointsPersistCRUD(t *testing.T) {
 		t.Fatalf("save conversation status = %d: %s", saved.Code, saved.Body.String())
 	}
 	var conversation sqlite.AIConversation
-	if err := json.Unmarshal(saved.Body.Bytes(), &conversation); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(saved.Body.Bytes(), &conversation); err != nil {
+		t.Fatal(err)
+	}
 	if conversation.ID != "conversation-http-test" || conversation.AgentID != "reader" || len(conversation.Messages) != 2 {
 		t.Fatalf("unexpected saved conversation: %#v", conversation)
 	}
@@ -433,25 +441,35 @@ func TestAgentMemoryMigratesFromRuntimeJSONIntoWorkspaceSQLite(t *testing.T) {
 	root := t.TempDir()
 	options := Options{
 		ConfigPath: filepath.Join(root, "config.json"),
-		DBPath: filepath.Join(root, "idios.db"),
+		DBPath:     filepath.Join(root, "idios.db"),
 	}
 	first := &Server{opts: options}
 	manager, err := first.aiManager()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	legacy, err := manager.CreateAgentMemory("reader", "A legacy note to migrate exactly once.")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	store, err := first.aiWorkspaceStore()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	items, err := store.ListAIAgentMemories(context.Background(), "reader")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(items) != 1 || items[0].ID != legacy.ID {
 		t.Fatalf("migrated memory = %#v, want legacy record %#v", items, legacy)
 	}
 	if remaining := manager.AgentMemories(""); len(remaining) != 0 {
 		t.Fatalf("legacy runtime JSON memory was not cleared after import: %#v", remaining)
 	}
-	if err := store.Close(); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
 	first.aiStore = nil
 	manager.Close()
 	first.aiRuntime = nil
@@ -460,9 +478,13 @@ func TestAgentMemoryMigratesFromRuntimeJSONIntoWorkspaceSQLite(t *testing.T) {
 	defer second.closeAIRuntime()
 	defer second.closeAIWorkspaceStore()
 	reloaded, err := second.aiWorkspaceStore()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	persisted, err := reloaded.ListAIAgentMemories(context.Background(), "reader")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(persisted) != 1 || persisted[0].Content != legacy.Content {
 		t.Fatalf("memory after server restart = %#v", persisted)
 	}
@@ -473,19 +495,23 @@ func TestAIAgentChatRunEndpointsCreateAndReadPersistentTask(t *testing.T) {
 	defer server.closeAIRuntime()
 
 	manager, err := server.aiManager()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	agent, err := manager.UpsertAgent(ai.AgentDefinition{
-		ID:"custom-http-runner", Name:"HTTP runner", Role:"test runner",
-		Instructions:"Respond to the supplied question.", Tasks:[]string{"chat"}, Enabled:true,
+		ID: "custom-http-runner", Name: "HTTP runner", Role: "test runner",
+		Instructions: "Respond to the supplied question.", Tasks: []string{"chat"}, Enabled: true,
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	body, _ := json.Marshal(map[string]any{
-		"agent_id":agent.ID,
-		"request":map[string]any{
-			"task":"chat",
-			"messages":[]map[string]string{{"role":"user","content":"Summarize this supplied note."}},
-			"max_tokens":128,
+		"agent_id": agent.ID,
+		"request": map[string]any{
+			"task":       "chat",
+			"messages":   []map[string]string{{"role": "user", "content": "Summarize this supplied note."}},
+			"max_tokens": 128,
 		},
 	})
 	created := httptest.NewRecorder()
@@ -494,7 +520,9 @@ func TestAIAgentChatRunEndpointsCreateAndReadPersistentTask(t *testing.T) {
 		t.Fatalf("create agent run status = %d: %s", created.Code, created.Body.String())
 	}
 	var task ai.Task
-	if err := json.Unmarshal(created.Body.Bytes(), &task); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(created.Body.Bytes(), &task); err != nil {
+		t.Fatal(err)
+	}
 	if task.ID == "" || task.Kind != "agent_run" || task.AgentID != agent.ID {
 		t.Fatalf("created task = %#v", task)
 	}
@@ -514,18 +542,21 @@ func TestAIAgentChatRunEndpointsCreateAndReadPersistentTask(t *testing.T) {
 	}
 }
 
-
 func TestAIAgentLifecycleStatusControlAndEventsEndpoints(t *testing.T) {
 	server := &Server{}
 	defer server.closeAIRuntime()
 
 	manager, err := server.aiManager()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	agent, err := manager.UpsertAgent(ai.AgentDefinition{
 		ID: "lifecycle-http-agent", Name: "Lifecycle HTTP", Role: "test",
 		Instructions: "Handle the supplied request.", Tasks: []string{"chat"}, Enabled: true,
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	statusRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/"+agent.ID+"/status", nil)
 	statusRequest.SetPathValue("id", agent.ID)
@@ -565,9 +596,13 @@ func TestAIAgentControlRejectsUnknownAction(t *testing.T) {
 	server := &Server{}
 	defer server.closeAIRuntime()
 	manager, err := server.aiManager()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	agents := manager.Agents()
-	if len(agents) == 0 { t.Fatal("expected built-in agent") }
+	if len(agents) == 0 {
+		t.Fatal("expected built-in agent")
+	}
 
 	request := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+agents[0].ID+"/control", strings.NewReader(`{"action":"pause"}`))
 	request.SetPathValue("id", agents[0].ID)
