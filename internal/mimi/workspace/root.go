@@ -97,36 +97,61 @@ func openRoot(path string, requireCanonical bool) (*Root, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRoot, err)
 	}
-	canonical, err := filepath.EvalSymlinks(absolute)
+
+	// Pin the user-selected directory before resolving its canonical spelling.
+	// Opening a second handle after EvalSymlinks and comparing both handles
+	// closes the race where the path is swapped between resolution and open.
+	selectedRoot, err := os.OpenRoot(absolute)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRoot, err)
 	}
+	selectedInfo, err := statRoot(selectedRoot)
+	if err != nil {
+		_ = selectedRoot.Close()
+		return nil, fmt.Errorf("%w: %v", ErrInvalidRoot, err)
+	}
+
+	canonical, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		_ = selectedRoot.Close()
+		return nil, fmt.Errorf("%w: %v", ErrInvalidRoot, err)
+	}
 	if requireCanonical && !samePath(absolute, canonical) {
+		_ = selectedRoot.Close()
 		return nil, fmt.Errorf("%w: configured workspace root changed", ErrInvalidRoot)
 	}
-	info, err := os.Stat(canonical)
-	if err != nil || !info.IsDir() {
-		return nil, ErrInvalidRoot
-	}
-	root, err := os.OpenRoot(canonical)
+
+	canonicalRoot, err := os.OpenRoot(canonical)
 	if err != nil {
+		_ = selectedRoot.Close()
 		return nil, fmt.Errorf("open authorized workspace: %w", err)
 	}
-	// Stat the directory through the opened Root itself and compare it with
-	// the path lookup above. This closes the gap where the path could be
-	// replaced between os.Stat/EvalSymlinks and os.OpenRoot.
-	openedDirectory, err := root.Open(".")
-	if err != nil {
-		_ = root.Close()
-		return nil, fmt.Errorf("verify opened workspace root: %w", err)
-	}
-	openedInfo, statErr := openedDirectory.Stat()
-	closeErr := openedDirectory.Close()
-	if statErr != nil || closeErr != nil || !openedInfo.IsDir() || !os.SameFile(info, openedInfo) {
-		_ = root.Close()
+	canonicalInfo, err := statRoot(canonicalRoot)
+	_ = selectedRoot.Close()
+	if err != nil || !os.SameFile(selectedInfo, canonicalInfo) {
+		_ = canonicalRoot.Close()
 		return nil, fmt.Errorf("%w: workspace path changed while it was being opened", ErrInvalidRoot)
 	}
-	return &Root{path: canonical, root: root, info: openedInfo}, nil
+	return &Root{path: canonical, root: canonicalRoot, info: canonicalInfo}, nil
+}
+
+func statRoot(root *os.Root) (os.FileInfo, error) {
+	directory, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	info, statErr := directory.Stat()
+	closeErr := directory.Close()
+	if statErr != nil {
+		return nil, statErr
+	}
+	if closeErr != nil {
+		return nil, closeErr
+	}
+	if !info.IsDir() {
+		return nil, ErrInvalidRoot
+	}
+	return info, nil
 }
 
 func samePath(a, b string) bool {
@@ -151,8 +176,13 @@ func (r *Root) ValidateCanonical() error {
 	if err != nil || !samePath(r.path, resolved) {
 		return fmt.Errorf("%w: configured workspace path changed", ErrInvalidRoot)
 	}
-	current, err := os.Stat(r.path)
-	if err != nil || !current.IsDir() || !os.SameFile(r.info, current) {
+	currentRoot, err := os.OpenRoot(r.path)
+	if err != nil {
+		return fmt.Errorf("%w: configured workspace directory is no longer available", ErrInvalidRoot)
+	}
+	defer currentRoot.Close()
+	current, err := statRoot(currentRoot)
+	if err != nil || !os.SameFile(r.info, current) {
 		return fmt.Errorf("%w: configured workspace directory was replaced", ErrInvalidRoot)
 	}
 	return nil
