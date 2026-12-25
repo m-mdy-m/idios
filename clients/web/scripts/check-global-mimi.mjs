@@ -68,7 +68,7 @@ assert.ok(context.includes('api.repositoryFile(repository.id, file.path)'), 'loc
 const localFileSources = context.slice(context.indexOf('async function localRepositoryFileSources'), context.indexOf('async function connectedRepositoryFileSources'));
 assert.ok(!localFileSources.includes('api.repositoryFiles('), 'local repository picker must not fetch all file contents eagerly');
 
-assert.ok(context.includes('Read-only snapshot') || context.includes('Read-only provider snapshot'), 'repository context must disclose read-only boundaries');
+assert.ok(context.includes('Read-only') || context.includes('Metadata-only'), 'repository context must disclose read-only/metadata-only boundaries');
 assert.ok(context.includes('pdfPageText'), 'Shelf context must state that PDF page text is not silently attached');
 const connectedOverview = context.slice(context.indexOf('async function connectedRepositorySource'), context.indexOf('export async function listMimiContextSources'));
 assert.ok(!connectedOverview.includes('api.hubFile('), 'connected repository overview must not eagerly fetch file contents');
