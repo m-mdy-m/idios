@@ -50,13 +50,13 @@ func TestPlansTasksAndReminderDeliveryPersist(t *testing.T) {
 	}
 
 	now := time.Date(2026, 10, 23, 8, 30, 0, 0, time.Local)
-	created, err := store.CreatePlanReminderNotification(ctx, "2026-10-23", "morning", "Today's plans", "A friendly nudge", now)
-	if err != nil || !created {
-		t.Fatalf("first reminder delivery created=%v err=%v", created, err)
+	created, sent, err := store.CreatePlanReminderNotification(ctx, "2026-10-23", "morning", "Today's plans", "A friendly nudge", now)
+	if err != nil || !sent || created.ID == "" {
+		t.Fatalf("first reminder delivery = %+v sent=%v err=%v", created, sent, err)
 	}
-	duplicate, err := store.CreatePlanReminderNotification(ctx, "2026-10-23", "morning", "Today's plans", "Duplicate", now.Add(time.Minute))
-	if err != nil || duplicate {
-		t.Fatalf("duplicate reminder delivery created=%v err=%v", duplicate, err)
+	duplicate, duplicateSent, err := store.CreatePlanReminderNotification(ctx, "2026-10-23", "morning", "Today's plans", "Duplicate", now.Add(time.Minute))
+	if err != nil || duplicateSent || duplicate.ID != "" {
+		t.Fatalf("duplicate reminder delivery = %+v sent=%v err=%v", duplicate, duplicateSent, err)
 	}
 	notifications, err := store.ListNotifications(ctx, 50)
 	if err != nil || len(notifications) != 1 || notifications[0].RelatedEntityType != "plan-date" || notifications[0].RelatedEntityID != "2026-10-23" {
@@ -71,9 +71,9 @@ func TestPlanRemindersOnlyDeliverForDatesWithPlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	created, err := store.CreatePlanReminderNotification(ctx, "2026-10-24", "midday", "Reminder", "No plans", time.Now())
-	if err != nil || created {
-		t.Fatalf("reminder with no plans created=%v err=%v", created, err)
+	created, sent, err := store.CreatePlanReminderNotification(ctx, "2026-10-24", "midday", "Reminder", "No plans", time.Now())
+	if err != nil || sent || created.ID != "" {
+		t.Fatalf("reminder with no plans = %+v sent=%v err=%v", created, sent, err)
 	}
 	notifications, err := store.ListNotifications(ctx, 50)
 	if err != nil || len(notifications) != 0 {
