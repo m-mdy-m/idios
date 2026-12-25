@@ -343,6 +343,17 @@ export interface MimiWorkspaceTree {
   entries: MimiWorkspaceEntry[]
   limit: number
 }
+export interface MimiWorkspaceSearchResult {
+  path: string
+  line: number
+  snippet: string
+}
+export interface MimiWorkspaceSearchReport {
+  query: string
+  results: MimiWorkspaceSearchResult[]
+  files_scanned: number
+  truncated: boolean
+}
 export interface MimiWorkspaceFile {
   path: string
   size: number
