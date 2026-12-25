@@ -32,7 +32,7 @@ assert.ok(companion.includes('MIMI_SKILLS_KEY') && companion.includes('READING_S
 assert.ok(companion.includes('activeMimiSkillInstructions') && companion.includes('GLOBAL MIMI SKILLS'), 'Enabled skills must be included in the actual Mimi system prompt');
 assert.ok(companion.includes('MIMI_MANDATORY_SKILL_IDS'), 'the required core reliability skill must not be disableable');
 assert.ok(companion.includes('Manage Mimi skills') && companion.includes('View instructions'), 'Global Mimi must let users inspect and enable/disable registered skills');
-assert.ok(companion.includes('listMimiWorkspaceContextSources') && companion.includes("openContextPicker('workspace')"), 'Global Mimi must browse knowledge sources across the workspace');
+assert.ok(companion.includes('listMimiWorkspaceContextSources') && companion.includes("openContextPicker('workspace', false)"), 'Global Mimi must browse knowledge sources across the workspace');
 assert.ok(companion.includes('Browse entire workspace') && companion.includes('Browse current section'), 'Global Mimi must expose both workspace-wide and module-specific knowledge scopes');
 assert.ok(context.includes('Promise.allSettled') && context.includes('sources: [...sources.values()].slice(0, 500)'), 'workspace knowledge inventory must be partial-failure tolerant and bounded');
 assert.ok(companion.includes('provider_id: route.provider_id') && companion.includes('model: route.model'), 'global Mimi must send an explicit selected provider/model route');
