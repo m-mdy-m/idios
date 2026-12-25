@@ -119,7 +119,7 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
   for (const provider of providers) {
     let models = refreshedModels.get(provider.id) ?? status.models.filter((item) => item.provider_id === provider.id);
     const preferred = (provider.default_model || '').trim();
-    if (!refreshedModels.has(provider.id) && (!models.length || (preferred && !models.some((item) => item.id === preferred)))) {
+    if (!refreshedModels.has(provider.id) && (preferred || !models.length)) {
       try {
         const refreshed = await api.refreshAIModels(provider.id);
         models = refreshed.models;
