@@ -90,7 +90,7 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 		return nil, errors.New("Nodecode executable path is required")
 	}
 	if !filepath.IsAbs(e.BinaryPath) || !filepath.IsAbs(e.DistributionRoot) ||
-		!filepath.IsAbs(spec.DistributionRoot) || !filepath.IsAbs(spec.PrivateHome) || !filepath.IsAbs(spec.StorePath) {
+		!filepath.IsAbs(spec.PrivateHome) || !filepath.IsAbs(spec.StorePath) {
 		return nil, errors.New("Nodecode binary, distribution, private home, and store paths must be absolute")
 	}
 	if strings.TrimSpace(spec.ID) == "" || strings.TrimSpace(spec.WorkspaceGrantID) == "" {
@@ -110,10 +110,6 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 	distributionRoot, err := canonicalExistingPath(e.DistributionRoot, true)
 	if err != nil {
 		return nil, fmt.Errorf("resolve Nodecode distribution: %w", err)
-	}
-	specDistribution, err := canonicalExistingPath(spec.DistributionRoot, true)
-	if err != nil || !samePath(distributionRoot, specDistribution) {
-		return nil, errors.New("Nodecode release distribution does not match the pinned executable distribution")
 	}
 	privateHome, err := canonicalExistingPath(spec.PrivateHome, true)
 	if err != nil {
