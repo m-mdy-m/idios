@@ -848,3 +848,185 @@
   .global-mimi__runtime-provider { grid-template-columns: 1fr; }
   .global-mimi__runtime-provider > div:first-child { grid-column: auto; }
 }
+
+
+/* Knowledge and skill catalogue: explicit, inspectable, and opt-in. */
+.global-mimi__manager-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+.global-mimi__manager-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 9px;
+}
+.global-mimi__manager-heading > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.global-mimi__manager-heading strong {
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 680;
+}
+.global-mimi__manager-heading small {
+  color: var(--muted-2);
+  font-size: 9px;
+}
+.global-mimi__manager-heading > span {
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 8px;
+  white-space: nowrap;
+}
+.global-mimi__skill-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 31px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted-2);
+  background: var(--surface);
+}
+.global-mimi__skill-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+}
+.global-mimi__skill-search input::placeholder { color: var(--muted-2); }
+.global-mimi__skill-list {
+  display: grid;
+  max-height: 220px;
+  gap: 5px;
+  overflow: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+.global-mimi__skill {
+  display: grid;
+  gap: 6px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+}
+.global-mimi__skill.is-enabled {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 26%, var(--surface));
+}
+.global-mimi__skill-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  cursor: pointer;
+}
+.global-mimi__skill-toggle input {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  margin: 2px 0 0;
+  accent-color: var(--accent-strong);
+}
+.global-mimi__skill-toggle input:disabled { opacity: .8; }
+.global-mimi__skill-toggle > span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.global-mimi__skill-toggle strong {
+  color: var(--text-soft);
+  font-size: 10px;
+  font-weight: 650;
+}
+.global-mimi__skill-toggle small {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.45;
+}
+.global-mimi__skill-toggle em {
+  color: var(--muted-2);
+  font: 8px var(--font-mono);
+  font-style: normal;
+  text-transform: uppercase;
+}
+.global-mimi__skill-preview {
+  padding-left: 20px;
+}
+.global-mimi__skill-preview summary {
+  width: fit-content;
+  color: var(--accent-strong);
+  font-size: 9px;
+  cursor: pointer;
+}
+.global-mimi__skill-preview pre {
+  max-height: 150px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--muted);
+  background: var(--bg-elevated);
+  font: 8px/1.55 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.global-mimi__manager-empty {
+  margin: 0;
+  padding: 8px;
+  color: var(--muted-2);
+  font-size: 9px;
+}
+.global-mimi__context-picker-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.global-mimi__context-picker-scopes {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+}
+.global-mimi__context-picker-scopes button {
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--muted);
+  background: var(--surface);
+  font: inherit;
+  font-size: 8px;
+  cursor: pointer;
+}
+.global-mimi__context-picker-scopes button.is-active {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+.global-mimi__context-unavailable {
+  color: var(--red) !important;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 420px) {
+  .global-mimi__context-picker-topline {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
