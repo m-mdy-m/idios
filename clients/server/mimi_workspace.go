@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"idios/internal/config"
+	"idios/internal/domain"
 	"idios/internal/mimi/workspace"
 )
 
@@ -149,7 +150,7 @@ func (s *Server) configureMimiWorkspace(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace name must be 80 characters or fewer"})
 		return
 	}
-	next := config.MimiWorkspaceConfig{Root: canonical, Name: name, ReadEnabled: true}
+	next := config.MimiWorkspaceConfig{Root: canonical, Name: name, GrantID: domain.NewID(), ReadEnabled: true}
 	if err := s.replaceMimiWorkspace(next, candidate); err != nil {
 		_ = candidate.Close()
 		writeError(w, err)
