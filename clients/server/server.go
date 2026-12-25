@@ -233,7 +233,7 @@ func (s *Server) processQuoteReminder(ctx context.Context, now time.Time) {
 		return
 	}
 	if r.DesktopEnabled {
-		if err := s.app.QueueDesktopNotification(ctx, notification.ID, ""); err != nil {
+		if err := s.app.QueueDesktopNotificationAt(ctx, notification.ID, "", now); err != nil {
 			diagnostics.Write("WARN", "queue native quote reminder: "+err.Error(), s.debugEnabled())
 		}
 	}
