@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "cmd/idios/**"
+      - "cmd/idios-desktop/**"
       - "clients/server/**"
       - "clients/web/public/favicon.*"
       - "clients/web/public/brand/idios-mark.svg"
@@ -20,6 +21,7 @@ on:
   pull_request:
     paths:
       - "cmd/idios/**"
+      - "cmd/idios-desktop/**"
       - "clients/server/**"
       - "clients/web/public/favicon.*"
       - "clients/web/public/brand/idios-mark.svg"
@@ -65,3 +67,49 @@ jobs:
           {"id":"windows-amd64","os":"windows-2025","test_command":"bash scripts/release/verify.sh windows-amd64","build_command":"bash scripts/release/build.sh windows-amd64","artifact_path":"dist/release/*","artifact_test_command":"pwsh -NoProfile -File scripts/release/test-artifacts.ps1","msys2_msystem":"UCRT64","msys2_packages":"mingw-w64-ucrt-x86_64-gcc"},
           {"id":"windows-arm64","os":"windows-11-arm","test_command":"bash scripts/release/verify.sh windows-arm64","build_command":"bash scripts/release/build.sh windows-arm64","artifact_path":"dist/release/*","artifact_test_command":"pwsh -NoProfile -File scripts/release/test-artifacts.ps1","msys2_msystem":"CLANGARM64","msys2_packages":"mingw-w64-clang-aarch64-clang"}
         ]}
+
+  native-desktop-shell:
+    name: Build native Wails shell (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-amd64
+            os: ubuntu-24.04
+            shell: bash
+          - platform: macos-arm64
+            os: macos-15
+            shell: bash
+          - platform: windows-amd64
+            os: windows-2025
+            shell: msys2 {0}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.10"
+          cache: true
+          cache-dependency-path: cmd/idios-desktop/go.sum
+      - name: Install Linux GTK4 and WebKitGTK dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+      - name: Install Windows UCRT64 compiler
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Test and build desktop executable
+        working-directory: cmd/idios-desktop
+        shell: ${{ matrix.shell }}
+        run: |
+          export CGO_ENABLED=1
+          if [ "${{ runner.os }}" = "Windows" ]; then export CC=gcc; fi
+          go test ./...
+          output="idios-desktop"
+          if [ "${{ runner.os }}" = "Windows" ]; then output="idios-desktop.exe"; fi
+          go build -tags production -trimpath -ldflags "-s -w -X main.appVersion=ci" -o "$output" .
