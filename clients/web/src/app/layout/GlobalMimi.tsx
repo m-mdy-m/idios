@@ -142,7 +142,8 @@ async function resolveMimiModelRoute(
     const provider = status.providers.find((item) => item.id === preferences.provider_id);
     if (!provider) throw new Error('The selected Mimi provider is no longer configured. Choose another provider in Mimi settings.');
     if (!provider.enabled) throw new Error('The selected Mimi provider is disabled. Enable it in AI Runtime settings.');
-    if (!provider.local && !cloudAllowed) {
+    const providerLocal = provider.local || provider.type === 'ollama';
+    if (!providerLocal && !cloudAllowed) {
       throw new Error(status.mode === 'offline-only'
         ? 'Offline-only mode blocks cloud models. Choose a local model or change the AI Runtime privacy policy.'
         : 'Mimi messages are privacy-sensitive. To use a cloud model, explicitly switch AI Runtime to Cloud-first.');
@@ -160,7 +161,7 @@ async function resolveMimiModelRoute(
         ? `Model “${preferences.model}” is unavailable from ${provider.name}. Refresh its catalogue or choose another model.`
         : `No usable models were found for ${provider.name}. Refresh its catalogue in AI Runtime settings.`);
     }
-    return { provider_id: provider.id, model: chosen.id, local: provider.local || provider.type === 'ollama' };
+    return { provider_id: provider.id, model: chosen.id, local: providerLocal };
   }
 
   if (!providers.length) {
@@ -340,6 +341,7 @@ export function GlobalMimi() {
 
   async function loadMimiRuntimeStatus() {
     setLoadingRuntimeStatus(true);
+    setRuntimeNotice('');
     setError('');
     try {
       const status = await api.aiStatus();
@@ -365,12 +367,12 @@ export function GlobalMimi() {
       || mimiProviders.find((provider) => provider.enabled && (runtimeStatus?.mode === 'cloud-first' || provider.local || provider.type === 'ollama'))?.id
       || '';
     if (!target) {
-      setError('Choose an enabled provider in AI Runtime settings before refreshing models.');
+      setRuntimeNotice('Choose an enabled provider in AI Runtime settings before refreshing models.');
       return;
     }
     const provider = mimiProviders.find((item) => item.id === target);
     if (provider && !provider.local && provider.type !== 'ollama' && runtimeStatus?.mode !== 'cloud-first') {
-      setError('Mimi is privacy-sensitive. Cloud provider catalogues are available here only in Cloud-first mode.');
+      setRuntimeNotice('Mimi is privacy-sensitive. Cloud provider catalogues are available here only in Cloud-first mode.');
       return;
     }
     setRefreshingMimiProvider(true);
@@ -391,7 +393,7 @@ export function GlobalMimi() {
       || mimiProviders.find((provider) => provider.enabled && (runtimeStatus?.mode === 'cloud-first' || provider.local || provider.type === 'ollama'))?.id
       || '';
     if (!providerID) {
-      setError('Choose an enabled provider before testing its connection.');
+      setRuntimeNotice('Choose an enabled provider before testing its connection.');
       return;
     }
     const provider = mimiProviders.find((item) => item.id === providerID);
