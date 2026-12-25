@@ -110,9 +110,9 @@ type WebConfig struct {
 // MimiWorkspaceConfig records the user's explicit local read-only workspace grant.
 // File access is still enforced by the root-confined workspace package on each request.
 type MimiWorkspaceConfig struct {
-	Root       string `json:"root"`
-	Name       string `json:"name"`
-	ReadEnabled bool `json:"read_enabled"`
+	Root        string `json:"root"`
+	Name        string `json:"name"`
+	ReadEnabled bool   `json:"read_enabled"`
 }
 
 // QuoteReminderConfig controls random quote reminders shared by the Go service.

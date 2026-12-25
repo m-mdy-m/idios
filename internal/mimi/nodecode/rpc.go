@@ -38,17 +38,17 @@ type Process interface {
 // LaunchSpec is a security contract, not a hint. A compliant launcher must
 // enforce the filesystem and network restrictions before starting the process.
 type LaunchSpec struct {
-	BinaryPath          string
-	Arguments           []string
-	WorkingDirectory    string
-	WorkspaceRoot       string
-	PrivateHome         string
-	StorePath           string
-	WorkspaceReadOnly   bool
-	NetworkPolicy       string
-	NoHostHome          bool
-	NoHostCredentials   bool
-	NoUnapprovedMounts  bool
+	BinaryPath         string
+	Arguments          []string
+	WorkingDirectory   string
+	WorkspaceRoot      string
+	PrivateHome        string
+	StorePath          string
+	WorkspaceReadOnly  bool
+	NetworkPolicy      string
+	NoHostHome         bool
+	NoHostCredentials  bool
+	NoUnapprovedMounts bool
 }
 
 type SandboxLauncher interface {
@@ -119,20 +119,20 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 }
 
 type rpcSession struct {
-	id      string
-	process Process
-	input   *bufio.Writer
-	mu      sync.Mutex
-	closed  bool
-	frames  chan engine.Frame
-	errors  chan error
-	done    chan struct{}
+	id        string
+	process   Process
+	input     *bufio.Writer
+	mu        sync.Mutex
+	closed    bool
+	frames    chan engine.Frame
+	errors    chan error
+	done      chan struct{}
 	closeOnce sync.Once
 }
 
-func (s *rpcSession) ID() string { return s.id }
+func (s *rpcSession) ID() string                  { return s.id }
 func (s *rpcSession) Frames() <-chan engine.Frame { return s.frames }
-func (s *rpcSession) Errors() <-chan error { return s.errors }
+func (s *rpcSession) Errors() <-chan error        { return s.errors }
 
 func (s *rpcSession) send(ctx context.Context, command map[string]any) error {
 	select {
@@ -175,7 +175,7 @@ func (s *rpcSession) StartTurn(ctx context.Context, prompt string) error {
 		return fmt.Errorf("Mimi prompt exceeds %d characters", maxPromptRunes)
 	}
 	return s.send(ctx, map[string]any{
-		"type": "start_turn",
+		"type":    "start_turn",
 		"request": map[string]any{"prompt": prompt},
 	})
 }

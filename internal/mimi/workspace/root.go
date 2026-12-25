@@ -14,26 +14,26 @@ import (
 )
 
 var (
-	ErrInvalidRoot = errors.New("workspace root must be an existing absolute directory")
+	ErrInvalidRoot  = errors.New("workspace root must be an existing absolute directory")
 	ErrPathRejected = errors.New("workspace path is outside the authorized root or is not allowed")
-	ErrNotText = errors.New("file is not an allowed text file")
-	ErrTooLarge = errors.New("file exceeds the workspace preview limit")
+	ErrNotText      = errors.New("file is not an allowed text file")
+	ErrTooLarge     = errors.New("file exceeds the workspace preview limit")
 )
 
 const (
-	MaxPreviewBytes = 1 << 20
-	MaxDirectoryEntries = 500
+	MaxPreviewBytes         = 1 << 20
+	MaxDirectoryEntries     = 500
 	MaxDirectoryScanEntries = 2000
 )
 
 type Entry struct {
-	Name       string    `json:"name"`
-	Path       string    `json:"path"`
-	Directory  bool      `json:"directory"`
-	Symlink    bool      `json:"symlink"`
-	Previewable bool     `json:"previewable"`
-	Size       int64     `json:"size"`
-	ModifiedAt time.Time `json:"modified_at"`
+	Name        string    `json:"name"`
+	Path        string    `json:"path"`
+	Directory   bool      `json:"directory"`
+	Symlink     bool      `json:"symlink"`
+	Previewable bool      `json:"previewable"`
+	Size        int64     `json:"size"`
+	ModifiedAt  time.Time `json:"modified_at"`
 }
 
 type File struct {
