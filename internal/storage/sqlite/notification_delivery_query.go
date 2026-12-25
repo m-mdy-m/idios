@@ -3,6 +3,8 @@ package sqlite
 import (
 	"context"
 	"time"
+
+	"idios/internal/domain"
 )
 
 func (s *Store) listDesktopNotificationsPendingAt(ctx context.Context, limit int, at time.Time) ([]domain.Notification, error) {
