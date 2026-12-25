@@ -706,6 +706,10 @@ func (s *Store) CreateNotification(ctx context.Context, title, body, level strin
 }
 
 func (s *Store) QueueDesktopNotification(ctx context.Context, id, actionURL string) error {
+	return s.QueueDesktopNotificationAt(ctx, id, actionURL, time.Now().UTC())
+}
+
+func (s *Store) QueueDesktopNotificationAt(ctx context.Context, id, actionURL string, at time.Time) error {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return fmt.Errorf("%w: notification ID is required", domain.ErrInvalid)
@@ -713,13 +717,17 @@ func (s *Store) QueueDesktopNotification(ctx context.Context, id, actionURL stri
 	if len(actionURL) > 2048 || (actionURL != "" && !strings.HasPrefix(actionURL, "http://127.0.0.1:")) {
 		return fmt.Errorf("%w: desktop notification action must be a loopback URL", domain.ErrInvalid)
 	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	now := timeText(at.UTC())
 	changed, err := s.p().changes(ctx, `UPDATE notifications
 		SET desktop_delivery_status=CASE WHEN desktop_delivery_status='delivered' THEN 'delivered' ELSE 'pending' END,
 			desktop_delivery_retry_count=0,desktop_delivery_next_attempt_at=CASE
 				WHEN desktop_delivery_status='delivered' THEN desktop_delivery_next_attempt_at ELSE ? END,
 			desktop_action_url=CASE WHEN ?='' THEN desktop_action_url ELSE ? END,
 			desktop_delivery_updated_at=?
-		WHERE id=?`, nowText(), actionURL, actionURL, nowText(), id)
+		WHERE id=?`, now, actionURL, actionURL, now, id)
 	if err != nil {
 		return err
 	}
@@ -730,7 +738,14 @@ func (s *Store) QueueDesktopNotification(ctx context.Context, id, actionURL stri
 }
 
 func (s *Store) ListDesktopNotificationsPending(ctx context.Context, limit int) ([]domain.Notification, error) {
-	return s.listDesktopNotificationsPendingAt(ctx, limit, time.Now().UTC())
+	return s.ListDesktopNotificationsPendingAt(ctx, limit, time.Now().UTC())
+}
+
+func (s *Store) ListDesktopNotificationsPendingAt(ctx context.Context, limit int, at time.Time) ([]domain.Notification, error) {
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	return s.listDesktopNotificationsPendingAt(ctx, limit, at.UTC())
 }
 
 func (s *Store) BeginDesktopNotificationDelivery(ctx context.Context, id string, at time.Time) error {
