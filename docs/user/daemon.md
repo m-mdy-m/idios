@@ -23,4 +23,6 @@ The existing aliases remain available: `idios server …` and `idios serve start
 
 The current resident process is the IDIOS local server itself, not a second independently supervised agent daemon. The scheduler continues while the browser is closed, but it stops when the server process is stopped or the OS logs the user out. Native tray/window integration, independent agent-run supervision, recovery of in-flight model work, and per-agent permission grants are still part of [issue #86](https://github.com/m-mdy-m/idios).
 
+Native reminder delivery is tracked per Inbox item in SQLite. The Inbox shows whether desktop delivery is queued, in progress, delivered or failed, plus the attempt count. Failed and interrupted deliveries remain retryable after restart; active delivery leases expire after one minute. Existing pending entries from the older JSON outbox are migrated into the per-notification state on first run.
+
 The service binds to loopback only. Its database and configuration remain local to the current user profile; uninstalling autostart does not delete workspace data.
