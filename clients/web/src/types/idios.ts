@@ -358,16 +358,7 @@ export interface MimiWorkspaceFile {
   path: string
   size: number
   modified_at: string
-  sha256: string
   content: string
-}
-export interface MimiWorkspaceWriteResult {
-  path: string
-  previous_sha256?: string
-  sha256: string
-  created: boolean
-  size: number
-  modified_at: string
 }
 
 export interface HealthPayload {
