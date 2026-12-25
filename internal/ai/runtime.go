@@ -2523,6 +2523,13 @@ func discussionHasFailedTurn(contributions []AgentContribution) bool {
 	return false
 }
 
+// discussionNeedsIncompleteTurnWarning keeps user-input pauses independent from
+// failures that already occurred in the discussion. A Chair question may pause
+// later work, but it must never hide an earlier failed specialist contribution.
+func discussionNeedsIncompleteTurnWarning(successfulAgents, chosenAgents int, contributions []AgentContribution, pausedForReader bool) bool {
+	return discussionHasFailedTurn(contributions) || (successfulAgents < chosenAgents && !pausedForReader)
+}
+
 func discussionFailureDiagnostic(contributions []AgentContribution) string {
 	const (
 		maxReportedFailures = 5
@@ -2925,7 +2932,7 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 	if ctx.Err() != nil {
 		return result, ctx.Err()
 	}
-	if (len(successful) < len(chosen) || discussionHasFailedTurn(result.Contributions)) && !pausedForReader {
+	if discussionNeedsIncompleteTurnWarning(len(successful), len(chosen), result.Contributions, pausedForReader) {
 		result.Warnings = append(result.Warnings, "Some agents did not produce a usable contribution; the final synthesis uses successful contributions from the latest successful rounds.")
 	}
 	// Persist terminal warnings before returning a skipped synthesis. Without this
