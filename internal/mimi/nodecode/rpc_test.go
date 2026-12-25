@@ -179,6 +179,9 @@ func engineSpec(t *testing.T) (engine.SessionSpec, *RPCEngine) {
 		WorkspaceBrokerEndpoint: "http://127.0.0.1:43171",
 		WorkspaceBrokerToken: "scoped-session-token",
 		ModelProxyEndpoint: "http://127.0.0.1:43172",
+		ModelProxyToken: "scoped-model-proxy-token",
+		ProviderID: "openai-completions",
+		ModelID: "test-model",
 		PrivateHome: privateHome,
 		StorePath: filepath.Join(privateHome, "store.sqlite"),
 	}
