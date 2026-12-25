@@ -40,6 +40,7 @@ type Server struct {
 	opts              Options
 	startedAt         time.Time
 	listenAddr        string
+	schedulerOwnerID  string
 	mu                sync.RWMutex
 	aiMu              sync.Mutex
 	aiRuntime         *ai.Manager
@@ -63,7 +64,7 @@ type Server struct {
 
 // New creates an HTTP adapter over the existing Application service.
 func New(app *application.Service, opts Options) *Server {
-	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send, sendDesktopNotificationWithAction: desktopnotify.SendWithAction}
+	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send, sendDesktopNotificationWithAction: desktopnotify.SendWithAction, schedulerOwnerID: domain.NewID()}
 }
 
 // Address returns the configured loopback address.
