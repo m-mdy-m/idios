@@ -607,6 +607,7 @@ func (p *openAIProvider) StreamEvents(ctx context.Context, input GenerateRequest
 	}
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 64*1024), 4<<20)
+	completed := false
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if !strings.HasPrefix(line, "data:") {
@@ -614,7 +615,8 @@ func (p *openAIProvider) StreamEvents(ctx context.Context, input GenerateRequest
 		}
 		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		if data == "[DONE]" {
-			return nil
+			completed = true
+			break
 		}
 		var chunk struct {
 			Choices []struct {
@@ -678,6 +680,9 @@ func (p *openAIProvider) StreamEvents(ctx context.Context, input GenerateRequest
 			return &Error{Code: "request_timed_out", Message: "The AI request timed out"}
 		}
 		return &Error{Code: "provider_request_failed", Message: "The provider stream ended unexpectedly"}
+	}
+	if !completed {
+		return &Error{Code: "provider_request_failed", Message: "The provider stream ended before sending its final completion event"}
 	}
 	return nil
 }
