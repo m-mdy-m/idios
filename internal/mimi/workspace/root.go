@@ -456,6 +456,11 @@ func (r *Root) Search(ctx context.Context, query string) (SearchReport, error) {
 			continue
 		}
 		for scanned := 0; scanned < MaxDirectoryScanEntries; {
+			if err := ctx.Err(); err != nil {
+				_ = directory.Close()
+				_ = directoryRoot.Close()
+				return report, err
+			}
 			batch, readErr := directory.ReadDir(128)
 			for _, item := range batch {
 				scanned++
@@ -522,6 +527,7 @@ func (r *Root) Search(ctx context.Context, query string) (SearchReport, error) {
 			if readErr != nil {
 				if !errors.Is(readErr, io.EOF) {
 					_ = directory.Close()
+					_ = directoryRoot.Close()
 					return report, fmt.Errorf("search workspace directory: %w", readErr)
 				}
 				break
