@@ -69,3 +69,11 @@ func TestDaemonCommandUsesResidentServerControlAlias(t *testing.T) {
 		t.Fatalf("daemon help is missing the control commands: %q", output.String())
 	}
 }
+
+
+func TestDaemonInstallStartsHeadlessService(t *testing.T) {
+	args := daemonInstallStartArgs()
+	if len(args) != 2 || args[0] != "serve" || args[1] != "--no-open" {
+		t.Fatalf("daemon install args = %v, want [serve --no-open]", args)
+	}
+}

@@ -37,7 +37,7 @@ esac
 case "$target" in
   linux-amd64|linux-arm64)
     mkdir -p release
-    cp dist/idios README.md LICENSE release/
+    cp dist/idios dist/idios-desktop README.md LICENSE release/
     cp packaging/linux/idios.desktop release/
     cp clients/web/public/brand/idios-mark.svg release/idios.svg
     tar -czf "idios-${release_tag}-${target}.tar.gz" -C release .
@@ -57,7 +57,7 @@ case "$target" in
     ;;
   darwin-amd64|darwin-arm64)
     mkdir -p release
-    cp dist/idios README.md LICENSE release/
+    cp dist/idios dist/idios-desktop README.md LICENSE release/
     bash scripts/package-macos.sh "$version" "$release_tag" "$target"
     tar -czf "idios-${release_tag}-${target}.tar.gz" -C release .
     mv "idios-${release_tag}-${target}.tar.gz" "idios-${release_tag}-${target}.pkg" "idios-${release_tag}-${target}.dmg" dist/release/
