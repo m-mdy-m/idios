@@ -21,8 +21,26 @@ idios_prepare_target() {
   export CGO_ENABLED=1
   case "$target" in
     linux-amd64|linux-arm64)
+      # Wails v3's Linux WebView is CGO-backed and requires the GTK4,
+      # WebKitGTK 6, GLib and libsoup development packages. The shared
+      # release workflow does not provision desktop libraries, so make the
+      # target self-contained instead of letting "go test" fail in Wails.
+      if ! command -v pkg-config >/dev/null 2>&1 || ! pkg-config --exists glib-2.0 gobject-2.0 gtk4 webkitgtk-6.0 gio-unix-2.0 libsoup-3.0; then
+        local linux_packages=(build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev rpm fakeroot)
+        if command -v sudo >/dev/null 2>&1; then
+          sudo apt-get update
+          sudo apt-get install --yes "${linux_packages[@]}"
+        elif [[ "${EUID:-1}" -eq 0 ]]; then
+          apt-get update
+          apt-get install --yes "${linux_packages[@]}"
+        else
+          echo "Linux desktop builds require GTK4, WebKitGTK 6, GLib, libsoup, rpm and fakeroot. Run this script with sudo or install the release dependencies first." >&2
+          exit 1
+        fi
+      fi
+      command -v gcc >/dev/null 2>&1 || { echo "GCC is required for Linux CGO builds." >&2; exit 1; }
+      pkg-config --modversion glib-2.0 gobject-2.0 gtk4 webkitgtk-6.0 gio-unix-2.0 libsoup-3.0
       export CC=gcc
-      command -v gcc >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y gcc; }
       ;;
     darwin-amd64|darwin-arm64)
       export CC=clang
