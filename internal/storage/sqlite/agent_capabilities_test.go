@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +27,8 @@ func TestAgentCapabilityBrokerDefaultsToDenyAndAuditsEveryCheck(t *testing.T) {
 		t.Fatalf("ungranted resource decision = %+v, want deny + audit", denied)
 	}
 
-	unknown, err := store.CheckAIAgentCapability(ctx, "agent-1", "shell.root", "/", now)
+	unknown, err := store.CheckAIAgentCapability(ctx, "agent-1", "shell.root",
+		"https://api.example.test/v2?token=at-rest-secret#private-fragment", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +47,18 @@ func TestAgentCapabilityBrokerDefaultsToDenyAndAuditsEveryCheck(t *testing.T) {
 	if len(audit) != 2 || audit[0].Decision != "denied" || audit[1].Decision != "denied" {
 		t.Fatalf("audit entries = %+v, want two denied decisions", audit)
 	}
+	var unknownAudit *domain.AgentCapabilityAuditEvent
+	for index := range audit {
+		if audit[index].Capability == "shell.root" {
+			unknownAudit = &audit[index]
+		}
+	}
+	if unknownAudit == nil || unknownAudit.Resource != "https://api.example.test/v2" ||
+		strings.Contains(unknownAudit.Resource, "at-rest-secret") ||
+		strings.Contains(unknownAudit.Resource, "private-fragment") {
+		t.Fatalf("direct capability-check audit leaked a URL credential: %+v", unknownAudit)
+	}
+
 	if _, err := store.p().changes(ctx, `UPDATE ai_agent_capability_audit SET decision='allowed' WHERE id=?`, audit[0].ID); err == nil {
 		t.Fatal("audit event updates must be rejected")
 	}
