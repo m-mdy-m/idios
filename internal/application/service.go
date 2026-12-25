@@ -3,7 +3,6 @@ package application
 import (
 	"context"
 	"fmt"
-	"io"
 	"idios/internal/domain"
 	"idios/internal/localgit"
 	"idios/internal/ports"
