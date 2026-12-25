@@ -208,7 +208,11 @@ func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 		}
 		return nil
 	}
-	second.processSchedulerTick(ctx, time.Now().Add(time.Minute))
+	// Automatic retries use the persisted wall-clock backoff, not the scheduler tick's
+	// supplied timestamp. Wait past the first 30-second retry delay before simulating
+	// the restarted worker so this exercises the real delivery query.
+	time.Sleep(31 * time.Second)
+	second.processSchedulerTick(ctx, time.Now())
 	if delivered != 1 {
 		t.Fatalf("retried native deliveries = %d, want 1", delivered)
 	}
