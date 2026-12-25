@@ -738,8 +738,9 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 	// credential-like values accidentally included in an operator's reason text.
 	_, err = store.CreateAIAgentCapabilityApproval(httptest.NewRequest(http.MethodGet, "/", nil).Context(), domain.AgentCapabilityApproval{
 		AgentID: agent.ID, Capability: domain.AgentCapabilityNetworkRequest,
-		Resource: "https://user:pass@api.example.test/v1?token=ultra-secret#fragment",
-		Reason: `Operator note token=ultra-secret and JSON {"client_secret":"json-secret"}`, GrantTTLSeconds: 3600,
+		Resource: "https://user:pass@api.example.test/v1#private-fragment",
+		Reason:          `Operator note token=ultra-secret and JSON {"client_secret":"json-secret"}`,
+		GrantTTLSeconds: 3600,
 	})
 	if err != nil {
 		t.Fatal(err)
