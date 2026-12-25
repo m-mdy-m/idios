@@ -172,6 +172,7 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 			"TEMP":                      tempDir,
 			"TMP":                       tempDir,
 			"MIMI_WORKSPACE_BROKER":     brokerOrigin,
+			"MIMI_WORKSPACE_SESSION_ID": spec.ID,
 			"MIMI_WORKSPACE_GRANT_ID":   spec.WorkspaceGrantID,
 			"MIMI_WORKSPACE_BROKER_TOKEN": spec.WorkspaceBrokerToken,
 			"NODECODE_ENDPOINT":         proxyOrigin,
