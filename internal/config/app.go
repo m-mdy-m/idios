@@ -103,7 +103,7 @@ type CustomWebTheme struct {
 type WebConfig struct {
 	Theme            string                    `json:"theme"`
 	CustomThemes     map[string]CustomWebTheme `json:"custom_themes"`
-	SidebarCollapsed bool                      `json:"sidebar_collapsed"
+	SidebarCollapsed bool                      `json:"sidebar_collapsed"`
 	Compact          bool                      `json:"compact"`
 }
 
@@ -111,7 +111,7 @@ type WebConfig struct {
 // File access is still enforced by the root-confined workspace package on each request.
 type MimiWorkspaceConfig struct {
 	Root       string `json:"root"`
-	Name       string `json:"name"
+	Name       string `json:"name"`
 	ReadEnabled bool `json:"read_enabled"`
 }
 
