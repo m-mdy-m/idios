@@ -320,6 +320,157 @@ func TestSearchRejectsShortAndOversizedQueries(t *testing.T) {
 	}
 }
 
+func TestWriteCreatesAndUpdatesFilesWithAtomicReplacement(t *testing.T) {
+	dir := t.TempDir()
+	root, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	created, err := root.Write("notes/remember.md", "First note\n", "", true)
+	if err != nil {
+		t.Fatalf("create workspace note: %v", err)
+	}
+	if !created.Created || created.PreviousSHA256 != "" || created.Size != int64(len("First note\n")) {
+		t.Fatalf("create result = %+v", created)
+	}
+	first, err := root.Read("notes/remember.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Content != "First note\n" || first.SHA256 != created.SHA256 {
+		t.Fatalf("created file = %+v, write result = %+v", first, created)
+	}
+
+	updated, err := root.Write("notes/remember.md", "Updated note\n", first.SHA256, true)
+	if err != nil {
+		t.Fatalf("update workspace note: %v", err)
+	}
+	if updated.Created || updated.PreviousSHA256 != first.SHA256 || updated.SHA256 == first.SHA256 {
+		t.Fatalf("update result = %+v", updated)
+	}
+	second, err := root.Read("notes/remember.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Content != "Updated note\n" || second.SHA256 != updated.SHA256 {
+		t.Fatalf("updated file = %+v", second)
+	}
+	entries, err := root.List("notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name != "remember.md" {
+		t.Fatalf("temporary files were left behind after write: %#v", entries)
+	}
+}
+
+func TestWriteRequiresConfirmationAndRejectsBlindOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	root, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("keep me"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := root.Write("new.md", "new", "", false); !errors.Is(err, ErrWriteConfirmationRequired) {
+		t.Fatalf("write without confirmation error = %v", err)
+	}
+	if _, err := root.Write("README.md", "overwrite", "", true); !errors.Is(err, ErrWriteConflict) {
+		t.Fatalf("blind overwrite error = %v, want ErrWriteConflict", err)
+	}
+	current, err := root.Read("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Content != "keep me" {
+		t.Fatalf("blind overwrite changed the file: %q", current.Content)
+	}
+}
+
+func TestWriteRejectsStaleDigestWithoutChangingNewerContent(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("reviewed version"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	reviewed, err := root.Read("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("newer external version"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := root.Write("README.md", "Mimi's stale edit", reviewed.SHA256, true); !errors.Is(err, ErrWriteConflict) {
+		t.Fatalf("stale write error = %v, want ErrWriteConflict", err)
+	}
+	current, err := root.Read("README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.Content != "newer external version" {
+		t.Fatalf("stale write replaced newer content: %q", current.Content)
+	}
+}
+
+func TestWriteRejectsTraversalSensitiveFilesAndSymlinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation may require elevated Windows permissions")
+	}
+	base := t.TempDir()
+	inside := filepath.Join(base, "inside")
+	outside := filepath.Join(base, "outside.md")
+	if err := os.Mkdir(inside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(outside, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(inside, "README-link.md")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := Open(inside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	for _, target := range []string{"../outside.md", ".env", "secret.pem", "README-link.md"} {
+		if _, err := root.Write(target, "should not be written", "", true); err == nil {
+			t.Fatalf("Write(%q) unexpectedly succeeded", target)
+		}
+	}
+	content, err := os.ReadFile(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != "outside" {
+		t.Fatalf("write through path escape changed outside file: %q", content)
+	}
+}
+
+func TestWriteRejectsOversizedAndInvalidText(t *testing.T) {
+	root, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if _, err := root.Write("large.md", strings.Repeat("x", MaxPreviewBytes+1), "", true); !errors.Is(err, ErrWriteTooLarge) {
+		t.Fatalf("oversized write error = %v, want ErrWriteTooLarge", err)
+	}
+	if _, err := root.Write("binary.md", string([]byte{0xff, 0xfe, 0xfd}), "", true); !errors.Is(err, ErrNotText) {
+		t.Fatalf("invalid UTF-8 write error = %v, want ErrNotText", err)
+	}
+}
+
 func TestOpenRequiresExistingAbsoluteDirectory(t *testing.T) {
 	if _, err := Open("relative/path"); !errors.Is(err, ErrInvalidRoot) {
 		t.Fatalf("Open relative path error = %v", err)
