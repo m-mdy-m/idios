@@ -79,6 +79,120 @@ func safeCapabilityAuditCSVCell(value string) string {
 	}
 }
 
+
+var capabilityAuditFilterPattern = regexp.MustCompile(`^[a-z0-9._-]{1,64}package server
+
+import (
+	"encoding/csv"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"idios/internal/domain"
+)
+
+type agentCapabilityRequest struct {
+	Capability       string `json:"capability"`
+	Resource         string `json:"resource"`
+	Reason           string `json:"reason"`
+	ExpiresInSeconds int64  `json:"expires_in_seconds"`
+}
+
+const maxCapabilityAuditExportRecords = 10000
+
+var (
+	capabilityAuditSecretPattern = regexp.MustCompile(`(?i)(authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|password|secret)([[:space:]]*[:=][[:space:]]*)("[^"]*"|'[^']*'|[^[:space:]&,;]+)`)
+	capabilityAuditBearerPattern = regexp.MustCompile(`(?i)Bearer[[:space:]]+[A-Za-z0-9._~+/-]+=*`)
+	capabilityAuditURLPattern    = regexp.MustCompile(`(?i)https?://[^[:space:]"'<>]+`)
+)
+
+func redactCapabilityAuditURL(value string) string {
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return value
+	}
+	parsed.User = nil
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return parsed.String()
+}
+
+func redactCapabilityAuditText(value string) string {
+	value = capabilityAuditURLPattern.ReplaceAllStringFunc(value, redactCapabilityAuditURL)
+	value = capabilityAuditSecretPattern.ReplaceAllString(value, `$1$2[REDACTED]`)
+	return capabilityAuditBearerPattern.ReplaceAllString(value, "Bearer [REDACTED]")
+}
+
+func redactCapabilityAuditResource(value string) string {
+	value = strings.TrimSpace(value)
+	if strings.Contains(value, "://") {
+		value = redactCapabilityAuditURL(value)
+	} else if index := strings.IndexAny(value, "?#"); index >= 0 {
+		// Query strings and fragments are not needed to identify the audited target
+		// and may contain signed URLs, tokens, or user data.
+		value = value[:index]
+	}
+	return redactCapabilityAuditText(value)
+}
+
+func redactedCapabilityAudit(items []domain.AgentCapabilityAuditEvent) []domain.AgentCapabilityAuditEvent {
+	result := append([]domain.AgentCapabilityAuditEvent(nil), items...)
+	for i := range result {
+		result[i].Resource = redactCapabilityAuditResource(result[i].Resource)
+		result[i].Reason = redactCapabilityAuditText(result[i].Reason)
+	}
+	return result
+}
+
+func safeCapabilityAuditCSVCell(value string) string {
+	trimmed := strings.TrimLeft(value, " ")
+	if len(trimmed) == 0 {
+		return value
+	}
+	switch trimmed[0] {
+	case '=', '+', '-', '@', 9, 13:
+		return "'" + value
+	default:
+		return value
+	}
+}
+
+)
+
+func readCapabilityAuditFilters(w http.ResponseWriter, r *http.Request) (string, string, bool) {
+	event := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("event")))
+	decision := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("decision")))
+	if (event != "" && !capabilityAuditFilterPattern.MatchString(event)) ||
+		(decision != "" && !capabilityAuditFilterPattern.MatchString(decision)) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "Audit event and decision filters may contain only letters, numbers, dots, underscores and hyphens",
+		})
+		return "", "", false
+	}
+	return event, decision, true
+}
+
+func filterCapabilityAuditRecords(items []domain.AgentCapabilityAuditEvent, event, decision string) []domain.AgentCapabilityAuditEvent {
+	if event == "" && decision == "" {
+		return items
+	}
+	filtered := make([]domain.AgentCapabilityAuditEvent, 0, len(items))
+	for _, item := range items {
+		if event != "" && item.Event != event {
+			continue
+		}
+		if decision != "" && item.Decision != decision {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+	return filtered
+}
+
 func (s *Server) requireAgentCapabilityProfile(w http.ResponseWriter, agentID string) bool {
 	manager, err := s.aiManager()
 	if err != nil {
@@ -273,25 +387,47 @@ func (s *Server) listAIAgentCapabilityAudit(w http.ResponseWriter, r *http.Reque
 	if !s.requireAgentCapabilityProfile(w, agentID) {
 		return
 	}
+	event, decision, ok := readCapabilityAuditFilters(w, r)
+	if !ok {
+		return
+	}
 	limit := 200
 	if raw := r.URL.Query().Get("limit"); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil {
-			limit = parsed
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 1000 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "limit must be between 1 and 1000"})
+			return
 		}
+		limit = parsed
 	}
 	store, err := s.aiWorkspaceStore()
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI workspace storage could not be opened"})
 		return
 	}
-	items, err := store.ListAIAgentCapabilityAudit(r.Context(), agentID, limit)
+	items, err := store.ListAIAgentCapabilityAudit(r.Context(), agentID, maxCapabilityAuditExportRecords+1)
 	if err != nil {
 		writeError(w, err)
 		return
 	}
+	truncated := len(items) > maxCapabilityAuditExportRecords
+	if truncated {
+		items = items[:maxCapabilityAuditExportRecords]
+	}
+	items = filterCapabilityAuditRecords(items, event, decision)
+	if len(items) > limit {
+		truncated = true
+		items = items[:limit]
+	}
+	items = redactedCapabilityAudit(items)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-IDIOS-Audit-Records", strconv.Itoa(len(items)))
+	if truncated {
+		w.Header().Set("X-IDIOS-Audit-Truncated", "true")
+	}
 	writeJSON(w, http.StatusOK, items)
 }
-
 
 func (s *Server) exportAIAgentCapabilityAudit(w http.ResponseWriter, r *http.Request) {
 	agentID := r.PathValue("id")
@@ -304,6 +440,10 @@ func (s *Server) exportAIAgentCapabilityAudit(w http.ResponseWriter, r *http.Req
 	}
 	if format != "json" && format != "csv" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "format must be json or csv"})
+		return
+	}
+	event, decision, ok := readCapabilityAuditFilters(w, r)
+	if !ok {
 		return
 	}
 	store, err := s.aiWorkspaceStore()
@@ -320,9 +460,16 @@ func (s *Server) exportAIAgentCapabilityAudit(w http.ResponseWriter, r *http.Req
 	if truncated {
 		items = items[:maxCapabilityAuditExportRecords]
 	}
+	items = filterCapabilityAuditRecords(items, event, decision)
+	if len(items) > maxCapabilityAuditExportRecords {
+		truncated = true
+		items = items[:maxCapabilityAuditExportRecords]
+	}
 	items = redactedCapabilityAudit(items)
 
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-IDIOS-Audit-Records", strconv.Itoa(len(items)))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-IDIOS-Audit-Records", strconv.Itoa(len(items)))
 	if truncated {
