@@ -15,6 +15,7 @@ assert.ok(app.includes('<GlobalMimi />'), 'Mimi must render outside the workspac
 assert.ok(companion.includes("location.pathname.endsWith('/read')"), 'the page-aware Shelf reader companion must not be duplicated');
 assert.ok(companion.includes('resolveMimiModelRoute'), 'global Mimi must resolve an exact local model from the provider catalogue');
 assert.ok(companion.includes('...route'), 'global Mimi must send an explicit provider/model route');
+assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
 assert.ok(!shell.includes('GlobalMimi'), 'Mimi must not be mounted a second time inside AppShell');
 
 for (const item of [
