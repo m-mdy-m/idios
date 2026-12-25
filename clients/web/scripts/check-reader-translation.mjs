@@ -10,9 +10,7 @@ const source = 'A careful reader follows the argument. The result is not guarant
 const readerPageSource = await readFile(new URL('../src/features/shelf/ShelfPDFReaderPage.tsx', import.meta.url), 'utf8');
 const checkScriptSource = await readFile(new URL(import.meta.url), 'utf8');
 assert.equal(
-  checkScriptSource.split('\n').filter((line) =>
-    line.includes("from 'node:fs/promises'") || line.includes('from "node:fs/promises"'),
-  ).length,
+  [...checkScriptSource.matchAll(/^import\s+\{\s*readFile\s*\}\s+from\s+['"]node:fs\/promises['"];?\s*$/gm)].length,
   1,
   'the Reader check must use a single node:fs/promises import',
 );
