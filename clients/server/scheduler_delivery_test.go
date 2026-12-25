@@ -226,7 +226,7 @@ func TestSchedulerDeliversPlanReminderWithPersistedActionURL(t *testing.T) {
 	cfg.Notifications.Enabled = true
 	cfg.Notifications.PlanReminders.Enabled = true
 	cfg.Notifications.PlanReminders.DesktopEnabled = true
-	cfg.Notifications.PlanReminders.MorningTime = "00:01"
+	cfg.Notifications.PlanReminders.MorningTime = "08:00"
 	cfg.Notifications.PlanReminders.MiddayTime = "23:59"
 	cfg.Notifications.PlanReminders.EveningTime = "23:59"
 	cfg.Notifications.QuoteReminders.Enabled = false
@@ -235,7 +235,8 @@ func TestSchedulerDeliversPlanReminderWithPersistedActionURL(t *testing.T) {
 	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "plan-reminder-delivery.sqlite3"))
 	if err != nil { t.Fatal(err) }
 	defer store.Close()
-	now := time.Now()
+	current := time.Now()
+	now := time.Date(current.Year(), current.Month(), current.Day(), 12, 0, 0, 0, time.Local)
 	date := now.Format("2006-01-02")
 	_, err = store.CreatePlan(ctx, domain.Plan{Title: "Today's work", PlanDate: date, CreatedAt: now, UpdatedAt: now}, []string{"Finish tests"})
 	if err != nil { t.Fatal(err) }
