@@ -157,6 +157,27 @@ func (s *Server) withMimiBrokerWorkspace(sessionID, bearer string, operation fun
 	return operation(root)
 }
 
+func (s *Server) revokeMimiBrokerSession(w http.ResponseWriter, r *http.Request) {
+	sessionID := strings.TrimSpace(r.PathValue("session"))
+	token := brokerBearerToken(r)
+	if sessionID == "" || token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "workspace broker token is invalid or expired"})
+		return
+	}
+	hash := sha256.Sum256([]byte(token))
+	s.mimiWorkspaceMu.RLock()
+	defer s.mimiWorkspaceMu.RUnlock()
+	s.mimiBrokerMu.Lock()
+	defer s.mimiBrokerMu.Unlock()
+	session, exists := s.mimiBrokerSessions[sessionID]
+	if !exists || time.Now().UTC().After(session.expiresAt) || subtle.ConstantTimeCompare(hash[:], session.tokenHash[:]) != 1 {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "workspace broker token is invalid or expired"})
+		return
+	}
+	delete(s.mimiBrokerSessions, sessionID)
+	writeJSON(w, http.StatusOK, map[string]bool{"revoked": true})
+}
+
 func brokerBearerToken(r *http.Request) string {
 	value := strings.TrimSpace(r.Header.Get("Authorization"))
 	const prefix = "Bearer "
