@@ -9,6 +9,9 @@ on:
       - "internal/**"
       - "packaging/**"
       - "scripts/release/**"
+      - "scripts/build.ps1"
+      - "scripts/install-local.ps1"
+      - "scripts/test-install-local.ps1"
       - "scripts/package-macos.sh"
       - "go.mod"
       - "go.sum"
@@ -117,6 +120,11 @@ jobs:
         env:
           IDIOS_TARGET: ${{ matrix.target }}
         run: bash scripts/release/build.sh "${{ matrix.target }}"
+
+      - name: Smoke-test the local Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-install-local.ps1
 
       - name: Upload built artifacts
         uses: actions/upload-artifact@v4
