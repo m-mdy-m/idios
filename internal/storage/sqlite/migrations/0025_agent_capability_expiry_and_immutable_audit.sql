@@ -10,6 +10,12 @@ UPDATE ai_agent_capability_grants
 SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', granted_at, '+30 days')
 WHERE expires_at IS NULL;
 
+-- Existing approved requests correspond to the legacy grants above, so expose
+-- their migrated 30-day ceiling in the approval UI rather than the new default.
+UPDATE ai_agent_capability_approvals
+SET grant_ttl_seconds = 2592000
+WHERE status = 'approved';
+
 -- Capability audit is append-only. A correction is another event, never an update
 -- or deletion of a previous decision.
 CREATE TRIGGER ai_agent_capability_audit_no_update
