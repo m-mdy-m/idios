@@ -1,0 +1,50 @@
+name: Format Mimi Workbench Go sources
+
+on:
+  push:
+    branches:
+      - feat/mimi-workbench-root-identity-check
+
+permissions:
+  contents: write
+
+jobs:
+  gofmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.25.0"
+      - name: Format Mimi files and remove the temporary workflow
+        run: |
+          gofmt -w \
+            clients/server/server.go \
+            clients/server/handlers_settings.go \
+            clients/server/mimi_workspace.go \
+            clients/server/mimi_workspace_broker.go \
+            clients/server/mimi_workspace_test.go \
+            internal/config/app.go \
+            internal/config/app_test.go \
+            internal/mimi/workspace/root.go \
+            internal/mimi/workspace/root_test.go \
+            internal/mimi/engine/engine.go \
+            internal/mimi/nodecode/rpc.go \
+            internal/mimi/nodecode/rpc_test.go
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add \
+            clients/server/server.go \
+            clients/server/handlers_settings.go \
+            clients/server/mimi_workspace.go \
+            clients/server/mimi_workspace_broker.go \
+            clients/server/mimi_workspace_test.go \
+            internal/config/app.go \
+            internal/config/app_test.go \
+            internal/mimi
+          git rm .github/workflows/format-mimi-workbench.yml
+          git commit -m "style(mimi): format workspace traversal and broker tests"
+          git push origin "HEAD:${{ github.ref_name }}"
