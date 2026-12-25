@@ -20,6 +20,7 @@ import (
 	"idios/internal/config"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/icons"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
@@ -128,7 +129,11 @@ func newDesktopApp() (*desktopApp, error) {
 
 	d.tray = d.app.SystemTray.New()
 	if runtime.GOOS == "darwin" {
-		d.tray.SetTemplateIcon(idiosDesktopIcon)
+		templateIcon := idiosTrayTemplateIcon
+		if len(templateIcon) == 0 {
+			templateIcon = icons.SystrayMacTemplate
+		}
+		d.tray.SetTemplateIcon(templateIcon)
 	} else {
 		d.tray.SetIcon(idiosDesktopIcon)
 	}
