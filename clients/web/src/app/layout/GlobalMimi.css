@@ -1325,3 +1325,18 @@
   .global-mimi__launcher { width: 58px; min-width: 58px; height: 58px; }
   .global-mimi__panel { width: 100vw; }
 }
+
+
+/* Keyboard and screen-reader refinements for the assistant and Memory panel. */
+.global-mimi__identity .global-mimi__dialog-title {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.global-mimi :is(button, input, select, textarea, summary, a, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 3px;
+}
