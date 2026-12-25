@@ -20,6 +20,14 @@ assert.ok(companion.includes("streamEvent.type === 'reasoning'"), 'global Mimi m
 assert.ok(companion.includes("streamEvent.type === 'delta'"), 'global Mimi must preserve final-answer deltas');
 assert.ok(companion.includes('global-mimi__reasoning'), 'global Mimi must render reasoning in a separate collapsible panel');
 assert.ok(companion.includes('cancelGeneration'), 'global Mimi must support cancelling an active stream');
+assert.ok(companion.includes('MIMI_SETTINGS_KEY'), 'Global Mimi preferences must persist independently from general AI Runtime settings');
+assert.ok(companion.includes('resolveMimiModelRoute(mimiSettings)'), 'Global Mimi must resolve its explicit provider/model preferences');
+assert.ok(companion.includes('api.aiStatus()') && companion.includes('api.refreshAIModels') && companion.includes('api.testAIProvider'), 'Global Mimi must show live provider status and support model refresh/connection tests');
+assert.ok(companion.includes('privacy_sensitive: true'), 'Global Mimi must keep provider calls inside the runtime privacy boundary');
+assert.ok(companion.includes('Cloud-first'), 'Global Mimi must explain the server privacy policy for cloud providers');
+assert.ok(companion.includes('no web-search or browser tool enabled'), 'Global Mimi must not imply it has general internet browsing access');
+assert.ok(companion.includes('Only records you explicitly attach'), 'Global Mimi must disclose its explicit workspace-context boundary');
+assert.ok(companion.includes('mimiSettings.temperature') && companion.includes('mimiSettings.max_tokens') && companion.includes('mimiSettings.reasoning_effort'), 'Global Mimi generation controls must affect real model requests');
 assert.ok(companion.includes('...route'), 'global Mimi must send an explicit provider/model route');
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
 assert.ok(companion.includes('preferredProviderOrder'), 'global Mimi must try the explicitly configured chat provider before fallback providers');
