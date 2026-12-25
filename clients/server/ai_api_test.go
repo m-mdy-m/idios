@@ -444,12 +444,18 @@ func TestAgentMemoryMigratesFromRuntimeJSONIntoWorkspaceSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacy, err := manager.CreateAgentMemory("reader", "A legacy note to migrate exactly once.")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	store, err := first.aiWorkspaceStore()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	items, err := store.ListAIAgentMemories(context.Background(), "reader")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(items) != 1 || items[0].ID != legacy.ID {
 		t.Fatalf("migrated memory = %#v, want legacy record %#v", items, legacy)
 	}
@@ -467,9 +473,13 @@ func TestAgentMemoryMigratesFromRuntimeJSONIntoWorkspaceSQLite(t *testing.T) {
 	defer second.closeAIRuntime()
 	defer second.closeAIWorkspaceStore()
 	reloaded, err := second.aiWorkspaceStore()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	persisted, err := reloaded.ListAIAgentMemories(context.Background(), "reader")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(persisted) != 1 || persisted[0].Content != legacy.Content {
 		t.Fatalf("memory after server restart = %#v", persisted)
 	}
@@ -480,12 +490,16 @@ func TestAIAgentChatRunEndpointsCreateAndReadPersistentTask(t *testing.T) {
 	defer server.closeAIRuntime()
 
 	manager, err := server.aiManager()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	agent, err := manager.UpsertAgent(ai.AgentDefinition{
 		ID: "custom-http-runner", Name: "HTTP runner", Role: "test runner",
 		Instructions: "Respond to the supplied question.", Tasks: []string{"chat"}, Enabled: true,
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	body, _ := json.Marshal(map[string]any{
 		"agent_id": agent.ID,
@@ -528,12 +542,16 @@ func TestAIAgentLifecycleStatusControlAndEventsEndpoints(t *testing.T) {
 	defer server.closeAIRuntime()
 
 	manager, err := server.aiManager()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	agent, err := manager.UpsertAgent(ai.AgentDefinition{
 		ID: "lifecycle-http-agent", Name: "Lifecycle HTTP", Role: "test",
 		Instructions: "Handle the supplied request.", Tasks: []string{"chat"}, Enabled: true,
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	statusRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/"+agent.ID+"/status", nil)
 	statusRequest.SetPathValue("id", agent.ID)
@@ -573,7 +591,9 @@ func TestAIAgentControlRejectsUnknownAction(t *testing.T) {
 	server := &Server{}
 	defer server.closeAIRuntime()
 	manager, err := server.aiManager()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	agents := manager.Agents()
 	if len(agents) == 0 {
 		t.Fatal("expected built-in agent")
