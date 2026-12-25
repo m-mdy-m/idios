@@ -24,6 +24,9 @@ on:
       - "docs/arch/README.md"
       - "docs/testing/themes-and-notifications.md"
       - ".github/workflows/agent-platform-matrix.yml"
+      - "scripts/build.ps1"
+      - "scripts/install-local.ps1"
+      - "scripts/test-install-local.ps1"
   push:
     branches: [main]
     paths:
@@ -48,6 +51,9 @@ on:
       - "docs/arch/README.md"
       - "docs/testing/themes-and-notifications.md"
       - ".github/workflows/agent-platform-matrix.yml"
+      - "scripts/build.ps1"
+      - "scripts/install-local.ps1"
+      - "scripts/test-install-local.ps1"
   workflow_dispatch:
 
 permissions:
@@ -73,6 +79,14 @@ jobs:
         run: node clients/web/scripts/check-theme-contract.mjs
       - name: Verify global agent workbench contract
         run: node clients/web/scripts/check-agent-workbench.mjs
+      - name: Smoke-test Windows local desktop install and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Set-Content -NoNewline -Path dist/idios.exe -Value 'IDIOS CLI test fixture'
+          Set-Content -NoNewline -Path dist/idios-desktop.exe -Value 'IDIOS Desktop test fixture'
+          ./scripts/test-install-local.ps1
 
   web-build:
     name: Web typecheck and production build
