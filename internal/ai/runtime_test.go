@@ -1949,6 +1949,10 @@ func TestDiscussionPeerTargetsFollowAgentSpecialty(t *testing.T) {
 	if len(chair) != 2 || chair[0].AgentID != "reader" || chair[1].AgentID != "steelman" {
 		t.Fatalf("Chair targets = %#v, want the central reading and strongest challenge", chair)
 	}
+	auditor := discussionTargetPeers(previous, "evidence-auditor", 1)
+	if len(auditor) != 1 || auditor[0].AgentID != "steelman" {
+		t.Fatalf("Evidence Auditor target = %#v, want Steelman rather than repeating the Reader summary", auditor)
+	}
 }
 
 func TestDiscussionQualityWarningsDetectParaphrasedArgumentEcho(t *testing.T) {
