@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"io"
 	"idios/internal/domain"
 	"time"
 )
@@ -215,8 +216,13 @@ type SchedulerLeaseStore interface {
 	ReleaseSchedulerLease(context.Context, string, string) error
 }
 
+type WorkspaceBackupStore interface {
+	CreateWorkspaceBackup(context.Context) (io.ReadCloser, int64, error)
+}
+
 type Store interface {
 	CoreStore
+	WorkspaceBackupStore
 	RepositoryHubStore
 	RepositoryStore
 	ProjectStore
