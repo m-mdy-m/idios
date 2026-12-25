@@ -339,6 +339,12 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
             <ToggleSetting title="Open browser on startup" description="Open the local workspace when the server starts interactively." checked={config.server.open_browser} onChange={(value) => patchConfig({ server: { ...config.server, open_browser: value } })} />
             <Field label="Workspace refresh interval" hint="How often the web dashboard refreshes from the local Engine."><select value={config.server.refresh_interval_seconds} onChange={(event) => patchConfig({ server: { ...config.server, refresh_interval_seconds: Number(event.target.value) } })}><option value={10}>10 seconds</option><option value={15}>15 seconds</option><option value={30}>30 seconds</option><option value={60}>1 minute</option><option value={300}>5 minutes</option></select></Field>
             <ToggleSetting title="Debug logging" description="Enable extra diagnostic events for troubleshooting." checked={config.debug} onChange={(value) => patchConfig({ debug: value })} />
+            <div className="settings-subsection-heading"><span className="settings-heading-icon"><Download size={16} /></span><div><h3>Workspace backup</h3><p>Download a consistent SQLite snapshot of your local workspace.</p></div></div>
+            <div className="settings-backup-row">
+              <div><strong>Local database snapshot</strong><p>Includes workspace records and local repository files. Provider credentials remain encrypted at rest; the encryption key is not included in the backup.</p></div>
+              <a className="button button--secondary" href="/api/workspace/export" download><Download size={15} /> Download backup</a>
+            </div>
+            <p className="settings-muted-copy">Keep your provider encryption key separately in a secure password manager or secret store. Workspace backups contain private data.</p>
           </div>
         </Card>}
 
