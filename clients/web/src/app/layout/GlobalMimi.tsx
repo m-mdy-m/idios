@@ -215,6 +215,14 @@ export function GlobalMimi() {
     const query = contextQuery.trim().toLocaleLowerCase();
     return query ? contextSources.filter((item) => `${item.label} ${item.summary}`.toLocaleLowerCase().includes(query)) : contextSources;
   }, [contextSources, contextQuery]);
+  const isShelfReaderRoute = location.pathname.startsWith('/shelf/') && location.pathname.endsWith('/read') && location.pathname.split('/').filter(Boolean).length === 3;
+
+  // Abort work on unmount and when the dedicated Shelf reader takes over this route.
+  useEffect(() => () => { streamAbortRef.current?.abort(); }, []);
+  useEffect(() => {
+    if (isShelfReaderRoute) streamAbortRef.current?.abort();
+  }, [isShelfReaderRoute]);
+
   // The PDF reader already hosts the page-aware Mimi companion. Avoid rendering a second floating Mimi there.
 
   useEffect(() => {
@@ -314,7 +322,7 @@ export function GlobalMimi() {
     try {
       // Resolve an exact, currently catalogued local model instead of relying on a stale global default.
       const route = await resolveMimiModelRoute();
-      await api.aiChatStream({
+      await api.aiChatStreamEvents({
         ...route,
         task: 'chat',
         privacy_sensitive: true,
@@ -327,14 +335,14 @@ export function GlobalMimi() {
         ],
       }, (streamEvent) => {
         if (streamEvent.type === 'reasoning' && streamEvent.text) {
-          streamedReasoning += streamEvent.text;
+          streamedReasoning = (streamedReasoning + streamEvent.text).slice(0, MAX_MESSAGE_LENGTH);
         } else if (streamEvent.type === 'delta' && streamEvent.text) {
-          streamedContent += streamEvent.text;
+          streamedContent = (streamedContent + streamEvent.text).slice(0, MAX_MESSAGE_LENGTH);
         } else {
           return;
         }
         setMessages((current) => current.map((message) => message.id === assistantMessage.id
-          ? { ...message, content: streamedContent, reasoning: streamedReasoning }
+          ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH), reasoning: streamedReasoning.slice(0, MAX_MESSAGE_LENGTH) }
           : message));
       }, controller.signal);
 
@@ -354,7 +362,8 @@ export function GlobalMimi() {
         if (!streamedContent && !streamedReasoning) setDraft(prompt);
       }
       if (!streamedContent && !streamedReasoning) {
-        setMessages((current) => current.filter((message) => message.id !== assistantMessage.id));
+        setMessages((current) => current.filter((message) => message.id !== assistantMessage.id
+          && (wasCancelled || message.id !== userMessage.id)));
       }
     } finally {
       if (streamAbortRef.current === controller) streamAbortRef.current = null;
@@ -370,7 +379,7 @@ export function GlobalMimi() {
     streamAbortRef.current?.abort();
   }
 
-  if (location.pathname.startsWith('/shelf/') && location.pathname.endsWith('/read') && location.pathname.split('/').filter(Boolean).length === 3) return null;
+  if (isShelfReaderRoute) return null;
 
   return <div className="global-mimi">
     {open ? <section className="global-mimi__panel" role="dialog" aria-modal="false" aria-label="Mimi assistant">
