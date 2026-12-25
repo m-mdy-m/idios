@@ -27,7 +27,7 @@ assert.ok(companion.includes('mimiSettings.temperature') && companion.includes('
 assert.ok(companion.includes('provider_id: route.provider_id') && companion.includes('model: route.model'), 'global Mimi must send an explicit selected provider/model route');
 assert.ok(companion.includes('maxTokensDraft') && companion.includes('onBlur={commitMaxTokensDraft}'), 'maximum token entry must allow multi-digit typing and clamp on blur');
 assert.ok(companion.includes('safeProviderEndpoint') && companion.includes('endpoint.username =') && companion.includes('endpoint.search ='), 'provider endpoint display must redact URL credentials and query data');
-assert.ok(companion.includes('return { ...DEFAULT_MIMI_SETTINGS }'), 'settings defaults must not share a mutable object reference');
+assert.ok(companion.includes('const fallback = (): MimiModelPreferences => ({ ...DEFAULT_MIMI_SETTINGS })'), 'settings defaults must not share a mutable object reference');
 assert.ok(api.includes('aiChatStream: streamAIChat') && api.includes('aiChatStreamEvents: streamAIChatEvents'), 'the shared API must preserve the legacy text-only stream callback for existing consumers');
 assert.ok(!companion.includes('api.aiChat('), 'global Mimi must not fall back to one-shot chat');
 assert.ok(companion.includes("streamEvent.type === 'reasoning'"), 'global Mimi must preserve provider reasoning events');
