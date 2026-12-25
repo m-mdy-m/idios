@@ -396,15 +396,29 @@ func (s *Store) CheckAIAgentCapability(ctx context.Context, agentID, capability,
 }
 
 func (s *Store) ListAIAgentCapabilityAudit(ctx context.Context, agentID string, limit int) ([]domain.AgentCapabilityAuditEvent, error) {
+	return s.ListAIAgentCapabilityAuditFiltered(ctx, agentID, "", "", limit)
+}
+
+// ListAIAgentCapabilityAuditFiltered applies exact event/decision filters in
+// SQLite before the bounded result limit, so sparse filters do not lose matches.
+func (s *Store) ListAIAgentCapabilityAuditFiltered(ctx context.Context, agentID, event, decision string, limit int) ([]domain.AgentCapabilityAuditEvent, error) {
 	if limit < 1 || limit > 10001 {
 		limit = 200
 	}
 	query := `SELECT id,agent_id,capability,resource,event,decision,reason,created_at
 		FROM ai_agent_capability_audit WHERE 1=1`
-	args := make([]any, 0, 2)
+	args := make([]any, 0, 4)
 	if agentID = strings.TrimSpace(agentID); agentID != "" {
 		query += ` AND agent_id=?`
 		args = append(args, agentID)
+	}
+	if event = strings.TrimSpace(event); event != "" {
+		query += ` AND event=?`
+		args = append(args, event)
+	}
+	if decision = strings.TrimSpace(decision); decision != "" {
+		query += ` AND decision=?`
+		args = append(args, decision)
 	}
 	query += ` ORDER BY created_at DESC,id DESC LIMIT ?`
 	args = append(args, limit)
