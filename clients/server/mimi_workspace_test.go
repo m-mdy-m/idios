@@ -428,7 +428,10 @@ func TestMimiWorkspaceBrokerSessionIDsAreSafeAndExpiredSessionsAreReclaimed(t *t
 	if err := os.Mkdir(rootPath, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{cfg: config.DefaultAppConfig()}
+	s := &Server{
+		cfg: config.DefaultAppConfig(),
+		mimiBrokerSessions: make(map[string]mimiWorkspaceBrokerSession),
+	}
 	defer s.closeMimiWorkspace()
 	body, _ := json.Marshal(map[string]any{"path": rootPath, "confirm_read": true})
 	response := httptest.NewRecorder()
