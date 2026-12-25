@@ -28,6 +28,7 @@ type AppConfig struct {
 	PullRequestTemplate PullRequestTemplateConfig    `json:"PULL_REQUEST_TEMPLATE"`
 	Server              ServerConfig                 `json:"server"`
 	Web                 WebConfig                    `json:"web"`
+	Mimi                MimiWorkspaceConfig          `json:"mimi"`
 }
 
 type RepositoryTemplateConfig struct {
@@ -102,8 +103,16 @@ type CustomWebTheme struct {
 type WebConfig struct {
 	Theme            string                    `json:"theme"`
 	CustomThemes     map[string]CustomWebTheme `json:"custom_themes"`
-	SidebarCollapsed bool                      `json:"sidebar_collapsed"`
+	SidebarCollapsed bool                      `json:"sidebar_collapsed"
 	Compact          bool                      `json:"compact"`
+}
+
+// MimiWorkspaceConfig records the user's explicit local read-only workspace grant.
+// File access is still enforced by the root-confined workspace package on each request.
+type MimiWorkspaceConfig struct {
+	Root       string `json:"root"`
+	Name       string `json:"name"
+	ReadEnabled bool `json:"read_enabled"`
 }
 
 // QuoteReminderConfig controls random quote reminders shared by the Go service.
