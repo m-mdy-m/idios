@@ -119,15 +119,21 @@ func TestRPCEnginePassesOnlyPrivateAndDistributionFilesystems(t *testing.T) {
 		t.Fatalf("Nodecode arguments = %#v", launch.Arguments)
 	}
 
-	if err := session.StartTurn(context.Background(), "Inspect the README."); err != nil {
-		t.Fatalf("StartTurn: %v", err)
-	}
+	// io.Pipe is synchronous: send the command concurrently with the read,
+	// otherwise the writer blocks forever before the test starts consuming stdin.
+	startTurnDone := make(chan error, 1)
+	go func() {
+		startTurnDone <- session.StartTurn(context.Background(), "Inspect the README.")
+	}()
 	reader := bufio.NewReader(process.stdinReader)
 	line, err := reader.ReadString('\n')
 	if err != nil {
 		t.Fatalf("read RPC request: %v", err)
 	}
 	var command map[string]any
+	if err := <-startTurnDone; err != nil {
+		t.Fatalf("StartTurn: %v", err)
+	}
 	if err := json.Unmarshal([]byte(line), &command); err != nil {
 		t.Fatalf("decode RPC request: %v", err)
 	}
