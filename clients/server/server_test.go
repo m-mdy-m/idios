@@ -89,6 +89,42 @@ func TestFeatureCatalogEndpointPublishesSharedClientFeatures(t *testing.T) {
 	}
 }
 
+func TestWorkspaceBackupEndpointStreamsSQLiteSnapshot(t *testing.T) {
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "workspace-backup-api.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	repository, err := store.CreateRepository(context.Background(), "backup-endpoint", "Backup endpoint test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SaveRepositoryFile(context.Background(), repository.ID, "private.txt", "snapshot content"); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(application.New(store), Options{Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}}})
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43170/api/workspace/export", nil)
+	s.routes().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("workspace backup status = %d: %s", recorder.Code, recorder.Body.String())
+	}
+	if got := recorder.Header().Get("Content-Type"); got != "application/vnd.sqlite3" {
+		t.Fatalf("backup Content-Type = %q", got)
+	}
+	if !strings.Contains(recorder.Header().Get("Content-Disposition"), ".sqlite3") {
+		t.Fatalf("backup Content-Disposition = %q", recorder.Header().Get("Content-Disposition"))
+	}
+	if recorder.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("backup Cache-Control = %q", recorder.Header().Get("Cache-Control"))
+	}
+	if !strings.HasPrefix(recorder.Body.String(), "SQLite format 3") {
+		t.Fatal("backup response does not begin with the SQLite database signature")
+	}
+}
+
 func TestRoutesServeRootAndSPAWithoutConflict(t *testing.T) {
 	s := New(nil, Options{
 		Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}},
