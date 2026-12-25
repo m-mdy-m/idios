@@ -744,7 +744,49 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exportJSONRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/"+agent.ID+"/capability-audit/export?format=json", nil)
+
+	storedAudit, err := store.ListAIAgentCapabilityAudit(context.Background(), agent.ID, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requestAudit *domain.AgentCapabilityAuditEvent
+	for index := range storedAudit {
+		if storedAudit[index].Event == "approval.requested" &&
+			storedAudit[index].Capability == domain.AgentCapabilityNetworkRequest {
+			requestAudit = &storedAudit[index]
+		}
+	}
+	if requestAudit == nil || requestAudit.Resource != "https://api.example.test/v1" ||
+		strings.Contains(requestAudit.Resource, "ultra-secret") ||
+		strings.Contains(requestAudit.Reason, "ultra-secret") ||
+		!strings.Contains(requestAudit.Reason, "[REDACTED]") {
+		t.Fatalf("audit row was not redacted before persistence: %+v", requestAudit)
+	}
+
+	filteredRequest := httptest.NewRequest(http.MethodGet,
+		"/api/ai/agents/"+agent.ID+"/capability-audit?event=approval.requested&decision=pending&limit=10", nil)
+	filteredRequest.SetPathValue("id", agent.ID)
+	filteredResponse := httptest.NewRecorder()
+	server.listAIAgentCapabilityAudit(filteredResponse, filteredRequest)
+	var filteredItems []domain.AgentCapabilityAuditEvent
+	if filteredResponse.Code != http.StatusOK ||
+		json.Unmarshal(filteredResponse.Body.Bytes(), &filteredItems) != nil ||
+		len(filteredItems) != 1 || filteredItems[0].Event != "approval.requested" ||
+		filteredItems[0].Decision != "pending" {
+		t.Fatalf("filtered capability audit response = %d %s", filteredResponse.Code, filteredResponse.Body.String())
+	}
+
+	invalidFilterRequest := httptest.NewRequest(http.MethodGet,
+		"/api/ai/agents/"+agent.ID+"/capability-audit?event=bad%20event", nil)
+	invalidFilterRequest.SetPathValue("id", agent.ID)
+	invalidFilterResponse := httptest.NewRecorder()
+	server.listAIAgentCapabilityAudit(invalidFilterResponse, invalidFilterRequest)
+	if invalidFilterResponse.Code != http.StatusBadRequest {
+		t.Fatalf("invalid capability audit filter status = %d, want 400", invalidFilterResponse.Code)
+	}
+
+	exportJSONRequest := httptest.NewRequest(http.MethodGet,
+		"/api/ai/agents/"+agent.ID+"/capability-audit/export?format=json&event=approval.requested&decision=pending", nil)
 	exportJSONRequest.SetPathValue("id", agent.ID)
 	exportJSON := httptest.NewRecorder()
 	server.exportAIAgentCapabilityAudit(exportJSON, exportJSONRequest)
