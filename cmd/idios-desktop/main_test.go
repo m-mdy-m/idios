@@ -6,8 +6,41 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
+	"time"
 	"testing"
 )
+
+func TestMimiWorkspacePageURLPreservesBasePathAndExistingQuery(t *testing.T) {
+	refreshAt := time.Unix(0, 123456789)
+	target, err := mimiWorkspacePageURL("http://127.0.0.1:43170/desktop?lang=en#old", refreshAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Scheme != "http" || parsed.Host != "127.0.0.1:43170" || parsed.Path != "/desktop/mimi" {
+		t.Fatalf("unexpected Mimi workspace URL: %s", target)
+	}
+	query := parsed.Query()
+	if query.Get("lang") != "en" || query.Get("workspace_refresh") != "123456789" {
+		t.Fatalf("unexpected Mimi workspace URL query: %v", query)
+	}
+	if parsed.Fragment != "" || strings.Contains(target, "D:") {
+		t.Fatalf("workspace URL must not carry a folder path or fragment: %s", target)
+	}
+}
+
+func TestMimiWorkspacePageURLRequiresHTTPService(t *testing.T) {
+	for _, value := range []string{"", "https://127.0.0.1:43170", "file:///tmp/idios"} {
+		if _, err := mimiWorkspacePageURL(value, time.Now()); err == nil {
+			t.Fatalf("mimiWorkspacePageURL(%q) unexpectedly succeeded", value)
+		}
+	}
+}
 
 func TestLocalWorkspaceURLUsesSafeDefaults(t *testing.T) {
 	got, err := localWorkspaceURL("", 0)
