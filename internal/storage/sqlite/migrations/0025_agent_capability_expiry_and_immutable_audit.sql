@@ -18,6 +18,10 @@ WHERE status = 'approved';
 
 -- Capability audit is append-only. A correction is another event, never an update
 -- or deletion of a previous decision.
+-- Filtered audit views are scoped by agent and exact event/decision values.
+CREATE INDEX ai_agent_capability_audit_filter_idx
+  ON ai_agent_capability_audit(agent_id,event,decision,created_at DESC);
+
 CREATE TRIGGER ai_agent_capability_audit_no_update
 BEFORE UPDATE ON ai_agent_capability_audit
 BEGIN
