@@ -1,6 +1,6 @@
 # IDIOS Agent Platform
 
-Status: first global Workbench slice and implementation contract. Durable session/memory stores, module context adapters, capability broker, and daemon-owned supervision remain follow-up work.
+Status: global Workbench, read-only module context, durable task lifecycle, and a deny-by-default capability approval/audit ledger are implemented. Durable session/memory stores and an independently supervised daemon-owned agent runtime remain follow-up work.
 
 ## Product model
 
@@ -10,7 +10,9 @@ The agent is a reusable profile; a conversation is a session; a skill is a versi
 
 ## Runtime boundaries
 
-Keep the existing Go Engine / Application / SQLite boundaries. The browser is a client only. The AI Runtime owns provider selection, request limits, task lifecycle, agent definitions, and policy enforcement. A future resident runtime/daemon owns scheduler and agent supervision independently of the desktop window, in line with issue #86.
+The capability policy is **deny by default**: no agent receives a capability until an exact-resource request has been explicitly approved and recorded. SQLite is the durable store for capability requests, grants, revocations and access decisions.
+
+Keep the existing Go Engine / Application / SQLite boundaries. The browser is a client only. The AI Runtime owns provider selection, request limits, task lifecycle, agent definitions, profile start/stop/restart, and task/agent lifecycle events. The current capability broker stores exact-resource grants, approvals, revocations and audit checks in SQLite. An independently supervised runtime/daemon that owns agent execution across service restarts remains follow-up work in line with issue #86.
 
 Proposed boundaries:
 
@@ -20,8 +22,8 @@ Proposed boundaries:
 - **Skill registry** — local SKILL.md packages with metadata, version, trust state, content hash, and declared tools/capabilities. A skill is instruction/method, not executable authority.
 - **Orchestrator** — direct, parallel-panel, sequential-review, and hierarchical/delegation strategies. Keep strategy separate from provider/model adapters.
 - **Context assembler** — fetch only user-authorized objects from Books, Notes, Graph, Repositories, Projects, and Plans. Show the context manifest before sending it to a model.
-- **Capability broker** — deny by default; grant read/write capabilities per agent and per resource. Require explicit confirmation for writes, shell/process execution, publishing, or external network access.
-- **Audit log** — record run, selected model/provider, context object IDs, skill versions, tool invocation, approvals, output, and failures without recording secrets.
+- **Capability broker** — implemented as a deny-by-default SQLite ledger. Grants are per agent and exact resource; wildcard resources are rejected. Approval requests require explicit confirmation before a grant is created. Grants can be revoked and every access check/decision is audited. The current runtime has no shell, arbitrary filesystem-write, browser-control or unrestricted network executor; a grant does not activate a missing tool.
+- **Audit log** — task and agent lifecycle events are stored in the protected runtime state (bounded to 2,000 recent events). Capability approval, grant/revoke and check decisions are stored in SQLite. These logs contain operational metadata, not prompts, model output or credentials. Model/provider and future tool-execution provenance still need a unified run audit.
 
 ## Orchestration patterns
 
@@ -31,7 +33,7 @@ Proposed boundaries:
 4. **Router / supervisor**: classify the task, select an agent or workflow, prepare the minimal context, and request approval before any write.
 5. **Delegated project workflow**: a supervisor decomposes a goal into scoped tasks, assigns specialists, checks dependencies, and returns a plan. Tasks must be cancellable, bounded, and recoverable.
 
-The first Workbench slice adds a global roster, direct conversations, a parallel review panel, a persistent Go AI Runtime task lifecycle for direct agent runs (agent-scoped IDs, status, result, cancellation and restart-interruption marking), the built-in **Mara · Project Steward** and **Ada · Repository Engineer** profiles, and explicit read-only context adapters for workspace overview, Shelf metadata/README/highlights/notes/questions, local and connected GitHub/GitLab/SourceForge repository metadata, root-tree preview, and a bounded sample of root-level remote files, notes, the knowledge graph, and projects with linked issues/repositories. The user checks and attaches each source before the model request; the browser builds a bounded context snapshot and does not expose write tools. Raw PDF page extraction and remote-provider repository file content are not included yet. Existing Shelf discussions retain their sequential, source-grounded flow. A generalized supervisor and write-capable module tools should be layered on after the session/memory stores and permission broker exist.
+The Workbench adds a global roster, direct conversations, a parallel review panel, a persistent Go AI Runtime task lifecycle for direct agent runs (agent-scoped IDs, status, result, cancellation, explicit interrupted state after restart, and durable queue/start/finish events), agent profile start/stop/restart controls, the built-in **Mara · Project Steward** and **Ada · Repository Engineer** profiles, and explicit read-only context adapters for workspace overview, Shelf metadata/README/highlights/notes/questions, local and connected GitHub/GitLab/SourceForge repository metadata, root-tree preview, and a bounded sample of root-level remote files, notes, the knowledge graph, and projects with linked issues/repositories. The user checks and attaches each source before the model request; the browser builds a bounded context snapshot and does not expose write tools. Raw PDF page extraction and remote-provider repository file content are not included yet. Existing Shelf discussions retain their sequential, source-grounded flow. A generalized supervisor and write-capable module tools should be layered on after the session/memory stores and independent resident execution layer are ready. Any future tool must call the exact-resource capability broker before performing an operation; existing agents remain read-only.
 
 ## Read-only module context
 
@@ -54,8 +56,8 @@ The design takes inspiration from Nodecode's shared organism/gateway, persistent
 - **A — Workbench**: global agent entry point, direct chat, parallel panel, agent profile editing, reusable skill assignment, local conversation/memory prototype.
 - **B — Persistent memory**: migrate conversation and memory records to SQLite with bounded recall, provenance, deletion, and export.
 - **C — Context adapters**: read-only connectors for Shelf, Notes, Graph, Repository Hub, Projects, and Plans; context manifest and source links.
-- **D — Tool permissions**: typed tool registry, capability grants, approvals, execution audit, and cancellation.
-- **E — Resident supervisor**: daemon-owned agent lifecycle, durable jobs, recovery after restart, resource limits, and desktop/tray integration.
+- **D — Tool permissions**: typed capability vocabulary, exact-resource grants, explicit approvals, revocation, deny-by-default checks, and permission audit are implemented. Tool execution enforcement is a prerequisite for each future tool; grants do not currently activate shell/filesystem/browser/network operations.
+- **E — Resident supervisor**: independently supervise agent runs outside the current local server process, persist active execution state and recover queued jobs after restart, add resource limits and retry policy. The desktop shell/tray is in place, but the AI Runtime still lives inside the resident IDIOS server.
 - **F — Orchestration**: sequential councils, router/supervisor, hand-offs, scheduled agents, and evaluation benchmarks.
 
 Acceptance means an agent cannot claim it viewed unshared module data, skills cannot bypass privacy/capability rules, memory has user-visible provenance, and a model response is never confused with a persisted IDIOS mutation.

@@ -223,6 +223,37 @@ export type AIAgentTaskEvent = {
   message?: string;
   created_at: string;
 };
+export type AgentCapabilityGrant = {
+  id: string;
+  agent_id: string;
+  capability: string;
+  resource: string;
+  granted_by: string;
+  granted_at: string;
+  expires_at?: string;
+  revoked_at?: string;
+};
+export type AgentCapabilityApproval = {
+  id: string;
+  agent_id: string;
+  capability: string;
+  resource: string;
+  reason?: string;
+  status: 'pending' | 'approved' | 'denied' | string;
+  created_at: string;
+  decided_at?: string;
+  decided_by?: string;
+};
+export type AgentCapabilityAuditEvent = {
+  id: string;
+  agent_id: string;
+  capability: string;
+  resource: string;
+  event: string;
+  decision: string;
+  reason?: string;
+  created_at: string;
+};
 export type AIAgentMemory = { id: string; agent_id: string; content: string; created_at: string; updated_at: string };
 export type AIAgentConversation = {
   id: string;
@@ -495,6 +526,19 @@ export const api = {
     request<AIAgentRuntimeStatus>(`/api/ai/agents/${encodeURIComponent(id)}/control`, json('POST', { action })),
   aiAgentEvents: (id: string) => request<AIAgentTaskEvent[]>(`/api/ai/agents/${encodeURIComponent(id)}/events`),
   aiTaskEvents: (id: string) => request<AIAgentTaskEvent[]>(`/api/ai/tasks/${encodeURIComponent(id)}/events`),
+  aiAgentCapabilities: (id: string) => request<{ available: string[]; grants: AgentCapabilityGrant[]; default_policy: string; execution_note: string }>(`/api/ai/agents/${encodeURIComponent(id)}/capabilities`),
+  aiAgentCapabilityApprovals: (id: string, status = '') => request<AgentCapabilityApproval[]>(`/api/ai/agents/${encodeURIComponent(id)}/capability-approvals${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  requestAIAgentCapability: (id: string, capability: string, resource: string, reason: string) =>
+    request<AgentCapabilityApproval>(`/api/ai/agents/${encodeURIComponent(id)}/capability-approvals`, json('POST', { capability, resource, reason })),
+  approveAIAgentCapability: (agentID: string, approvalID: string) =>
+    request<AgentCapabilityApproval>(`/api/ai/agents/${encodeURIComponent(agentID)}/capability-approvals/${encodeURIComponent(approvalID)}/approve`, json('POST', { confirmed: true })),
+  denyAIAgentCapability: (agentID: string, approvalID: string) =>
+    request<AgentCapabilityApproval>(`/api/ai/agents/${encodeURIComponent(agentID)}/capability-approvals/${encodeURIComponent(approvalID)}/deny`, json('POST', { confirmed: false })),
+  checkAIAgentCapability: (agentID: string, capability: string, resource: string) =>
+    request<{ allowed: boolean; reason: string; grant_id?: string; audit_id: string }>(`/api/ai/agents/${encodeURIComponent(agentID)}/capabilities/check`, json('POST', { capability, resource })),
+  revokeAIAgentCapability: (agentID: string, grantID: string) =>
+    request<{ status: string }>(`/api/ai/agents/${encodeURIComponent(agentID)}/capabilities/${encodeURIComponent(grantID)}`, { method: 'DELETE' }),
+  aiAgentCapabilityAudit: (id: string, limit = 100) => request<AgentCapabilityAuditEvent[]>(`/api/ai/agents/${encodeURIComponent(id)}/capability-audit?limit=${limit}`),
   saveAIAgent: (agent: AIAgent) => agent.id ? request<AIAgent>(`/api/ai/agents/${encodeURIComponent(agent.id)}`, json('PUT', agent)) : request<AIAgent>('/api/ai/agents', json('POST', agent)),
   deleteAIAgent: (id: string) => request<{ deleted: boolean }>(`/api/ai/agents/${encodeURIComponent(id)}`, json('DELETE')),
   aiAgentMemories: (agentID?: string) => request<AIAgentMemory[]>(`/api/ai/agent-memories${agentID ? `?agent_id=${encodeURIComponent(agentID)}` : ''}`),
