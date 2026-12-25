@@ -4,7 +4,9 @@ on:
   pull_request:
     paths:
       - ".github/workflows/desktop-shortcut-smoke.yml"
+      - ".github/workflows/ci.yml"
       - "cmd/idios/**"
+      - "cmd/idios-desktop/**"
       - "clients/server/**"
       - "internal/**"
       - "packaging/**"
@@ -18,7 +20,9 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/desktop-shortcut-smoke.yml"
+      - ".github/workflows/ci.yml"
       - "cmd/idios/**"
+      - "cmd/idios-desktop/**"
       - "clients/server/**"
       - "internal/**"
       - "packaging/**"
@@ -38,50 +42,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  native-artifact-smoke:
-    name: Native artifact smoke / ${{ matrix.target }}
+  unix-native-artifact-smoke:
+    name: Unix native artifact smoke / ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: linux-amd64
             runner: ubuntu-24.04
-            shell: bash
           - target: linux-arm64
             runner: ubuntu-24.04-arm
-            shell: bash
           - target: darwin-amd64
             runner: macos-15-intel
-            shell: bash
           - target: darwin-arm64
             runner: macos-15
-            shell: bash
-          - target: windows-amd64
-            runner: windows-2025
-            shell: bash
-          - target: windows-arm64
-            runner: windows-11-arm
-            shell: bash
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 9.15.4
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -89,37 +83,26 @@ jobs:
 
       - name: Install Linux packaging tools
         if: runner.os == 'Linux'
-        shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install --yes rpm fakeroot
 
       - name: Install macOS disk-image tooling
         if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          brew install create-dmg
-
-      - name: Install Windows installer tooling
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          choco install innosetup --yes --no-progress
+        run: brew install create-dmg
 
       - name: Prepare and verify native target
-        shell: ${{ matrix.shell }}
         env:
           IDIOS_TARGET: ${{ matrix.target }}
         run: bash scripts/release/verify.sh "${{ matrix.target }}"
 
       - name: Build native installer and archive
-        shell: ${{ matrix.shell }}
         env:
           IDIOS_TARGET: ${{ matrix.target }}
         run: bash scripts/release/build.sh "${{ matrix.target }}"
 
       - name: Upload built artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: idios-desktop-${{ matrix.target }}
           path: dist/release/*
@@ -127,21 +110,95 @@ jobs:
           retention-days: 1
 
       - name: Download artifacts for native smoke test
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: idios-desktop-${{ matrix.target }}
           path: artifacts/${{ matrix.target }}
 
       - name: Test downloaded Linux/macOS artifacts
-        if: runner.os != 'Windows'
-        shell: bash
         env:
           TARGET_ID: ${{ matrix.target }}
           PIPELINE_ARTIFACT_TEST_DIR: ${{ github.workspace }}/artifacts/${{ matrix.target }}
         run: bash scripts/release/test-artifacts.sh
 
+  windows-native-artifact-smoke:
+    name: Windows native artifact smoke / ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-amd64
+            runner: windows-2025
+            msystem: UCRT64
+            packages: mingw-w64-ucrt-x86_64-gcc
+          - target: windows-arm64
+            runner: windows-11-arm
+            msystem: CLANGARM64
+            packages: mingw-w64-clang-aarch64-clang
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.4
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: clients/web/pnpm-lock.yaml
+
+      - name: Install MSYS2 toolchain
+        uses: msys2/setup-msys2@v2.35.0
+        with:
+          msystem: ${{ matrix.msystem }}
+          path-type: inherit
+          update: true
+          install: ${{ matrix.packages }}
+
+      - name: Install Windows installer tooling
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Prepare and verify native target
+        shell: msys2 {0}
+        env:
+          IDIOS_TARGET: ${{ matrix.target }}
+        run: bash scripts/release/verify.sh "${{ matrix.target }}"
+
+      - name: Build native installer and archive
+        shell: msys2 {0}
+        env:
+          IDIOS_TARGET: ${{ matrix.target }}
+        run: bash scripts/release/build.sh "${{ matrix.target }}"
+
+      - name: Upload built artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: idios-desktop-${{ matrix.target }}
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Download artifacts for native smoke test
+        uses: actions/download-artifact@v8
+        with:
+          name: idios-desktop-${{ matrix.target }}
+          path: artifacts/${{ matrix.target }}
+
       - name: Test downloaded Windows artifacts
-        if: runner.os == 'Windows'
         shell: pwsh
         env:
           TARGET_ID: ${{ matrix.target }}
