@@ -205,3 +205,33 @@ func TestOllamaStreamCancellationTakesPrecedenceOverGenericReadError(t *testing.
 	err := provider.Stream(ctx, GenerateRequest{Model: "qwen2.5:3b"}, func(string) error { return nil })
 	requireOllamaStreamErrorCode(t, err, "request_cancelled")
 }
+
+
+func TestOllamaStreamEventsSeparateReasoningFromAnswer(t *testing.T) {
+	body := io.NopCloser(strings.NewReader(
+		"{\"message\":{\"thinking\":\"I will compare the two concepts.\",\"content\":\"\"}}\\n" +
+			"{\"message\":{\"thinking\":\" The distinction is important.\",\"content\":\"They are not equivalent.\"}}\\n" +
+			"{\"done\":true}\\n",
+	))
+	provider := newOllamaStreamTestProvider(body)
+	var events []ProviderStreamEvent
+	err := provider.StreamEvents(context.Background(), GenerateRequest{Model: "qwen3:4b", ReasoningEffort: "medium"}, func(event ProviderStreamEvent) error {
+		events = append(events, event)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("StreamEvents() error = %v, want nil", err)
+	}
+	if len(events) != 3 {
+		t.Fatalf("got %d events, want 3: %#v", len(events), events)
+	}
+	if events[0].Type != "reasoning" || events[0].Text != "I will compare the two concepts." {
+		t.Fatalf("first event = %#v, want reasoning", events[0])
+	}
+	if events[1].Type != "reasoning" || events[1].Text != " The distinction is important." {
+		t.Fatalf("second event = %#v, want reasoning", events[1])
+	}
+	if events[2].Type != "delta" || events[2].Text != "They are not equivalent." {
+		t.Fatalf("third event = %#v, want final answer delta", events[2])
+	}
+}
