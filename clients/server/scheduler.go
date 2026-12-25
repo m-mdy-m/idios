@@ -138,7 +138,7 @@ func (s *Server) processSchedulerTick(ctx context.Context, now time.Time) {
 	if reminders.Due(cfg.Notifications.QuoteReminders, now) {
 		s.processQuoteReminder(ctx, now)
 	}
-	if cfg.Notifications.Enabled { s.deliverPendingNativeNotifications(ctx) }
+	if cfg.Notifications.Enabled { s.deliverPendingNativeNotificationsAt(ctx, now) }
 }
 
 // notificationSnapshot identifies inbox records created by the current scheduled-job pass.
@@ -212,8 +212,26 @@ func (s *Server) migrateLegacyNativeNotificationQueue(ctx context.Context) {
 // deliverPendingNativeNotifications records attempt, success and failure for each inbox notification.
 // A stale 'delivering' lease is retried after one minute if the server stopped during delivery.
 func (s *Server) deliverPendingNativeNotifications(ctx context.Context) {
+	s.deliverPendingNativeNotificationsAt(ctx, time.Now())
+}
+
+// deliverPendingNativeNotificationsAt uses the scheduler tick time for retry eligibility.
+// This keeps delayed retries deterministic when the scheduler is replayed or tested with
+// a logical clock, while attempt completion/failure timestamps still use wall-clock time.
+func (s *Server) deliverPendingNativeNotificationsAt(ctx context.Context, now time.Time) {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	now = now.UTC()
+	// QueueDesktopNotification persists its enqueue timestamp using wall-clock time.
+	// A scheduler tick captured just before that write can otherwise miss the item
+	// by a few milliseconds. Clamp old ticks forward to wall time while preserving
+	// deliberately advanced logical ticks used for retry recovery and deterministic tests.
+	if wallNow := time.Now().UTC(); now.Before(wallNow) {
+		now = wallNow
+	}
 	s.migrateLegacyNativeNotificationQueue(ctx)
-	pending, err := s.app.ListDesktopNotificationsPending(ctx, 200)
+	pending, err := s.app.ListDesktopNotificationsPendingAt(ctx, 200, now)
 	if err != nil {
 		diagnostics.Write("WARN", "load native notification queue: "+err.Error(), s.debugEnabled())
 		return
@@ -222,7 +240,7 @@ func (s *Server) deliverPendingNativeNotifications(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		attemptedAt := time.Now().UTC()
+		attemptedAt := now
 		if err := s.app.BeginDesktopNotificationDelivery(ctx, item.ID, attemptedAt); err != nil {
 			diagnostics.Write("WARN", "begin native notification delivery: "+err.Error(), s.debugEnabled())
 			continue
@@ -237,14 +255,20 @@ func (s *Server) deliverPendingNativeNotifications(ctx context.Context) {
 		} else {
 			sendErr = fmt.Errorf("native desktop notification adapter is unavailable")
 		}
+		// Keep persisted delivery timestamps monotonic when a test or recovery pass advances
+		// the scheduler's logical clock beyond wall-clock time.
+		finishedAt := time.Now().UTC()
+		if finishedAt.Before(now) {
+			finishedAt = now
+		}
 		if sendErr != nil {
 			diagnostics.Write("WARN", "native notification delivery failed: "+sendErr.Error(), s.debugEnabled())
-			if err := s.app.FailDesktopNotificationDelivery(ctx, item.ID, sendErr.Error(), time.Now().UTC()); err != nil {
+			if err := s.app.FailDesktopNotificationDelivery(ctx, item.ID, sendErr.Error(), finishedAt); err != nil {
 				diagnostics.Write("ERROR", "persist native notification failure: "+err.Error(), s.debugEnabled())
 			}
 			continue
 		}
-		if err := s.app.CompleteDesktopNotificationDelivery(ctx, item.ID, time.Now().UTC()); err != nil {
+		if err := s.app.CompleteDesktopNotificationDelivery(ctx, item.ID, finishedAt); err != nil {
 			diagnostics.Write("ERROR", "persist native notification success: "+err.Error(), s.debugEnabled())
 		}
 	}

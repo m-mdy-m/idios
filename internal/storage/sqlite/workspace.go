@@ -730,7 +730,14 @@ func (s *Store) QueueDesktopNotification(ctx context.Context, id, actionURL stri
 }
 
 func (s *Store) ListDesktopNotificationsPending(ctx context.Context, limit int) ([]domain.Notification, error) {
-	return s.listDesktopNotificationsPendingAt(ctx, limit, time.Now().UTC())
+	return s.ListDesktopNotificationsPendingAt(ctx, limit, time.Now().UTC())
+}
+
+func (s *Store) ListDesktopNotificationsPendingAt(ctx context.Context, limit int, at time.Time) ([]domain.Notification, error) {
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	return s.listDesktopNotificationsPendingAt(ctx, limit, at.UTC())
 }
 
 func (s *Store) BeginDesktopNotificationDelivery(ctx context.Context, id string, at time.Time) error {
