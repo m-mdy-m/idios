@@ -101,7 +101,7 @@ func run(ctx context.Context, path string, args ...string) error {
 
 func escapeAppleScript(s string) string {
 	s = strings.ReplaceAll(s, `\`, `\\`)
-	return strings.ReplaceAll(s, `"`, `\\"`)
+	return strings.ReplaceAll(s, `"`, `\"`)
 }
 
 func escapePowerShell(s string) string {

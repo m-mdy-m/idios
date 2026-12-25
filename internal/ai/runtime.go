@@ -21,20 +21,20 @@ import (
 )
 
 type persistedState struct {
-	Config                             RuntimeConfig           `json:"runtime"`
-	Providers                          []ProviderConfig        `json:"providers"`
-	Models                             []Model                 `json:"models,omitempty"`
-	Health                             map[string]HealthStatus `json:"health,omitempty"`
-	Agents                             []AgentDefinition       `json:"agents,omitempty"`
-	Tasks                              []Task                  `json:"tasks,omitempty"`
-	AgentMemories                      []AgentMemory            `json:"agent_memories,omitempty"`
-	LastRefresh                        time.Time               `json:"last_refresh,omitempty"`
-	OllamaLocalInitialized             bool                    `json:"ollama_local_initialized,omitempty"`
-	AgentSkillsInitialized             bool                    `json:"agent_skills_initialized,omitempty"`
-	BuiltinDiscussionAgentsInitialized bool                    `json:"builtin_discussion_agents_initialized,omitempty"`
-	BuiltinRoundtableV2Initialized     bool                    `json:"builtin_roundtable_v2_initialized,omitempty"`
-	BuiltinRoleProfilesV3Initialized   bool                    `json:"builtin_role_profiles_v3_initialized,omitempty"`
-	BuiltinMimiChairV4Initialized      bool                    `json:"builtin_mimi_chair_v4_initialized,omitempty"`
+	Config                              RuntimeConfig           `json:"runtime"`
+	Providers                           []ProviderConfig        `json:"providers"`
+	Models                              []Model                 `json:"models,omitempty"`
+	Health                              map[string]HealthStatus `json:"health,omitempty"`
+	Agents                              []AgentDefinition       `json:"agents,omitempty"`
+	Tasks                               []Task                  `json:"tasks,omitempty"`
+	AgentMemories                       []AgentMemory           `json:"agent_memories,omitempty"`
+	LastRefresh                         time.Time               `json:"last_refresh,omitempty"`
+	OllamaLocalInitialized              bool                    `json:"ollama_local_initialized,omitempty"`
+	AgentSkillsInitialized              bool                    `json:"agent_skills_initialized,omitempty"`
+	BuiltinDiscussionAgentsInitialized  bool                    `json:"builtin_discussion_agents_initialized,omitempty"`
+	BuiltinRoundtableV2Initialized      bool                    `json:"builtin_roundtable_v2_initialized,omitempty"`
+	BuiltinRoleProfilesV3Initialized    bool                    `json:"builtin_role_profiles_v3_initialized,omitempty"`
+	BuiltinMimiChairV4Initialized       bool                    `json:"builtin_mimi_chair_v4_initialized,omitempty"`
 	BuiltinWorkspaceAgentsV1Initialized bool                    `json:"builtin_workspace_agents_v1_initialized,omitempty"`
 }
 
@@ -1888,17 +1888,25 @@ func (m *Manager) DeleteAgent(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i, agent := range m.state.Agents {
-		if agent.ID == id {
-			m.state.Agents = append(m.state.Agents[:i], m.state.Agents[i+1:]...)
-			memories := m.state.AgentMemories[:0]
-			for _, memory := range m.state.AgentMemories {
-				if memory.AgentID != id {
-					memories = append(memories, memory)
-				}
-			}
-			m.state.AgentMemories = memories
-			return m.persistLocked()
+		if agent.ID != id {
+			continue
 		}
+
+		previousAgents := m.state.Agents
+		previousMemories := m.state.AgentMemories
+		m.state.Agents = append(append([]AgentDefinition(nil), previousAgents[:i]...), previousAgents[i+1:]...)
+		m.state.AgentMemories = make([]AgentMemory, 0, len(previousMemories))
+		for _, memory := range previousMemories {
+			if memory.AgentID != id {
+				m.state.AgentMemories = append(m.state.AgentMemories, memory)
+			}
+		}
+		if err := m.persistLocked(); err != nil {
+			m.state.Agents = previousAgents
+			m.state.AgentMemories = previousMemories
+			return err
+		}
+		return nil
 	}
 	return &Error{Code: "invalid_request", Message: "Agent was not found"}
 }
