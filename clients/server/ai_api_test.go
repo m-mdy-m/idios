@@ -492,9 +492,8 @@ func TestAIAgentChatRunEndpointsCreateAndReadPersistentTask(t *testing.T) {
 	}
 
 	request := httptest.NewRequest(http.MethodGet, "/api/ai/agent-runs/"+task.ID, nil)
-	request.SetPathValue("id", task.ID)
 	read := httptest.NewRecorder()
-	server.getAIAgentRun(read, request)
+	server.routes().ServeHTTP(read, request)
 	if read.Code != http.StatusOK || !strings.Contains(read.Body.String(), task.ID) {
 		t.Fatalf("read agent run status/body = %d %s", read.Code, read.Body.String())
 	}
