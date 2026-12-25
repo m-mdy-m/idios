@@ -36,6 +36,9 @@ Candidate upstream: [nodecode-ai/nodecode](https://github.com/nodecode-ai/nodeco
 - License: MIT. Any distribution of copied or linked source must preserve upstream `LICENSE` and `NOTICE`, including third-party notices. Review the current upstream notices again when pinning a release.
 - Runtime: one SBCL/Common Lisp process with a persistent store, sessions, provider routing, an evolving cell/skill mechanism, and a loopback gateway.
 - Programmatic interface: `nodecode rpc [SESSION-ID] [--cursor N] [--store PATH | --ephemeral]`. It accepts one JSON command per stdin line and emits protocol frames on stdout. The documented `start_turn` command starts a model turn; `cancel_turn` cancels one; `get_state` reads session state.
+- Windows packaging finding: the upstream tree includes `tools/release/build-windows.ps1`, a patched SBCL runtime, and a PowerShell installer that consumes a checksummed release archive containing the executable, launcher, DLLs, source tree and cells. SBCL and Quicklisp are build-time requirements for producing the upstream release, not user-install requirements when using that release archive. The upstream installer/docs state that Git for Windows is required at runtime for Git-backed persistence and shell support.
+
+The integration should therefore pin an upstream release/commit, verify the published SHA-256 sidecar, install the complete release beside IDIOS's own data, preserve upstream `LICENSE`/`NOTICE`, and run it with a private `NODECODE_HOME`. Do not run the upstream installer as an unrestricted shell script during IDIOS setup. Check for Git for Windows and explain the missing dependency instead of silently running a partial agent.
 
 The RPC interface is a plausible adapter seam: IDIOS can own the desktop UX, workspace grants, permission prompts, and persistent product data while one long-lived Nodecode RPC session backs each Mimi session.
 
