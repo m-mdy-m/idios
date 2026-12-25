@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Exact non-secret Global Mimi localStorage preference namespace"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^clients/web/src/app/layout/GlobalMimi\.tsx$''',
+]
+regexes = [
+  '''^idios\.mimi\.global-skills\.v1$''',
+]
