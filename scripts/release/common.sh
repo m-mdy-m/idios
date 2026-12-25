@@ -76,7 +76,7 @@ idios_verify_target() {
   idios_prepare_target "$target"
   cd "$IDIOS_RELEASE_ROOT"
   go mod download
-  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go mod download)
+  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go mod tidy)
   idios_prepare_web
 
   local changed_go_files=""
