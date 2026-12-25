@@ -3,8 +3,6 @@ package server
 import (
 	"bytes"
 	"crypto/sha256"
-	"strings"
-	"time"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
