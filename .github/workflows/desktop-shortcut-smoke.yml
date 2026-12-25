@@ -92,12 +92,16 @@ jobs:
           cache: pnpm
           cache-dependency-path: clients/web/pnpm-lock.yaml
 
-      - name: Install Linux packaging tools
+      - name: Install Linux desktop and packaging dependencies
         if: runner.os == 'Linux'
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install --yes rpm fakeroot
+          # Wails v3 links its Linux WebView against GTK4 and WebKitGTK.
+          # The artifact smoke runs on both amd64 and arm64 Ubuntu runners,
+          # so install the native development packages before go test/build.
+          sudo apt-get install --yes build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev rpm fakeroot
+          pkg-config --modversion glib-2.0 gobject-2.0 gtk4 webkitgtk-6.0 gio-unix-2.0 libsoup-3.0
 
       - name: Install macOS disk-image tooling
         if: runner.os == 'macOS'
