@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"io"
 	"idios/internal/domain"
 	"time"
 )
@@ -204,8 +205,13 @@ type ShelfStore interface {
 	AnswerShelfAsk(context.Context, string, string) (domain.ShelfAsk, error)
 }
 
+type WorkspaceBackupStore interface {
+	CreateWorkspaceBackup(context.Context) (io.ReadCloser, int64, error)
+}
+
 type Store interface {
 	CoreStore
+	WorkspaceBackupStore
 	RepositoryHubStore
 	RepositoryStore
 	ProjectStore
