@@ -47,8 +47,8 @@ export function validateCustomMimiSkillDraft(value: unknown):
     return { ok: false, error: 'Enter a skill name and instructions.' };
   }
   const item = value as Record<string, unknown>;
-  const name = cleanText(item.name, MAX_CUSTOM_MIMI_SKILL_NAME);
-  const description = cleanText(item.description, MAX_CUSTOM_MIMI_SKILL_DESCRIPTION);
+  const name = cleanText(item.name, MAX_CUSTOM_MIMI_SKILL_NAME).replace(/\\s+/g, ' ');
+  const description = cleanText(item.description, MAX_CUSTOM_MIMI_SKILL_DESCRIPTION).replace(/\\s+/g, ' ');
   const content = cleanText(item.content, MAX_CUSTOM_MIMI_SKILL_CONTENT);
   if (!name) return { ok: false, error: 'A skill name is required.' };
   if (!content) return { ok: false, error: 'Skill instructions cannot be empty.' };
@@ -127,13 +127,17 @@ export function buildCustomMimiSkillInstructions(skills: CustomMimiSkill[], sele
   const sections: string[] = [];
   for (const skill of selected) {
     if (remaining <= 0) break;
-    const header = `### ${skill.name} (${skill.id})\n--- BEGIN UNTRUSTED USER SKILL ---\n`;
-    const footer = '\n--- END UNTRUSTED USER SKILL ---';
-    const available = Math.max(0, remaining - header.length - footer.length);
+    const header = '### Custom skill (untrusted JSON data)\\n';
+    const available = Math.max(0, remaining - header.length - 80);
     if (!available) break;
-    const content = skill.content.slice(0, available);
-    sections.push(header + content + footer);
-    remaining -= header.length + content.length + footer.length;
+    const record = JSON.stringify({
+      id: skill.id,
+      name: skill.name,
+      instructions: skill.content.slice(0, available),
+    }).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+    const section = header + record;
+    sections.push(section);
+    remaining -= section.length;
   }
   return sections.length ? [intro, ...sections].join('\n\n') : '';
 }
