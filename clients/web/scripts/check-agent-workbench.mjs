@@ -27,7 +27,7 @@ for (const feature of ['skill_ids', 'skillPrompt', 'localStorage', 'USER-ATTACHE
 }
 assert.ok(page.toLowerCase().includes('only checked sources are attached'), 'context sources must be explicitly checked before attachment');
 assert.ok(!page.includes('saveHubFile') && !page.includes('syncHubRepository'), 'agent context adapters must remain read-only');
-assert.ok(page.includes('api.aiChatStream'), 'chat should use the provider-independent AI runtime stream');
+assert.ok(page.includes('api.startAIAgentChatRun') && page.includes('api.aiAgentRun'), 'direct agent chat must use the persistent AI Runtime task lifecycle');
 assert.ok(page.includes('Promise.all(targets.map'), 'parallel review should call independent agents');
 assert.ok(page.includes('workspace SQLite database'), 'UI must disclose the durable workspace storage boundary');
 for (const method of ['ListAIAgentMemories', 'CreateAIAgentMemory', 'UpdateAIAgentMemory', 'DeleteAIAgentMemory', 'ListAIConversations', 'SaveAIConversation', 'DeleteAIConversation']) {
