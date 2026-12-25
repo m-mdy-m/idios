@@ -209,27 +209,8 @@ export async function listMimiContextSources(pathname: string): Promise<MimiCont
     const requested = parts[1] ? local.find((item) => item.id === parts[1] || slugify(item.name) === parts[1].toLowerCase()) : undefined;
     if (requested) return await localRepositoryFileSources(requested);
     return [
-      ...local.slice(0, 50).map((item) => ({
-        id: 'repository:' + item.id,
-        label: item.name,
-        summary: item.description || 'Local repository',
-        load: async () => {
-          const files = await api.repositoryFiles(item.id);
-          const chosen = [...files].sort((a, b) => a.path.localeCompare(b.path)).slice(0, 12)
-            .map((file) => ({ path: file.path, content: file.content.slice(0, 2200) }));
-          return boundedJSON({ repository: item, files: chosen, omittedFileCount: Math.max(0, files.length - chosen.length) });
-        },
-      })),
-      ...remote.slice(0, 50).map((item) => ({
-        id: 'hub-repository:' + item.id,
-        label: item.full_path,
-        summary: [item.provider, item.default_branch || 'default branch unknown', item.visibility].filter(Boolean).join(' · '),
-        load: async () => {
-          const detailed = await api.hubRepositories().then((items) => items.find((entry) => entry.id === item.id));
-          if (!detailed) throw new Error('This connected repository is no longer available.');
-          return (await connectedRepositorySource(detailed)).load();
-        },
-      })),
+      ...await Promise.all(local.slice(0, 50).map(localRepositorySource)),
+      ...await Promise.all(remote.slice(0, 50).map(connectedRepositorySource)),
     ];
   }
 
