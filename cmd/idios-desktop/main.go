@@ -216,8 +216,8 @@ func (d *desktopApp) chooseMimiWorkspaceFolder() {
 
 func (d *desktopApp) connectMimiWorkspaceFolder(folder string) {
 	payload, err := json.Marshal(map[string]any{
-		"path": folder,
-		"name": "",
+		"path":         folder,
+		"name":         "",
 		"confirm_read": true,
 	})
 	if err != nil {
