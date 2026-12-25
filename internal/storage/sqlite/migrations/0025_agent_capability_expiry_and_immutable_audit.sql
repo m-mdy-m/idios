@@ -1,0 +1,19 @@
+-- New grants receive a bounded lifetime selected with the approval request.
+-- Existing approvals migrate to the conservative 24-hour default.
+ALTER TABLE ai_agent_capability_approvals
+  ADD COLUMN grant_ttl_seconds INTEGER NOT NULL DEFAULT 86400
+  CHECK(grant_ttl_seconds BETWEEN 60 AND 2592000);
+
+-- Capability audit is append-only. A correction is another event, never an update
+-- or deletion of a previous decision.
+CREATE TRIGGER ai_agent_capability_audit_no_update
+BEFORE UPDATE ON ai_agent_capability_audit
+BEGIN
+  SELECT RAISE(ABORT, 'agent capability audit is append-only');
+END;
+
+CREATE TRIGGER ai_agent_capability_audit_no_delete
+BEFORE DELETE ON ai_agent_capability_audit
+BEGIN
+  SELECT RAISE(ABORT, 'agent capability audit is append-only');
+END;
