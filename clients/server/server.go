@@ -62,7 +62,7 @@ type Server struct {
 
 // New creates an HTTP adapter over the existing Application service.
 func New(app *application.Service, opts Options) *Server {
-	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send}
+	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send, sendDesktopNotificationWithAction: desktopnotify.SendWithAction}
 }
 
 // Address returns the configured loopback address.
@@ -140,6 +140,7 @@ func (s *Server) Run(ctx context.Context) error {
 		s.opts.OnStart("http://" + addr)
 	}
 	diagnostics.Write("INFO", "local HTTP server started at http://"+addr, s.debugEnabled())
+	s.migrateLegacyNativeNotifications(ctx)
 	if err := s.ensureQuoteReminderSchedule(time.Now()); err != nil {
 		// The HTTP API remains available if the optional reminder-state write fails;
 		// the scheduler will retry on its first tick and all interactive controls still work.
@@ -194,45 +195,36 @@ func (s *Server) ensureQuoteReminderSchedule(now time.Time) error {
 }
 
 func (s *Server) processQuoteReminder(ctx context.Context, now time.Time) {
-	// Reserve the next time before doing storage work. If the process is interrupted after
-	// this point, it won't emit the same reminder repeatedly on every scheduler tick.
-	s.mu.Lock()
+	s.mu.RLock()
 	current := s.cfg
+	s.mu.RUnlock()
 	r := current.Notifications.QuoteReminders
-	if !reminders.Due(r, now) {
-		s.mu.Unlock()
-		return
-	}
-	reservedAt := reminders.NextAt(now, r).Format(time.RFC3339Nano)
-	current.Notifications.QuoteReminders.NextAt = reservedAt
-	if err := config.SaveAppConfig(current); err != nil {
-		s.mu.Unlock()
-		return
-	}
-	s.cfg = current
-	s.mu.Unlock()
+	if !reminders.Due(r, now) { return }
 
+	// The due occurrence is the idempotency key. Persist the inbox/outbox first;
+	// then advance the schedule. A restart between those steps cannot duplicate it.
+	occurrence := strings.TrimSpace(r.NextAt)
+	if occurrence == "" { occurrence = now.Format(time.RFC3339Nano) }
 	items, err := s.app.ListQuotes(ctx)
-	if err != nil || len(items) == 0 {
-		return
-	}
+	if err != nil || len(items) == 0 { return }
 	item := reminders.Choose(items, r.LastQuoteID)
 	body := reminders.FormatText(item)
-	if _, err := s.app.CreateNotification(ctx, "Quote of the moment", body, "quote"); err != nil {
+	if _, err := s.app.CreateReminderNotification(ctx, domain.NativeNotificationDraft{
+		DedupeKey: "quote-reminder:" + occurrence, SourceType: "quote-reminder", SourceID: item.ID,
+		Title: "Quote of the moment", Body: body, Level: "quote",
+		NativeEnabled: r.DesktopEnabled, CreatedAt: now,
+	}); err != nil {
+		diagnostics.Write("WARN", "create quote reminder: "+err.Error(), s.debugEnabled())
 		return
 	}
-	if r.DesktopEnabled {
-		_ = desktopnotify.Send(ctx, "IDIOS · Quote of the moment", body)
-	}
 
-	// Store the last quote without overwriting unrelated config changes made through Web.
+	nextAt := reminders.NextAt(now, r).Format(time.RFC3339Nano)
 	s.mu.Lock()
 	updated := s.cfg
-	if updated.Notifications.QuoteReminders.Enabled && updated.Notifications.QuoteReminders.NextAt == reservedAt {
+	if updated.Notifications.QuoteReminders.Enabled && strings.TrimSpace(updated.Notifications.QuoteReminders.NextAt) == strings.TrimSpace(r.NextAt) {
+		updated.Notifications.QuoteReminders.NextAt = nextAt
 		updated.Notifications.QuoteReminders.LastQuoteID = item.ID
-		if config.SaveAppConfig(updated) == nil {
-			s.cfg = updated
-		}
+		if config.SaveAppConfig(updated) == nil { s.cfg = updated }
 	}
 	s.mu.Unlock()
 }
@@ -481,6 +473,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/pins", s.getPins)
 	mux.HandleFunc("GET /api/notifications", s.getNotifications)
 	mux.HandleFunc("POST /api/notifications/read", s.markNotificationsRead)
+	mux.HandleFunc("GET /api/notifications/deliveries", s.getNativeNotificationDeliveries)
+	mux.HandleFunc("POST /api/notifications/deliveries/{ref}/retry", s.retryNativeNotificationDelivery)
 	mux.HandleFunc("GET /api/activity", s.getActivity)
 	mux.HandleFunc("GET /api/activity/days", s.getActivityDays)
 	mux.HandleFunc("POST /api/activity/presence", s.recordActivityPresence)
