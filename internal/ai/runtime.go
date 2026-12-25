@@ -2682,6 +2682,11 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 						// citation and hard-response rules here let a repaired answer repeat
 						// a peer verbatim and still be persisted as completed.
 						repairedProblem := validateDiscussionContribution(repaired.Content, allowedSources, req.Context, priorTurns, agent.ID, finalTurn)
+						// A repaired answer may be retained when missing citation is its only
+						// remaining defect. All other evidence, safety, and peer checks still apply.
+						if repairedProblem == missingCitationProblem {
+							repairedProblem = validateDiscussionContributionWithoutCitationRequirement(repaired.Content, allowedSources, req.Context, priorTurns, agent.ID, finalTurn)
+						}
 						if repairedProblem == "" {
 							response = repaired
 						} else {
