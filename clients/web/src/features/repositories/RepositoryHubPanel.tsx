@@ -14,6 +14,7 @@ import type {
 import { Badge, Button, EmptyState, Field, Modal } from '@/design-system';
 import './RepositoryHubPanel.css';
 import { RemoteReadmePreview, RemoteTreeView } from './RepositoryBrowser';
+import { HubSyncCenter } from './HubSyncCenter';
 
 type RemoteTab = 'Overview' | 'Code' | 'Issues' | 'Change Requests' | 'Commits' | 'Releases' | 'Tags' | 'Settings';
 
@@ -1196,6 +1197,8 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
         </> : <div className="hub-discovery-locked"><GitBranch size={18}/><div><strong>Connect a provider first</strong><p>Once GitHub, GitLab or SourceForge is connected, search its account and link only the repositories you choose.</p></div></div>}
       </section>
     </div>}
+
+    {!selected && !standalone && <HubSyncCenter />}
 
     {repositories.length > 0 && (standalone || !loading) && <div className={standalone ? 'hub-browser hub-browser--standalone' : 'hub-browser'}>
       <aside className="hub-sidebar">

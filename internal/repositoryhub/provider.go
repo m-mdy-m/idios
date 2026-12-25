@@ -2567,6 +2567,53 @@ func (p *Provider) CreateChange(ctx context.Context, token string, repo RemoteRe
 	return ChangeRequest{ID: strconv.FormatInt(r.ID, 10), Number: r.IID, Title: r.Title, Body: r.Description, State: r.State, SourceBranch: r.Source, TargetBranch: r.Target, URL: r.URL, CreatedAt: r.Created, UpdatedAt: r.Updated}, nil
 }
 
+func (p *Provider) UpdateChange(ctx context.Context, token string, repo RemoteRepository, number int, title, body string) (ChangeRequest, error) {
+	if number < 1 || strings.TrimSpace(title) == "" {
+		return ChangeRequest{}, fmt.Errorf("%w: a positive change number and non-empty title are required", domain.ErrInvalid)
+	}
+	switch p.kind {
+	case domain.RepositoryProviderGitHub:
+		owner, name := splitFullPath(repo.FullPath)
+		var raw struct {
+			Number int `json:"number"`
+			Title string `json:"title"`
+			Body string `json:"body"`
+			State string `json:"state"`
+			HTML string `json:"html_url"`
+			Head struct { Ref string `json:"ref"` } `json:"head"`
+			Base struct { Ref string `json:"ref"` } `json:"base"`
+			Created time.Time `json:"created_at"`
+			Updated time.Time `json:"updated_at"`
+		}
+		endpoint := "repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/pulls/" + strconv.Itoa(number)
+		if err := p.json(ctx, token, http.MethodPatch, endpoint, nil, map[string]string{"title": strings.TrimSpace(title), "body": body}, &raw); err != nil {
+			return ChangeRequest{}, err
+		}
+		return ChangeRequest{ID: strconv.Itoa(raw.Number), Number: raw.Number, Title: raw.Title, Body: raw.Body, State: raw.State, SourceBranch: raw.Head.Ref, TargetBranch: raw.Base.Ref, URL: raw.HTML, CreatedAt: raw.Created, UpdatedAt: raw.Updated}, nil
+
+	case domain.RepositoryProviderGitLab:
+		var raw struct {
+			IID int `json:"iid"`
+			ID int64 `json:"id"`
+			Title string `json:"title"`
+			Description string `json:"description"`
+			State string `json:"state"`
+			URL string `json:"web_url"`
+			Source string `json:"source_branch"`
+			Target string `json:"target_branch"`
+			Created time.Time `json:"created_at"`
+			Updated time.Time `json:"updated_at"`
+		}
+		endpoint := "projects/" + url.PathEscape(repo.ExternalID) + "/merge_requests/" + strconv.Itoa(number)
+		if err := p.json(ctx, token, http.MethodPut, endpoint, nil, map[string]string{"title": strings.TrimSpace(title), "description": body}, &raw); err != nil {
+			return ChangeRequest{}, err
+		}
+		return ChangeRequest{ID: strconv.FormatInt(raw.ID, 10), Number: raw.IID, Title: raw.Title, Body: raw.Description, State: raw.State, SourceBranch: raw.Source, TargetBranch: raw.Target, URL: raw.URL, CreatedAt: raw.Created, UpdatedAt: raw.Updated}, nil
+	default:
+		return ChangeRequest{}, fmt.Errorf("%w: %s does not support Change Request updates", domain.ErrUnsupported, p.kind)
+	}
+}
+
 func (p *Provider) CloseChange(ctx context.Context, token string, repo RemoteRepository, number int) error {
 	if number < 1 {
 		return fmt.Errorf("%w: change request number must be positive", domain.ErrInvalid)

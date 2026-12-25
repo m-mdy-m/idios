@@ -82,3 +82,18 @@ The current `CLIEngine` is a desktop backend and requires a system Git executabl
 - #66 — provider-first navigation and dedicated repository pages.
 - #67 — dialog-driven Issues and Change Request workflows.
 - #68 — real Local Git working copies and offline branch/commit workflows.
+
+
+## Offline provider publishing
+
+Remote publishing is recorded in a durable SQLite outbox rather than being performed as part of local Git actions. Each operation captures an immutable remote identity snapshot and a client-generated idempotency key. Disconnecting an account or unlinking a repository must not erase queued work.
+
+The state machine is `queued -> running -> succeeded|blocked|failed`, with `discarded` as an explicit user terminal state. Claims and attempt counters are updated transactionally. Dependent Change Request and Release operations run only after their prerequisite branch or tag push succeeds.
+
+The worker runs when the user explicitly chooses **Sync**. Before each worker pass, stale `running` operations older than five minutes are recovered to `queued`, and dependents of failed, blocked or discarded prerequisites are blocked. The application does not automatically publish queued work just because it starts or regains network connectivity.
+
+Provider tokens are decrypted only at execution time and cleared from memory afterwards. HTTPS credentials are injected into the Git process transiently; they must never be written to Git config, URL arguments, logs or the outbox. SSH remotes use the local SSH agent. A publish must verify that the working copy's `origin` host/path matches the remote identity snapshot.
+
+Branch/tag publication uses ordinary non-force Git push. A non-fast-forward rejection becomes an explicit conflict. Conflict resolution fetches first and performs a rebase or merge only when the working tree is clean. The push is re-queued only after local resolution succeeds.
+
+Change Request creation carries an idempotency marker and checks the provider for an existing marker before creating. Release publication is idempotent by tag: providers update an existing release for the tag or create it when absent. Provider capabilities remain authoritative; unsupported operations fail explicitly.
