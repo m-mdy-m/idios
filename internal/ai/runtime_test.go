@@ -2158,6 +2158,37 @@ func TestDiscussionLogicalForceRepairInstructionExplainsTheExactDistinction(t *t
 	}
 }
 
+func TestDiscussionSourceLogicGuidanceKeepsReadingRouteSeparateFromImportance(t *testing.T) {
+	source := `By not including most of Chapters IV–VIII in the more basic parts of the book, I do not mean to suggest that these chapters are peripheral, or merely applications. Rather, I believe that an important test of a theory of justice is how well it introduces order and system into our considered judgments over a wide range of questions. Therefore the topics of these chapters need to be taken up, and the conclusions reached modify in turn the view proposed. But in this regard the reader is more free to follow his preferences and to look at the problems which most concern him.`
+	req := DiscussionRequest{
+		BookTitle: "A Theory of Justice",
+		Question:  "Explain the relationship between chapter importance and reader choice.",
+		Context:   []ContextPassage{{ID: "rawls-page-21", Page: 21, Text: source}},
+	}
+	for _, tc := range []struct {
+		agentID string
+		want    string
+	}{
+		{agentID: "tutor", want: "Tutor deliverable: explain this distinction plainly"},
+		{agentID: "steelman", want: "Steelman deliverable: steelman only a genuine interpretation"},
+		{agentID: "discussion-chair", want: "The second point grants flexibility about reading route/order"},
+	} {
+		messages := discussionMessages(req, AgentDefinition{ID: tc.agentID, Name: tc.agentID}, false, nil)
+		if len(messages) == 0 || !strings.Contains(messages[0].Content, "SOURCE-SPECIFIC LOGICAL GUIDANCE") {
+			t.Fatalf("%s prompt omitted source-specific logical guidance", tc.agentID)
+		}
+		if !strings.Contains(messages[0].Content, tc.want) {
+			t.Errorf("%s prompt omitted role/source instruction %q", tc.agentID, tc.want)
+		}
+		if !strings.Contains(messages[0].Content, "Chapters IV–VIII") {
+			t.Errorf("%s prompt omitted the only supplied chapter range", tc.agentID)
+		}
+	}
+	if got := discussionSourceLogicGuidance([]ContextPassage{{ID: "unrelated", Text: "Readers can choose which examples to read first."}}, "tutor"); got != "" {
+		t.Fatalf("source-specific Rawls guidance leaked into unrelated text: %q", got)
+	}
+}
+
 func TestReaderClaimsRequireAnExactSuppliedSourceMarker(t *testing.T) {
 	passages := []ContextPassage{{ID: "page-21", Page: 21, Text: "A theory of justice should introduce order and system into considered judgments."}}
 	allowed := map[string]bool{"page-21": true}
