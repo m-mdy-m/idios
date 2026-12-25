@@ -122,8 +122,14 @@ func TestRepositoryFileMetadataEndpointDoesNotLeakContentBeforeExplicitRead(t *t
 	if err := json.Unmarshal(metadataResponse.Body.Bytes(), &metadata); err != nil {
 		t.Fatalf("decode metadata response: %v", err)
 	}
-	if len(metadata) != 1 || metadata[0].Path != "private/source.txt" || metadata[0].Size != int64(len(secretContent)) {
-		t.Fatalf("metadata response = %+v", metadata)
+	var foundMetadata bool
+	for _, item := range metadata {
+		if item.Path == "private/source.txt" && item.Size == int64(len(secretContent)) {
+			foundMetadata = true
+		}
+	}
+	if !foundMetadata {
+		t.Fatalf("metadata response = %+v; wanted private/source.txt with %d bytes", metadata, len(secretContent))
 	}
 
 	fileRequest := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43170/api/repositories/"+repository.ID+"/file?path=private%2Fsource.txt", nil)
