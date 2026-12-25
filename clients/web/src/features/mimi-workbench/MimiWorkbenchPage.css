@@ -282,6 +282,28 @@
 .mimi-workbench__entry-icon { display: grid; width: 18px; place-items: center; color: var(--accent); }
 .mimi-workbench__entry-name { min-width: 0; flex: 1; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .mimi-workbench__entry > small { color: var(--muted-2); font: 9px var(--font-mono); }
+.mimi-workbench__search-result-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+}
+.mimi-workbench__search-result-copy strong {
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: 10px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mimi-workbench__search-result-copy small {
+  overflow: hidden;
+  color: var(--muted-2);
+  font: 9px/1.5 var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .mimi-workbench__tree-footer {
   display: flex;
   align-items: center;
