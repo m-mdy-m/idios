@@ -3145,4 +3145,3 @@ func TestPrepareAgentRunRequestAddsSystemProfileWhenCallerOmitsOne(t *testing.T)
 		t.Fatalf("missing server-managed system profile: %#v", req.Messages)
 	}
 }
-
