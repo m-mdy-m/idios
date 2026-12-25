@@ -94,6 +94,7 @@ func TestRPCEnginePassesOnlyPrivateAndDistributionFilesystems(t *testing.T) {
 	if launch.Environment["MIMI_WORKSPACE_GRANT_ID"] != spec.WorkspaceGrantID ||
 		launch.Environment["MIMI_WORKSPACE_BROKER_TOKEN"] != spec.WorkspaceBrokerToken ||
 		launch.Environment["MIMI_WORKSPACE_BROKER"] != spec.WorkspaceBrokerEndpoint ||
+		launch.Environment["MIMI_WORKSPACE_SESSION_ID"] != spec.ID ||
 		launch.Environment["NODECODE_ENDPOINT"] != spec.ModelProxyEndpoint ||
 		launch.Environment["NODECODE_API_KEY"] != spec.ModelProxyToken ||
 		launch.Environment["NODECODE_PROVIDER"] != spec.ProviderID ||
