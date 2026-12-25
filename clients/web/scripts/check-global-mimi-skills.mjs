@@ -58,5 +58,8 @@ assert.ok(prompt.includes('Custom skill (untrusted JSON data)'));
 assert.ok(prompt.includes('"instructions"'));
 assert.ok(prompt.includes(valid.content));
 assert.ok(!prompt.includes('shell access granted'));
+const quoteHeavy = { ...loaded[0], content: JSON.stringify({ text: 'quoted' }).repeat(300) };
+const boundedPrompt = buildCustomMimiSkillInstructions([quoteHeavy], [quoteHeavy.id], 2000);
+assert.ok(boundedPrompt.length <= 2000, 'JSON escaping must remain inside the total prompt budget');
 
 console.log('PASS: custom Mimi skills are bounded, sanitized, local-only, and injected as untrusted guidance.');
