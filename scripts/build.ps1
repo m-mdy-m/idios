@@ -5,6 +5,7 @@ $ErrorActionPreference = "Stop"
 # SQLite is bundled by github.com/mattn/go-sqlite3, so a C compiler on PATH is enough:
 # no separate SQLite headers or libraries are needed.
 $env:CGO_ENABLED = "1"
+$env:GOTOOLCHAIN = "auto"
 New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 $version = if ($Version) { $Version -replace '^v', '' } elseif ($env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME -replace '^v', '' } elseif ($env:IDIOS_VERSION) { $env:IDIOS_VERSION -replace '^v', '' } else { "3.1.0" }
 if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
