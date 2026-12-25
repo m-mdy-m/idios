@@ -2,11 +2,12 @@
 useDefault = true
 
 [[allowlists]]
-description = "Non-secret Global Mimi localStorage preference namespace"
+description = "Exact non-secret Global Mimi localStorage preference namespace"
+condition = "AND"
+regexTarget = "secret"
 paths = [
   '''^clients/web/src/app/layout/GlobalMimi\.tsx$''',
-  '''^\.gitleaks\.toml$''',
 ]
 regexes = [
-  '''idios\.mimi\.global-skills\.v1''',
+  '''^idios\.mimi\.global-skills\.v1$''',
 ]
