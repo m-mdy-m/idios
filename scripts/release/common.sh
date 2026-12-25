@@ -103,7 +103,10 @@ idios_verify_target() {
   fi
   go test ./...
   go vet ./...
-  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go test ./...)
+  # The desktop shell is a separate Go module. Resolve its own checksum graph
+  # before running tests; the root module's go mod download does not populate
+  # the nested module's go.sum (notably the Wails v3 module checksum).
+  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go mod download && GOTOOLCHAIN=auto go test ./...)
   idios_build_binary "$target"
   local suffix=""
   [[ "$target" == windows-* ]] && suffix='.exe'
