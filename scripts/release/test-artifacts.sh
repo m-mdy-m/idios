@@ -27,18 +27,22 @@ case "$TARGET_ID" in
     mkdir -p "$WORK_DIR/archive"
     tar -xzf "$ARCHIVE" -C "$WORK_DIR/archive"
     CLI="$WORK_DIR/archive/idios"
+    DESKTOP="$WORK_DIR/archive/idios-desktop"
     [ -x "$CLI" ] || fail "portable archive does not contain executable idios"
+    [ -x "$DESKTOP" ] || fail "portable archive does not contain executable idios-desktop"
     [ -f "$WORK_DIR/archive/idios.desktop" ] || fail "portable archive is missing idios.desktop"
     [ -f "$WORK_DIR/archive/idios.svg" ] || fail "portable archive is missing idios.svg"
-    grep -Fq 'Exec=idios serve --open' "$WORK_DIR/archive/idios.desktop" || fail "desktop Exec is not idios serve --open"
+    grep -Fq 'Exec=idios-desktop' "$WORK_DIR/archive/idios.desktop" || fail "desktop entry does not launch idios-desktop"
     grep -Fq 'Terminal=false' "$WORK_DIR/archive/idios.desktop" || fail "desktop launcher opens a terminal"
     DEB_ROOT="$WORK_DIR/deb-root"
     mkdir -p "$DEB_ROOT"
     dpkg-deb -x "$DEB" "$DEB_ROOT"
     [ -x "$DEB_ROOT/usr/bin/idios" ] || fail "DEB is missing /usr/bin/idios"
+    [ -x "$DEB_ROOT/usr/bin/idios-desktop" ] || fail "DEB is missing /usr/bin/idios-desktop"
     [ -f "$DEB_ROOT/usr/share/applications/idios.desktop" ] || fail "DEB is missing its desktop entry"
     [ -f "$DEB_ROOT/usr/share/icons/hicolor/scalable/apps/idios.svg" ] || fail "DEB is missing its icon"
     RPM_FILES="$(rpm -qpl "$RPM")"
+    printf '%s\n' "$RPM_FILES" | grep -Fq '/usr/bin/idios-desktop' || fail "RPM is missing /usr/bin/idios-desktop"
     printf '%s\n' "$RPM_FILES" | grep -Fq '/usr/share/applications/idios.desktop' || fail "RPM is missing its desktop entry"
     printf '%s\n' "$RPM_FILES" | grep -Fq '/usr/share/icons/hicolor/scalable/apps/idios.svg' || fail "RPM is missing its icon"
     ;;
@@ -52,15 +56,17 @@ case "$TARGET_ID" in
     CLI="$WORK_DIR/archive/idios"
     APP="$WORK_DIR/archive/IDIOS.app"
     [ -x "$CLI" ] || fail "portable archive is missing executable idios"
-    [ -x "$APP/Contents/MacOS/IDIOS" ] || fail "archive is missing an executable IDIOS.app"
-    [ -x "$APP/Contents/Resources/idios" ] || fail "IDIOS.app is missing its bundled server"
+    [ -x "$APP/Contents/MacOS/IDIOS" ] || fail "archive is missing the native IDIOS.app executable"
+    [ -x "$APP/Contents/Resources/idios" ] || fail "IDIOS.app is missing its bundled service binary"
     [ -f "$APP/Contents/Info.plist" ] || fail "IDIOS.app is missing Info.plist"
     [ -f "$APP/Contents/Resources/IDIOS.icns" ] || fail "IDIOS.app is missing its icon"
     plutil -lint "$APP/Contents/Info.plist" >/dev/null || fail "Info.plist is invalid"
+    /usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$APP/Contents/Info.plist" | grep -Fq false || fail "IDIOS.app must be a foreground app"
     PKG_ROOT="$WORK_DIR/pkg-expanded"
     pkgutil --expand-full "$PKG" "$PKG_ROOT"
     find "$PKG_ROOT" -path '*/Applications/IDIOS.app/Contents/MacOS/IDIOS' -type f -print -quit | grep -q . || fail "PKG does not install IDIOS.app"
     find "$PKG_ROOT" -path '*/usr/local/bin/idios' -type f -print -quit | grep -q . || fail "PKG does not install the CLI"
+    find "$PKG_ROOT" -path '*/usr/local/bin/idios-desktop' -type f -print -quit | grep -q . || fail "PKG does not install idios-desktop"
     mkdir -p "$MOUNT_POINT"
     hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$MOUNT_POINT" -quiet
     [ -d "$MOUNT_POINT/IDIOS.app" ] || fail "DMG does not contain IDIOS.app"
@@ -91,12 +97,10 @@ export IDIOS_DB="$WORK_DIR/engine.sqlite3"
 export IDIOS_BROWSER_TEST_LOG="$WORK_DIR/browser.log"
 export PATH="$FAKE_BIN:$PATH"
 printf '{"server":{"host":"127.0.0.1","port":%s,"open_browser":false}}\n' "$PORT" > "$IDIOS_CONFIG"
-if [[ "$TARGET_ID" == darwin-* ]]; then
-  "$APP/Contents/MacOS/IDIOS"
-else
-  "$CLI" serve --open --addr "127.0.0.1:$PORT" --db "$WORK_DIR/engine.sqlite3" >"$WORK_DIR/server.log" 2>&1 &
-  SERVER_PID=$!
-fi
+# Hosted macOS runners may be headless. Check the native bundle above, then
+# exercise the explicitly supported browser fallback on every Unix target.
+"$CLI" serve --open --addr "127.0.0.1:$PORT" --db "$WORK_DIR/engine.sqlite3" >"$WORK_DIR/server.log" 2>&1 &
+SERVER_PID=$!
 ready=0
 for _ in $(seq 1 100); do
   if curl --silent --fail "$BASE_URL/api/health" | grep -Fq '"status":"ok"'; then ready=1; break; fi
@@ -111,13 +115,9 @@ done
 [ "$opened" -eq 1 ] || { cat "$WORK_DIR/server.log" 2>/dev/null || true; fail "browser handler was not called with $BASE_URL"; }
 
 # A second click must reuse the existing server, not attempt to bind its port again.
-if [[ "$TARGET_ID" == darwin-* ]]; then
-  "$APP/Contents/MacOS/IDIOS"
-else
-  "$CLI" serve --open --addr "127.0.0.1:$PORT" --db "$WORK_DIR/engine.sqlite3"
-fi
+"$CLI" serve --open --addr "127.0.0.1:$PORT" --db "$WORK_DIR/engine.sqlite3"
 sleep 0.3
 opened_twice="$(grep -Fc "$BASE_URL" "$IDIOS_BROWSER_TEST_LOG" || true)"
 [ "$opened_twice" -ge 2 ] || fail "second launcher click did not reopen the existing workspace (browser calls: $opened_twice)"
 "$CLI" server stop >/dev/null 2>&1 || true
-pass "downloaded artifacts, shortcut startup, browser URL and repeat-click reuse"
+pass "native desktop binaries and bundles are packaged; CLI browser fallback, service startup and repeat-launch reuse pass"
