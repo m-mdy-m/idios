@@ -92,6 +92,36 @@ func TestNotificationDeliveryTransitionsAreDurableAndRetryable(t *testing.T) {
 	}
 }
 
+func TestQueueDesktopNotificationUsesSchedulerTickTimestamp(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(filepath.Join(t.TempDir(), "notification-enqueue-clock.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	item, err := store.CreateNotification(ctx, "Scheduled", "Queued on tick", "info")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tick := time.Now().UTC().Add(2 * time.Minute)
+	if err := store.QueueDesktopNotificationAt(ctx, item.ID, "http://127.0.0.1:43170/plans", tick); err != nil {
+		t.Fatal(err)
+	}
+
+	beforeTick, err := store.listDesktopNotificationsPendingAt(ctx, 10, tick.Add(-time.Second))
+	if err != nil || len(beforeTick) != 0 {
+		t.Fatalf("notification became pending before its scheduler tick: %+v err=%v", beforeTick, err)
+	}
+	atTick, err := store.listDesktopNotificationsPendingAt(ctx, 10, tick)
+	if err != nil || len(atTick) != 1 || atTick[0].ID != item.ID {
+		t.Fatalf("notification was not pending at its scheduler tick: %+v err=%v", atTick, err)
+	}
+	if atTick[0].DesktopActionURL != "http://127.0.0.1:43170/plans" {
+		t.Fatalf("queued action URL = %q", atTick[0].DesktopActionURL)
+	}
+}
+
 func TestInterruptedDesktopDeliveryBecomesRetryableAfterLeaseExpires(t *testing.T) {
 	ctx := context.Background()
 	store, err := OpenStore(filepath.Join(t.TempDir(), "notification-lease.sqlite3"))
