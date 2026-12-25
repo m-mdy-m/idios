@@ -28,8 +28,9 @@ tar -xzf "$TMP_DIR/$ASSET" -C "$TMP_DIR/unpacked"
 [ -f "$TMP_DIR/unpacked/idios-desktop" ] || { echo 'Release archive is missing idios-desktop; nothing was installed.' >&2; exit 1; }
 install -m 0755 "$TMP_DIR/unpacked/idios" "$INSTALL_DIR/.idios.new"
 install -m 0755 "$TMP_DIR/unpacked/idios-desktop" "$INSTALL_DIR/.idios-desktop.new"
-CLI_BACKUP="$INSTALL_DIR/.idios.backup.$"
-DESKTOP_BACKUP="$INSTALL_DIR/.idios-desktop.backup.$"
+BACKUP_DIR=$(mktemp -d "$INSTALL_DIR/.idios-backup.XXXXXX")
+CLI_BACKUP="$BACKUP_DIR/idios"
+DESKTOP_BACKUP="$BACKUP_DIR/idios-desktop"
 HAD_OLD_CLI=0
 HAD_OLD_DESKTOP=0
 restore_previous() {
@@ -59,7 +60,9 @@ if ! mv "$INSTALL_DIR/.idios-desktop.new" "$INSTALL_DIR/idios-desktop"; then
   echo 'Could not replace idios-desktop; previous version restored.' >&2
   exit 1
 fi
-rm -f "$CLI_BACKUP" "$DESKTOP_BACKUP" "$INSTALL_DIR/idios-tui" "$INSTALL_DIR/idios-tui.exe" "$INSTALL_DIR/idios-tui-demo" "$INSTALL_DIR/idios-tui-demo.exe"
+rm -f "$CLI_BACKUP" "$DESKTOP_BACKUP"
+rmdir "$BACKUP_DIR"
+rm -f "$INSTALL_DIR/idios-tui" "$INSTALL_DIR/idios-tui.exe" "$INSTALL_DIR/idios-tui-demo" "$INSTALL_DIR/idios-tui-demo.exe"
 
 if [ "$OS" = linux ]; then
   DATA_HOME=${XDG_DATA_HOME:-"$HOME/.local/share"}
