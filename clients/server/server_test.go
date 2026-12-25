@@ -89,6 +89,58 @@ func TestFeatureCatalogEndpointPublishesSharedClientFeatures(t *testing.T) {
 	}
 }
 
+func TestRepositoryFileMetadataEndpointDoesNotLeakContentBeforeExplicitRead(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "repository-metadata-api.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	repository, err := store.CreateRepository(ctx, "privacy-api", "Metadata-only repository picker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secretContent = "sensitive file text that must only be returned by an explicit path read"
+	if _, err := store.SaveRepositoryFile(ctx, repository.ID, "private/source.txt", secretContent); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(application.New(store), Options{Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}}})
+	handler := s.routes()
+
+	metadataRequest := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43170/api/repositories/"+repository.ID+"/files/metadata", nil)
+	metadataResponse := httptest.NewRecorder()
+	handler.ServeHTTP(metadataResponse, metadataRequest)
+	if metadataResponse.Code != http.StatusOK {
+		t.Fatalf("metadata endpoint status = %d: %s", metadataResponse.Code, metadataResponse.Body.String())
+	}
+	if strings.Contains(metadataResponse.Body.String(), secretContent) {
+		t.Fatal("metadata endpoint leaked repository file contents")
+	}
+	var metadata []domain.RepositoryFileMetadata
+	if err := json.Unmarshal(metadataResponse.Body.Bytes(), &metadata); err != nil {
+		t.Fatalf("decode metadata response: %v", err)
+	}
+	if len(metadata) != 1 || metadata[0].Path != "private/source.txt" || metadata[0].Size != int64(len(secretContent)) {
+		t.Fatalf("metadata response = %+v", metadata)
+	}
+
+	fileRequest := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43170/api/repositories/"+repository.ID+"/file?path=private%2Fsource.txt", nil)
+	fileResponse := httptest.NewRecorder()
+	handler.ServeHTTP(fileResponse, fileRequest)
+	if fileResponse.Code != http.StatusOK {
+		t.Fatalf("single-file endpoint status = %d: %s", fileResponse.Code, fileResponse.Body.String())
+	}
+	var file domain.RepositoryFile
+	if err := json.Unmarshal(fileResponse.Body.Bytes(), &file); err != nil {
+		t.Fatalf("decode explicit file response: %v", err)
+	}
+	if file.Path != "private/source.txt" || file.Content != secretContent {
+		t.Fatalf("explicit file response = %+v", file)
+	}
+}
+
 func TestRoutesServeRootAndSPAWithoutConflict(t *testing.T) {
 	s := New(nil, Options{
 		Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}},
