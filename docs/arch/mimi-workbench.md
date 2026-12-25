@@ -19,6 +19,9 @@ The current milestone provides:
 - Directory listings capped at 500 visible entries.
 - Explicit user action before file content is attached to Mimi chat. Attached file contents are untrusted reference data.
 - Immediate revocation of the configured root.
+- A server-owned `os.Root` handle is pinned for the lifetime of the grant. Before each operation, the canonical path and OS file identity must still match the granted directory.
+- Replacing the directory with a symlink/junction or a different directory object invalidates the grant. Revocation/replacement takes an exclusive workspace lock, waits for current reads, then closes the previous handle.
+- Generic settings saves preserve the Mimi grant; only the dedicated consent/revocation endpoints can change it.
 
 The first version uses an explicit path entry plus a separate read-consent checkbox. The path alone never creates a grant. A native desktop folder picker can replace this input once the Wails/WebView bridge is established.
 
