@@ -82,6 +82,13 @@ func (s *NotificationsService) FailDesktopNotificationDelivery(ctx context.Conte
 	return s.store.FailDesktopNotificationDelivery(ctx, strings.TrimSpace(id), strings.TrimSpace(message), at)
 }
 
+func (s *NotificationsService) RetryDesktopNotificationDelivery(ctx context.Context, id string) error {
+	if err := invalidInput(validation.Text("notification reference", id, true, 256)); err != nil {
+		return err
+	}
+	return s.store.RetryDesktopNotificationDelivery(ctx, strings.TrimSpace(id), time.Now().UTC())
+}
+
 func (s *NotificationsService) DeleteNotification(ctx context.Context, id string) error {
 	if err := invalidInput(validation.Text("notification reference", id, true, 256)); err != nil {
 		return err
