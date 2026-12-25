@@ -181,9 +181,9 @@ func (d *desktopApp) createTrayMenu() *application.Menu {
 	return menu
 }
 
-// chooseMimiWorkspaceFolder opens the OS-native folder picker and grants
-// Mimi explicit read-only access to the selected root through the local IDIOS
-// service. The raw path is sent only to the loopback API and never put in a URL.
+// chooseMimiWorkspaceFolder opens the OS-native folder picker. Selecting a
+// folder is not itself a grant: the user must confirm the separate read-only
+// permission dialog before IDIOS records the workspace grant.
 func (d *desktopApp) chooseMimiWorkspaceFolder() {
 	if err := d.ensureService(); err != nil {
 		d.showError("Mimi workspace unavailable", err)
@@ -203,6 +203,17 @@ func (d *desktopApp) chooseMimiWorkspaceFolder() {
 		return
 	}
 
+	dialog := d.app.Dialog.Question().
+		SetTitle("Allow Mimi to read this folder?").
+		SetMessage("Mimi will be able to list, search and read supported text files in this folder. Access is read-only: Mimi cannot edit files or run commands. You can revoke access at any time.")
+	dialog.AddButton("Grant read-only access").OnClick(func() {
+		d.connectMimiWorkspaceFolder(folder)
+	})
+	dialog.AddButton("Cancel").SetAsCancel().SetAsDefault()
+	dialog.Show()
+}
+
+func (d *desktopApp) connectMimiWorkspaceFolder(folder string) {
 	payload, err := json.Marshal(map[string]any{
 		"path": folder,
 		"name": "",
