@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"idios/internal/desktopnotify"
 	"idios/internal/diagnostics"
 	"idios/internal/reminders"
 )
