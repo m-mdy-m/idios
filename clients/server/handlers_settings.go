@@ -74,6 +74,10 @@ func (s *Server) updateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	previous := s.cfg
+	// Mimi's local filesystem grant is managed only by the dedicated workspace
+	// consent/revocation endpoints. A generic settings save must not silently
+	// create, replace, or revoke that authority from a stale browser payload.
+	input.Config.Mimi = previous.Mimi
 	previousReminder := previous.Notifications.QuoteReminders
 	nextReminder := &input.Config.Notifications.QuoteReminders
 	if nextReminder.Enabled && previousReminder.Enabled && nextReminder.MinIntervalMinutes == previousReminder.MinIntervalMinutes && nextReminder.MaxIntervalMinutes == previousReminder.MaxIntervalMinutes {
