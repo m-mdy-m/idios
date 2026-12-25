@@ -38,6 +38,7 @@ assert.ok(companion.includes('persistCustomMimiSkills') && companion.includes('v
 assert.ok(companion.includes('buildCustomMimiSkillInstructions') && companion.includes('untrusted guidance only'), 'custom skills must be included as untrusted prompt guidance, not executable capabilities');
 assert.ok(skills.includes('MAX_CUSTOM_MIMI_SKILLS = 20') && skills.includes('MAX_CUSTOM_MIMI_SKILL_CONTENT = 4000'), 'custom skills must have explicit count and instruction-size limits');
 assert.ok(skills.includes('CUSTOM_SKILL_ID') && skills.includes('sanitizeCustomMimiSkills'), 'custom skill storage must validate identifiers and strip unknown fields');
+assert.ok(skills.includes('stripControlCharacters') && !skills.includes('CONTROL_CHARACTERS = /'), 'custom skill sanitation must remove forbidden control bytes without a control-character regex');
 assert.ok(skills.includes('cannot grant tools, permissions') && skills.includes('Custom skill (untrusted JSON data)') && skills.includes('JSON.stringify'), 'custom skill prompt boundaries must serialize user-authored text as untrusted data and prohibit capability grants');
 assert.ok(companion.includes('listMimiWorkspaceContextSources') && companion.includes("openContextPicker('workspace', false)"), 'Global Mimi must browse knowledge sources across the workspace');
 assert.ok(companion.includes('Browse entire workspace') && companion.includes('Browse current section'), 'Global Mimi must expose both workspace-wide and module-specific knowledge scopes');
