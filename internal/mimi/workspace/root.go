@@ -238,8 +238,8 @@ func textFile(name string) bool {
 }
 
 // openDirectoryRoot walks every path component without following symlinks.
-	// Each directory is opened relative to the already pinned parent handle and
-	// compared with the preceding Lstat result to reject replacement races.
+// Each directory is opened relative to the already pinned parent handle and
+// compared with the preceding Lstat result to reject replacement races.
 func openDirectoryRoot(root *os.Root, relative string) (*os.Root, error) {
 	if root == nil {
 		return nil, ErrInvalidRoot
