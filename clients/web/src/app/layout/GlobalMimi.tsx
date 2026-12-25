@@ -126,11 +126,16 @@ export function GlobalMimi() {
   const [showContextPicker, setShowContextPicker] = useState(false);
   const [contextSources, setContextSources] = useState<MimiContextSource[]>([]);
   const [selectedContextIDs, setSelectedContextIDs] = useState<string[]>([]);
+  const [contextQuery, setContextQuery] = useState('');
   const [loadingContextSources, setLoadingContextSources] = useState(false);
   const [attachingContext, setAttachingContext] = useState(false);
   const [attachedContexts, setAttachedContexts] = useState<AttachedContext[]>(readAttachedContexts);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const activeModule = useMemo(() => moduleLabel(location.pathname), [location.pathname]);
+  const visibleContextSources = useMemo(() => {
+    const query = contextQuery.trim().toLocaleLowerCase();
+    return query ? contextSources.filter((item) => `${item.label} ${item.summary}`.toLocaleLowerCase().includes(query)) : contextSources;
+  }, [contextSources, contextQuery]);
   // The PDF reader already hosts the page-aware Mimi companion. Avoid rendering a second floating Mimi there.
 
   useEffect(() => {
@@ -142,6 +147,7 @@ export function GlobalMimi() {
     setShowContextPicker(false);
     setContextSources([]);
     setSelectedContextIDs([]);
+    setContextQuery('');
   }, [location.pathname]);
 
   useEffect(() => {
@@ -169,6 +175,7 @@ export function GlobalMimi() {
     if (showContextPicker) { setShowContextPicker(false); return; }
     setLoadingContextSources(true);
     setSelectedContextIDs([]);
+    setContextQuery('');
     setError('');
     try {
       const available = await listMimiContextSources(location.pathname);
@@ -270,13 +277,14 @@ export function GlobalMimi() {
         </span>)}
       </div>}
       {showContextPicker && <section className="global-mimi__context-picker" aria-label="Choose workspace context">
-        <div className="global-mimi__context-picker-heading"><strong>Attach from {activeModule}</strong><small>Choose up to six records Mimi may read.</small></div>
+        <div className="global-mimi__context-picker-heading"><strong>Attach from {activeModule}</strong><small>Choose up to six records Mimi may read. Search paths and records below.</small></div>
+        <label className="global-mimi__context-search"><Paperclip size={12} /><input type="search" value={contextQuery} onChange={(event) => setContextQuery(event.target.value)} placeholder="Filter files, notes, issues…" aria-label="Filter context sources" /></label>
         <div className="global-mimi__context-list">
-          {contextSources.map((item) => <label key={item.id} className="global-mimi__context-option">
+          {visibleContextSources.map((item) => <label key={item.id} className="global-mimi__context-option">
             <input type="checkbox" checked={selectedContextIDs.includes(item.id)} disabled={attachedContexts.some((entry) => entry.id === item.id) || (!selectedContextIDs.includes(item.id) && selectedContextIDs.length >= Math.max(0, MAX_ATTACHED_CONTEXTS - attachedContexts.length))} onChange={(event) => setSelectedContextIDs((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))} />
             <span><strong>{item.label}</strong><small>{item.summary}</small></span>
           </label>)}
-          {!loadingContextSources && !contextSources.length && <p className="global-mimi__context-empty">No attachable records were found in this section.</p>}
+          {!loadingContextSources && !visibleContextSources.length && <p className="global-mimi__context-empty">{contextQuery ? 'No sources match that filter.' : 'No attachable records were found in this section.'}</p>}
         </div>
         <div className="global-mimi__context-picker-footer">
           <span>{selectedContextIDs.length} selected</span>
