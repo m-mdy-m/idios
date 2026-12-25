@@ -14,6 +14,12 @@ assert.ok(app.includes("import { GlobalMimi } from '@/app/layout/GlobalMimi'"), 
 assert.ok(app.includes('<GlobalMimi />'), 'Mimi must render outside the workspace shell');
 assert.ok(companion.includes("location.pathname.endsWith('/read')"), 'the page-aware Shelf reader companion must not be duplicated');
 assert.ok(companion.includes('resolveMimiModelRoute'), 'global Mimi must resolve an exact local model from the provider catalogue');
+assert.ok(companion.includes('api.aiChatStream'), 'global Mimi must use the existing streaming chat endpoint');
+assert.ok(!companion.includes('api.aiChat('), 'global Mimi must not fall back to one-shot chat');
+assert.ok(companion.includes("streamEvent.type === 'reasoning'"), 'global Mimi must preserve provider reasoning events');
+assert.ok(companion.includes("streamEvent.type === 'delta'"), 'global Mimi must preserve final-answer deltas');
+assert.ok(companion.includes('global-mimi__reasoning'), 'global Mimi must render reasoning in a separate collapsible panel');
+assert.ok(companion.includes('cancelGeneration'), 'global Mimi must support cancelling an active stream');
 assert.ok(companion.includes('...route'), 'global Mimi must send an explicit provider/model route');
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
 assert.ok(companion.includes('preferredProviderOrder'), 'global Mimi must try the explicitly configured chat provider before fallback providers');
