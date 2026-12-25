@@ -164,12 +164,17 @@ type PlanStore interface {
 	DeletePlan(context.Context, string) error
 	AddPlanTask(context.Context, string, string) (domain.PlanTask, error)
 	SetPlanTaskDone(context.Context, string, string, bool) (domain.PlanTask, error)
-	CreatePlanReminderNotification(context.Context, string, string, string, string, time.Time) (bool, error)
+	CreatePlanReminderNotification(context.Context, string, string, string, string, time.Time) (domain.Notification, bool, error)
 }
 
 type NotificationStore interface {
 	ListNotifications(context.Context, int) ([]domain.Notification, error)
 	CreateNotification(context.Context, string, string, string) (domain.Notification, error)
+	QueueDesktopNotification(context.Context, string, string) error
+	ListDesktopNotificationsPending(context.Context, int) ([]domain.Notification, error)
+	BeginDesktopNotificationDelivery(context.Context, string, time.Time) error
+	CompleteDesktopNotificationDelivery(context.Context, string, time.Time) error
+	FailDesktopNotificationDelivery(context.Context, string, string, time.Time) error
 	DeleteNotification(context.Context, string) error
 	MarkNotificationsRead(context.Context) error
 }
