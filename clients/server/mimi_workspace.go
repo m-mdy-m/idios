@@ -110,6 +110,7 @@ func (s *Server) withMimiWorkspace(operation func(*workspace.Root) error) error 
 
 func (s *Server) closeMimiWorkspace() {
 	s.mimiWorkspaceMu.Lock()
+	s.invalidateMimiWorkspaceBrokerSessionsLocked("")
 	root := s.mimiWorkspaceRoot
 	s.mimiWorkspaceRoot = nil
 	if root != nil {
