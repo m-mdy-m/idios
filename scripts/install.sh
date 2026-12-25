@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Install the single IDIOS CLI/Web-server executable into a user-writable PATH directory.
+# Install the IDIOS CLI, native desktop shell, and launchers into user-writable locations.
 set -eu
 OWNER=m-mdy-m
 REPO=idios
@@ -115,4 +115,4 @@ printf 'Installed IDIOS %s to %s\n' "${TAG#v}" "$INSTALL_DIR"
 if [ "$OS" = darwin ] && [ -d "$HOME/Applications/IDIOS.app" ]; then
   printf 'App launcher: %s/Applications/IDIOS.app\n' "$HOME"
 fi
-case ":$PATH:" in *":$INSTALL_DIR:"*) printf 'Run the native app: idios-desktop\n  Browser fallback: idios serve --open\n' ;; *) printf 'Add %s to PATH, then run: idios serve --open\n' "$INSTALL_DIR" ;; esac
+case ":$PATH:" in *":$INSTALL_DIR:"*) printf 'Run the native app: idios-desktop\n  Browser fallback: idios serve --open\n' ;; *) printf 'Add %s to PATH, then run: idios-desktop\n  Browser fallback: idios serve --open\n' "$INSTALL_DIR" ;; esac
