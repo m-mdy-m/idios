@@ -2895,6 +2895,9 @@ func discussionReviewMessages(messages []Message, agent AgentDefinition, round i
 		fmt.Fprintf(&review, "\n\nREQUIRED PEER TARGET: %q. Actual claim: %s\nYour first sentence MUST begin exactly with %q. Assess this named claim; do not write a generic summary.",
 			name, compactDiscussionExcerpt(target.Content, 300), "Regarding "+name+"'s point,")
 	}
+	if agent.ID == "evidence-auditor" && !finalTurn {
+		review.WriteString("\nEVIDENCE AUDIT DELIVERABLE: Examine the named peer's one specific factual or interpretive claim against the supplied source. State whether the source directly supports it, supports only part of it, or does not establish it. Identify one concrete evidence boundary or citation gap. Add a new audit finding rather than repeating the Reader's summary, MIMI's Chair wording, or another specialist's conclusion. Do not quote more than one short phrase from the peer. If the source cannot decide the claim, say exactly what remains unproven.")
+	}
 	if !finalTurn && agent.ID != "discussion-chair" && len(previous) > 0 && previous[len(previous)-1].AgentID == "discussion-chair" {
 		review.WriteString("\nCHAIR-REVIEW RULE: MIMI's prior Chair turn is a conclusion to verify, not wording to echo. Independently test one concrete claim or qualification against the supplied source and earlier peer reasoning. Add your own role-specific point, or state that no additional supported point is available.")
 	}
@@ -3509,7 +3512,9 @@ func discussionPeerRolePreference(agentID string) []string {
 	case "reviewer":
 		return []string{"reader", "steelman", "tutor"}
 	case "evidence-auditor":
-		return []string{"reader", "steelman", "tutor"}
+		// Audit the strongest steelman claim first, rather than repeating the
+		// Reader summary that most other specialists already review.
+		return []string{"steelman", "reader", "tutor"}
 	case "counterexample-tester":
 		return []string{"steelman", "reader", "reviewer"}
 	case "code-cartographer":
