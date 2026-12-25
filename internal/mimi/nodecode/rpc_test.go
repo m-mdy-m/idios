@@ -56,8 +56,9 @@ func (l *fakeLauncher) Launch(_ context.Context, spec LaunchSpec) (Process, erro
 }
 
 func TestRPCEngineRequiresSandboxLauncher(t *testing.T) {
+	spec, _ := engineSpec(t)
 	runtime := &RPCEngine{BinaryPath: "nodecode"}
-	_, err := runtime.OpenSession(context.Background(), engineSpec(t))
+	_, err := runtime.OpenSession(context.Background(), spec)
 	if !errors.Is(err, ErrSandboxRequired) {
 		t.Fatalf("OpenSession error = %v, want ErrSandboxRequired", err)
 	}
