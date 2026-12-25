@@ -66,7 +66,7 @@ func TestRootRejectsTraversalAndHiddenSegments(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	for _, name := range []string{"../outside.md", "a/../../outside.md", "/etc/passwd", ".git/config", "folder/.env", "C:/Windows/win.ini", ".."} {
+	for _, name := range []string{"../outside.md", "a/../../outside.md", "/etc/passwd", ".git/config", "folder/.env", "C:/Windows/win.ini", `C:\\Windows\\win.ini`, `\\\\server\\share\\secret.txt`, ".."} {
 		if _, err := root.Read(name); !errors.Is(err, ErrPathRejected) {
 			t.Fatalf("Read(%q) error = %v, want ErrPathRejected", name, err)
 		}
