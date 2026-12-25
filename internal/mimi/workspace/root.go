@@ -2,6 +2,7 @@
 package workspace
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,12 +19,19 @@ var (
 	ErrPathRejected = errors.New("workspace path is outside the authorized root or is not allowed")
 	ErrNotText      = errors.New("file is not an allowed text file")
 	ErrTooLarge     = errors.New("file exceeds the workspace preview limit")
+	ErrInvalidSearchQuery = errors.New("workspace search query must contain 2 to 120 characters")
 )
 
 const (
 	MaxPreviewBytes         = 1 << 20
 	MaxDirectoryEntries     = 500
 	MaxDirectoryScanEntries = 2000
+	MaxSearchFiles = 500
+	MaxSearchDirectories = 200
+	MaxSearchResults = 50
+	MaxSearchFileBytes = 256 << 10
+	MaxSearchTotalBytes = 32 << 20
+	MaxSearchDepth = 8
 )
 
 type Entry struct {
@@ -41,6 +49,24 @@ type File struct {
 	Size       int64     `json:"size"`
 	ModifiedAt time.Time `json:"modified_at"`
 	Content    string    `json:"content"`
+}
+
+type SearchResult struct {
+	Path    string `json:"path"`
+	Line    int    `json:"line"`
+	Snippet string `json:"snippet"`
+}
+
+type SearchReport struct {
+	Query        string         `json:"query"`
+	Results      []SearchResult `json:"results"`
+	FilesScanned int            `json:"files_scanned"`
+	Truncated    bool           `json:"truncated"`
+}
+
+type searchDirectory struct {
+	path  string
+	depth int
 }
 
 // Root is an operating-system directory handle. os.Root confines all later
@@ -271,4 +297,119 @@ func (r *Root) Read(relative string) (File, error) {
 		Path: filepath.ToSlash(clean), Size: info.Size(),
 		ModifiedAt: info.ModTime().UTC(), Content: string(content),
 	}, nil
+}
+
+
+func (r *Root) Search(ctx context.Context, query string) (SearchReport, error) {
+	query = strings.TrimSpace(query)
+	runes := utf8.RuneCountInString(query)
+	if runes < 2 || runes > 120 {
+		return SearchReport{}, ErrInvalidSearchQuery
+	}
+	if r == nil || r.root == nil {
+		return SearchReport{}, ErrInvalidRoot
+	}
+
+	report := SearchReport{
+		Query: query,
+		Results: make([]SearchResult, 0, MaxSearchResults),
+	}
+	needle := strings.ToLower(query)
+	queue := []searchDirectory{{path: ".", depth: 0}}
+	totalBytes := 0
+	directoriesScanned := 0
+
+	for len(queue) > 0 && report.FilesScanned < MaxSearchFiles && len(report.Results) < MaxSearchResults {
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
+		if directoriesScanned >= MaxSearchDirectories {
+			report.Truncated = true
+			break
+		}
+		current := queue[0]
+		queue = queue[1:]
+		directoriesScanned++
+
+		directory, err := r.root.Open(current.path)
+		if err != nil {
+			continue
+		}
+		for scanned := 0; scanned < MaxDirectoryScanEntries; {
+			batch, readErr := directory.ReadDir(128)
+			for _, item := range batch {
+				scanned++
+				name := item.Name()
+				if (strings.HasPrefix(name, ".") && !allowedHiddenName(name)) || blockedName(name) {
+					continue
+				}
+				info, infoErr := item.Info()
+				if infoErr != nil || info.Mode()&os.ModeSymlink != 0 {
+					continue
+				}
+				relative := name
+				if current.path != "." {
+					relative = filepath.ToSlash(filepath.Join(current.path, name))
+				}
+				if info.IsDir() {
+					if current.depth < MaxSearchDepth && len(queue)+directoriesScanned < MaxSearchDirectories {
+						queue = append(queue, searchDirectory{path: relative, depth: current.depth + 1})
+					} else if current.depth < MaxSearchDepth {
+						report.Truncated = true
+					}
+					continue
+				}
+				if !info.Mode().IsRegular() || !textFile(name) {
+					continue
+				}
+				if info.Size() > MaxSearchFileBytes || totalBytes+int(info.Size()) > MaxSearchTotalBytes {
+					report.Truncated = true
+					continue
+				}
+				file, readErr := r.Read(relative)
+				if readErr != nil {
+					continue
+				}
+				report.FilesScanned++
+				totalBytes += len(file.Content)
+				lines := strings.Split(file.Content, "\n")
+				for lineNumber, line := range lines {
+					if !strings.Contains(strings.ToLower(line), needle) {
+						continue
+					}
+					snippet := strings.TrimSpace(line)
+					if len(snippet) > 240 {
+						snippet = snippet[:237] + "..."
+					}
+					report.Results = append(report.Results, SearchResult{
+						Path: file.Path, Line: lineNumber + 1, Snippet: snippet,
+					})
+					if len(report.Results) >= MaxSearchResults {
+						report.Truncated = true
+						break
+					}
+				}
+				if report.FilesScanned >= MaxSearchFiles || totalBytes >= MaxSearchTotalBytes {
+					report.Truncated = true
+					break
+				}
+			}
+			if len(report.Results) >= MaxSearchResults || report.FilesScanned >= MaxSearchFiles || totalBytes >= MaxSearchTotalBytes {
+				break
+			}
+			if readErr != nil {
+				if !errors.Is(readErr, io.EOF) {
+					_ = directory.Close()
+					return report, fmt.Errorf("search workspace directory: %w", readErr)
+				}
+				break
+			}
+		}
+		_ = directory.Close()
+		if report.FilesScanned >= MaxSearchFiles || totalBytes >= MaxSearchTotalBytes {
+			report.Truncated = true
+			break
+		}
+	}
+	return report, nil
 }
