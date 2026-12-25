@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"idios/internal/ai"
+	"idios/internal/domain"
 	"idios/internal/storage/sqlite"
 )
 
@@ -568,5 +569,163 @@ func TestAIAgentControlRejectsUnknownAction(t *testing.T) {
 	server.controlAIAgent(response, request)
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("unsupported agent action status = %d, want 400: %s", response.Code, response.Body.String())
+	}
+}
+
+
+func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
+	server := &Server{}
+	defer server.closeAIRuntime()
+	defer func() {
+		if server.aiStore != nil {
+			_ = server.aiStore.Close()
+		}
+	}()
+
+	manager, err := server.aiManager()
+	if err != nil { t.Fatal(err) }
+	agent, err := manager.UpsertAgent(ai.AgentDefinition{
+		ID: "capability-http-agent", Name: "Capability HTTP", Role: "test",
+		Instructions: "Use only explicit local context.", Tasks: []string{"chat"}, Enabled: true,
+	})
+	if err != nil { t.Fatal(err) }
+
+	caps := httptest.NewRecorder()
+	capsRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/"+agent.ID+"/capabilities", nil)
+	capsRequest.SetPathValue("id", agent.ID)
+	server.getAIAgentCapabilities(caps, capsRequest)
+	if caps.Code != http.StatusOK || !strings.Contains(caps.Body.String(), `"default_policy":"deny"`) ||
+		!strings.Contains(caps.Body.String(), ai.AgentCapabilityFilesystemWrite) {
+		t.Fatalf("capability catalogue = %d %s", caps.Code, caps.Body.String())
+	}
+
+	check := func(resource string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]string{
+			"capability": ai.AgentCapabilityFilesystemRead,
+			"resource": resource,
+		})
+		request := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+agent.ID+"/capabilities/check", strings.NewReader(string(body)))
+		request.SetPathValue("id", agent.ID)
+		response := httptest.NewRecorder()
+		server.checkAIAgentCapability(response, request)
+		return response
+	}
+
+	denied := check("/workspace/project/README.md")
+	if denied.Code != http.StatusOK || !strings.Contains(denied.Body.String(), `"allowed":false`) {
+		t.Fatalf("ungranted capability check = %d %s", denied.Code, denied.Body.String())
+	}
+
+	approvalBody := `{"capability":"filesystem.read","resource":"/workspace/project/README.md","reason":"Read one approved project document"}`
+	createRequest := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+agent.ID+"/capability-approvals", strings.NewReader(approvalBody))
+	createRequest.SetPathValue("id", agent.ID)
+	created := httptest.NewRecorder()
+	server.createAIAgentCapabilityApproval(created, createRequest)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create approval status = %d: %s", created.Code, created.Body.String())
+	}
+	var approval domain.AgentCapabilityApproval
+	if err := json.Unmarshal(created.Body.Bytes(), &approval); err != nil {
+		t.Fatal(err)
+	}
+	if approval.ID == "" || approval.Status != "pending" {
+		t.Fatalf("created approval = %+v", approval)
+	}
+
+	unconfirmedRequest := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+agent.ID+"/capability-approvals/"+approval.ID+"/approve", strings.NewReader(`{"confirmed":false}`))
+	unconfirmedRequest.SetPathValue("id", agent.ID)
+	unconfirmedRequest.SetPathValue("approvalID", approval.ID)
+	unconfirmed := httptest.NewRecorder()
+	server.approveAIAgentCapability(unconfirmed, unconfirmedRequest)
+	if unconfirmed.Code != http.StatusBadRequest {
+		t.Fatalf("unconfirmed approval status = %d, want 400: %s", unconfirmed.Code, unconfirmed.Body.String())
+	}
+
+	approveRequest := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+agent.ID+"/capability-approvals/"+approval.ID+"/approve", strings.NewReader(`{"confirmed":true}`))
+	approveRequest.SetPathValue("id", agent.ID)
+	approveRequest.SetPathValue("approvalID", approval.ID)
+	approved := httptest.NewRecorder()
+	server.approveAIAgentCapability(approved, approveRequest)
+	if approved.Code != http.StatusOK || !strings.Contains(approved.Body.String(), `"status":"approved"`) {
+		t.Fatalf("approve response = %d %s", approved.Code, approved.Body.String())
+	}
+
+	allowed := check("/workspace/project/README.md")
+	if allowed.Code != http.StatusOK || !strings.Contains(allowed.Body.String(), `"allowed":true`) {
+		t.Fatalf("approved exact-resource check = %d %s", allowed.Code, allowed.Body.String())
+	}
+	outside := check("/workspace/project/secret.txt")
+	if outside.Code != http.StatusOK || !strings.Contains(outside.Body.String(), `"allowed":false`) {
+		t.Fatalf("different resource check = %d %s", outside.Code, outside.Body.String())
+	}
+
+	store, err := server.aiWorkspaceStore()
+	if err != nil { t.Fatal(err) }
+	grants, err := store.ListAIAgentCapabilityGrants(httptest.NewRequest(http.MethodGet, "/", nil).Context(), agent.ID, true)
+	if err != nil || len(grants) != 1 {
+		t.Fatalf("grants = %+v err=%v", grants, err)
+	}
+
+	revokeRequest := httptest.NewRequest(http.MethodDelete, "/api/ai/agents/"+agent.ID+"/capabilities/"+grants[0].ID, nil)
+	revokeRequest.SetPathValue("id", agent.ID)
+	revokeRequest.SetPathValue("grantID", grants[0].ID)
+	revoked := httptest.NewRecorder()
+	server.revokeAIAgentCapability(revoked, revokeRequest)
+	if revoked.Code != http.StatusOK || !strings.Contains(revoked.Body.String(), `"status":"revoked"`) {
+		t.Fatalf("revoke response = %d %s", revoked.Code, revoked.Body.String())
+	}
+	afterRevoke := check("/workspace/project/README.md")
+	if afterRevoke.Code != http.StatusOK || !strings.Contains(afterRevoke.Body.String(), `"allowed":false`) {
+		t.Fatalf("revoked resource check = %d %s", afterRevoke.Code, afterRevoke.Body.String())
+	}
+
+	auditRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/"+agent.ID+"/capability-audit?limit=50", nil)
+	auditRequest.SetPathValue("id", agent.ID)
+	audit := httptest.NewRecorder()
+	server.listAIAgentCapabilityAudit(audit, auditRequest)
+	if audit.Code != http.StatusOK || !strings.Contains(audit.Body.String(), "access.allowed") ||
+		!strings.Contains(audit.Body.String(), "access.denied") || !strings.Contains(audit.Body.String(), "grant.revoked") {
+		t.Fatalf("capability audit response = %d %s", audit.Code, audit.Body.String())
+	}
+}
+
+func TestAIAgentCapabilityApprovalRejectsWildcardAndCrossAgentDecision(t *testing.T) {
+	server := &Server{}
+	defer server.closeAIRuntime()
+	manager, err := server.aiManager()
+	if err != nil { t.Fatal(err) }
+	first, err := manager.UpsertAgent(ai.AgentDefinition{
+		ID: "capability-owner-a", Name: "Owner A", Role: "test", Instructions: "test",
+		Tasks: []string{"chat"}, Enabled: true,
+	})
+	if err != nil { t.Fatal(err) }
+	second, err := manager.UpsertAgent(ai.AgentDefinition{
+		ID: "capability-owner-b", Name: "Owner B", Role: "test", Instructions: "test",
+		Tasks: []string{"chat"}, Enabled: true,
+	})
+	if err != nil { t.Fatal(err) }
+
+	body := `{"capability":"filesystem.read","resource":"/workspace/*","reason":"not exact"}`
+	request := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+first.ID+"/capability-approvals", strings.NewReader(body))
+	request.SetPathValue("id", first.ID)
+	response := httptest.NewRecorder()
+	server.createAIAgentCapabilityApproval(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("wildcard approval status = %d, want 400: %s", response.Code, response.Body.String())
+	}
+
+	store, err := server.aiWorkspaceStore()
+	if err != nil { t.Fatal(err) }
+	item, err := store.CreateAIAgentCapabilityApproval(httptest.NewRequest(http.MethodPost, "/", nil).Context(), domain.AgentCapabilityApproval{
+		AgentID: first.ID, Capability: domain.AgentCapabilityFilesystemRead, Resource: "/workspace/docs",
+	})
+	if err != nil { t.Fatal(err) }
+	crossRequest := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+second.ID+"/capability-approvals/"+item.ID+"/approve", strings.NewReader(`{"confirmed":true}`))
+	crossRequest.SetPathValue("id", second.ID)
+	crossRequest.SetPathValue("approvalID", item.ID)
+	cross := httptest.NewRecorder()
+	server.approveAIAgentCapability(cross, crossRequest)
+	if cross.Code != http.StatusNotFound {
+		t.Fatalf("cross-agent approval status = %d, want 404: %s", cross.Code, cross.Body.String())
 	}
 }
