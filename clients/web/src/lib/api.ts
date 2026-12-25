@@ -63,6 +63,13 @@ const json = (method: string, body?: unknown): RequestInit => ({
 });
 
 
+export type AIStreamEvent = {
+  type: 'start' | 'reasoning' | 'delta' | 'done';
+  text?: string;
+  provider_id?: string;
+  model?: string;
+};
+
 type AIChatRequest = {
   provider_id?: string;
   model?: string;
@@ -76,9 +83,9 @@ type AIChatRequest = {
   response_format?: AIResponseFormat;
 };
 
-async function streamAIChat(
+async function streamAIChatEvents(
   body: AIChatRequest,
-  onDelta: (text: string) => void,
+  onEvent: (event: AIStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<{ provider_id: string; model: string; content: string; duration_ms: number }> {
   const startedAt = performance.now();
@@ -128,8 +135,16 @@ async function streamAIChat(
     }
     if (typeof payload.provider_id === 'string') providerID = payload.provider_id;
     if (typeof payload.model === 'string') model = payload.model;
-    if (payload.type === 'delta' && typeof payload.text === 'string' && payload.text) onDelta(payload.text);
-    if (eventName === 'done' || payload.type === 'done') completed = true;
+    const type = typeof payload.type === 'string' ? payload.type : eventName;
+    if (type === 'start' || type === 'reasoning' || type === 'delta' || type === 'done') {
+      onEvent({
+        type,
+        ...(typeof payload.text === 'string' ? { text: payload.text } : {}),
+        ...(typeof payload.provider_id === 'string' ? { provider_id: payload.provider_id } : {}),
+        ...(typeof payload.model === 'string' ? { model: payload.model } : {}),
+      });
+    }
+    if (type === 'done') completed = true;
   };
 
   try {
@@ -155,6 +170,18 @@ async function streamAIChat(
   }
   if (!completed) throw new Error('The AI stream ended before the provider confirmed completion. Any received text is still available for retry.');
   return { provider_id: providerID, model, content: '', duration_ms: Math.round(performance.now() - startedAt) };
+}
+
+// Keep the original text-only callback contract for existing readers and integrations.
+// Consumers that need separate reasoning/content channels opt into aiChatStreamEvents.
+async function streamAIChat(
+  body: AIChatRequest,
+  onDelta: (text: string) => void,
+  signal?: AbortSignal,
+): Promise<{ provider_id: string; model: string; content: string; duration_ms: number }> {
+  return streamAIChatEvents(body, (event) => {
+    if (event.type === 'delta' && event.text) onDelta(event.text);
+  }, signal);
 }
 
 export type AIExecutionMode = 'cloud-first' | 'local-first' | 'offline-only';
@@ -457,6 +484,7 @@ export const api = {
   testAIModel: (providerID: string, modelID: string) => request<AIModel>('/api/ai/models/test', json('POST', { provider_id: providerID, model_id: modelID })),
   aiChat: (body: { provider_id?: string; model?: string; task?: string; messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>; temperature?: number; max_tokens?: number; timeout_seconds?: number; reasoning_effort?: 'low' | 'medium' | 'high'; privacy_sensitive?: boolean; response_format?: AIResponseFormat }) => request<{ provider_id: string; model: string; content: string; duration_ms: number }>('/api/ai/chat', json('POST', body)),
   aiChatStream: streamAIChat,
+  aiChatStreamEvents: streamAIChatEvents,
   createAITask: (body: { provider_id?: string; model?: string; task?: string; messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>; temperature?: number; max_tokens?: number; timeout_seconds?: number; privacy_sensitive?: boolean; response_format?: AIResponseFormat }) => request<AITask>('/api/ai/tasks', json('POST', body)),
   aiTasks: () => request<AITask[]>('/api/ai/tasks'),
   aiTask: (id: string) => request<AITask>(`/api/ai/tasks/${encodeURIComponent(id)}`),
