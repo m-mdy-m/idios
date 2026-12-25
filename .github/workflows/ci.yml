@@ -33,17 +33,12 @@ jobs:
         include:
           - platform: linux-amd64
             os: ubuntu-24.04
-            shell: bash
           - platform: macos-arm64
             os: macos-15
-            shell: bash
-          - platform: windows-amd64
-            os: windows-2025
-            shell: msys2 {0}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.26.10"
           cache: true
@@ -53,20 +48,35 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+      - name: Test and build desktop executable
+        working-directory: cmd/idios-desktop
+        run: |
+          export CGO_ENABLED=1
+          go test ./...
+          go build -tags production -trimpath -ldflags "-s -w -X main.appVersion=ci" -o idios-desktop .
+
+  native-desktop-shell-windows:
+    name: Build native Wails shell (windows-amd64)
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.10"
+          cache: true
+          cache-dependency-path: cmd/idios-desktop/go.sum
       - name: Install Windows UCRT64 compiler
-        if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@v2.35.0
         with:
           msystem: UCRT64
+          path-type: inherit
           update: true
           install: mingw-w64-ucrt-x86_64-gcc
       - name: Test and build desktop executable
         working-directory: cmd/idios-desktop
-        shell: ${{ matrix.shell }}
+        shell: msys2 {0}
         run: |
           export CGO_ENABLED=1
-          if [ "${{ runner.os }}" = "Windows" ]; then export CC=gcc; fi
+          export CC=gcc
           go test ./...
-          output="idios-desktop"
-          if [ "${{ runner.os }}" = "Windows" ]; then output="idios-desktop.exe"; fi
-          go build -tags production -trimpath -ldflags "-s -w -X main.appVersion=ci" -o "$output" .
+          go build -tags production -trimpath -ldflags "-s -w -X main.appVersion=ci" -o idios-desktop.exe .
