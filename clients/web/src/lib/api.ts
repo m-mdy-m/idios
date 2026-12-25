@@ -489,6 +489,8 @@ export const api = {
   repositoryBranches: (ref: string) => request<Branch[]>(`/api/repositories/${encodeURIComponent(ref)}/branches`),
   repositorySettings: (ref: string) => request<RepositorySetting[]>(`/api/repositories/${encodeURIComponent(ref)}/settings`),
   repositoryFiles: (ref: string) => request<RepositoryFile[]>(`/api/repositories/${encodeURIComponent(ref)}/files`),
+  repositoryFileMetadata: (ref: string) => request<RepositoryFileMetadata[]>(`/api/repositories/${encodeURIComponent(ref)}/files/metadata`),
+  repositoryFile: (ref: string, filePath: string) => request<RepositoryFile>(`/api/repositories/${encodeURIComponent(ref)}/file?path=${encodeURIComponent(filePath)}`),
   saveRepositoryFile: (ref: string, body: { path: string; content: string }) => request<RepositoryFile>(`/api/repositories/${encodeURIComponent(ref)}/files`, json('PUT', body)),
   deleteRepositoryFile: (ref: string, filePath: string) => request<{ deleted: boolean }>(`/api/repositories/${encodeURIComponent(ref)}/files?path=${encodeURIComponent(filePath)}`, json('DELETE')),
   repositoryTags: (ref: string) => request<RepositoryTag[]>(`/api/repositories/${encodeURIComponent(ref)}/tags`),
