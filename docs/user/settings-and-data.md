@@ -45,3 +45,11 @@ Do not delete the database as a troubleshooting shortcut. Reinstalling the execu
 ## Remove data
 
 Use the **Remove Items** feature for supported record deletion. Review the confirmation carefully. Removing an item is not the same as uninstalling the IDIOS executable.
+
+## Workspace database backup
+
+Open **Settings → Workspace → Workspace backup** and choose **Download backup**. IDIOS creates a consistent SQLite snapshot while the local engine is running and streams it to the browser. The temporary server-side snapshot is kept in a private temporary directory and removed after the download stream closes.
+
+The snapshot includes workspace records and local repository files. Repository-provider credentials remain encrypted in the database, but the encryption key is stored outside the database and is **not** included in the backup. Keep the same `IDIOS_PROVIDER_ENCRYPTION_KEY` (or your configured provider-encryption key) separately in a secure password manager or secret store. Without that key, copied provider credentials cannot be decrypted after restoring the database.
+
+To restore, stop every IDIOS process using the workspace, keep a separate copy of the current database, then replace the database file with the downloaded snapshot. Start IDIOS again so it can apply any newer schema migrations. Do not upload backups to shared storage unless you intend to share all included private workspace content.
