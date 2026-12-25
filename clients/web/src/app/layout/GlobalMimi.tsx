@@ -35,7 +35,7 @@ type MimiModelPreferences = {
   reasoning_effort: 'low' | 'medium' | 'high';
 };
 const MIMI_SETTINGS_KEY = 'idios.mimi.global-settings.v1';
-const MIMI_SKILLS_KEY = 'idios.mimi.global-skills.v1';
+const MIMI_SKILLS_KEY = 'idios.mimi.global-skills.v1'; // gitleaks:allow — localStorage namespace, not a credential.
 const MIMI_MANDATORY_SKILL_IDS = ['core-reliability'];
 const MAX_MIMI_SKILL_CONTEXT_CHARACTERS = 14000;
 
