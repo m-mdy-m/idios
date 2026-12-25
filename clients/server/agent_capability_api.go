@@ -25,9 +25,22 @@ const maxCapabilityAuditExportRecords = 10000
 var (
 	capabilityAuditSecretPattern = regexp.MustCompile(`(?i)(authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|password|secret)([[:space:]]*[:=][[:space:]]*)("[^"]*"|'[^']*'|[^[:space:]&,;]+)`)
 	capabilityAuditBearerPattern = regexp.MustCompile(`(?i)Bearer[[:space:]]+[A-Za-z0-9._~+/-]+=*`)
+	capabilityAuditURLPattern    = regexp.MustCompile(`(?i)https?://[^[:space:]"'<>]+`)
 )
 
+func redactCapabilityAuditURL(value string) string {
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return value
+	}
+	parsed.User = nil
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return parsed.String()
+}
+
 func redactCapabilityAuditText(value string) string {
+	value = capabilityAuditURLPattern.ReplaceAllStringFunc(value, redactCapabilityAuditURL)
 	value = capabilityAuditSecretPattern.ReplaceAllString(value, `$1$2[REDACTED]`)
 	return capabilityAuditBearerPattern.ReplaceAllString(value, "Bearer [REDACTED]")
 }
@@ -35,12 +48,7 @@ func redactCapabilityAuditText(value string) string {
 func redactCapabilityAuditResource(value string) string {
 	value = strings.TrimSpace(value)
 	if strings.Contains(value, "://") {
-		if parsed, err := url.Parse(value); err == nil {
-			parsed.User = nil
-			parsed.RawQuery = ""
-			parsed.Fragment = ""
-			value = parsed.String()
-		}
+		value = redactCapabilityAuditURL(value)
 	} else if index := strings.IndexAny(value, "?#"); index >= 0 {
 		// Query strings and fragments are not needed to identify the audited target
 		// and may contain signed URLs, tokens, or user data.
