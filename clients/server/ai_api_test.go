@@ -576,11 +576,7 @@ func TestAIAgentControlRejectsUnknownAction(t *testing.T) {
 func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 	server := &Server{}
 	defer server.closeAIRuntime()
-	defer func() {
-		if server.aiStore != nil {
-			_ = server.aiStore.Close()
-		}
-	}()
+	defer server.closeAIWorkspaceStore()
 
 	manager, err := server.aiManager()
 	if err != nil { t.Fatal(err) }
@@ -692,6 +688,7 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 func TestAIAgentCapabilityApprovalRejectsWildcardAndCrossAgentDecision(t *testing.T) {
 	server := &Server{}
 	defer server.closeAIRuntime()
+	defer server.closeAIWorkspaceStore()
 	manager, err := server.aiManager()
 	if err != nil { t.Fatal(err) }
 	first, err := manager.UpsertAgent(ai.AgentDefinition{
