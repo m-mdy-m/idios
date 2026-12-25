@@ -97,6 +97,7 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
   }
 
   const refreshedModels = new Map<string, typeof status.models>();
+  const refreshFailures: string[] = [];
   const routeRefs = [...new Set([
     status.resource_limits.task_models?.chat,
     status.default_model,
@@ -113,13 +114,28 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
       refreshedModels.set(providerID, refreshed.models);
       const model = refreshed.models.find((item) => item.id === modelID && item.availability !== 'unavailable' && item.availability !== 'blocked');
       if (model) return { provider_id: providerID, model: modelID };
-    } catch {
+    } catch (refreshError) {
       refreshedModels.set(providerID, []);
+      refreshFailures.push(providerID);
+      console.warn('Mimi model catalogue refresh failed', providerID, refreshError);
       // Continue to other configured providers; never trust a stale default blindly.
     }
   }
 
-  for (const provider of providers) {
+  // Resolve the explicitly configured chat route first, followed by the general
+  // default-model provider. This keeps the common path to one catalogue refresh.
+  const preferredProviderOrder = new Map(
+    routeRefs.map((routeRef, index) => [routeRef.slice(0, routeRef.indexOf('/')), index]),
+  );
+  const orderedProviders = [...providers].sort((a, b) => {
+    const aOrder = preferredProviderOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+    const bOrder = preferredProviderOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+    return aOrder - bOrder
+      || Number(Boolean(b.default_model)) - Number(Boolean(a.default_model))
+      || a.id.localeCompare(b.id);
+  });
+
+  for (const provider of orderedProviders) {
     let models = refreshedModels.get(provider.id) ?? status.models.filter((item) => item.provider_id === provider.id);
     const preferred = (provider.default_model || '').trim();
     if (!refreshedModels.has(provider.id) && (preferred || !models.length)) {
@@ -127,7 +143,9 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
         const refreshed = await api.refreshAIModels(provider.id);
         models = refreshed.models;
         refreshedModels.set(provider.id, models);
-      } catch {
+      } catch (refreshError) {
+        refreshFailures.push(provider.id);
+        console.warn('Mimi model catalogue refresh failed', provider.id, refreshError);
         continue;
       }
     }
@@ -137,7 +155,10 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
     if (selected) return { provider_id: provider.id, model: selected.id };
   }
 
-  throw new Error('Mimi could not find a usable model under the current AI Runtime policy. Refresh the model catalogue in Settings → AI Runtime and test a model before chatting.');
+  const refreshHint = refreshFailures.length
+    ? ` Model catalogue refresh failed for: ${[...new Set(refreshFailures)].join(', ')}.`
+    : '';
+  throw new Error(`Mimi could not find a usable model under the current AI Runtime policy.${refreshHint} Refresh the model catalogue in Settings → AI Runtime and test a model before chatting.`);
 }
 
 function moduleLabel(pathname: string): string {
