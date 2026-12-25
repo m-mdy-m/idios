@@ -30,21 +30,27 @@ No workspace writes, shell execution, Git mutations, network tools, or unrestric
 
 Candidate upstream: [nodecode-ai/nodecode](https://github.com/nodecode-ai/nodecode)
 
-- Latest published upstream release checked on December 26, 2026: `v0.1.23`, commit `4512b74b29585f9d1260edfc60c444ddaa99037e` (published December 9, 2026). Its release includes checksummed Windows x64 `.tar.zst` and `.zip` bundles, plus Linux and macOS bundles. The matching `nodecode.asd` declares system version `0.1.23`.
+- Exact upstream pin: release tag `v0.1.23`, commit `4512b74b29585f9d1260edfc60c444ddaa99037e` (published December 9, 2026). The release's `nodecode.asd` declares `0.1.23`. Do not substitute the moving `main` branch.
+- Published Windows x64 release assets and GitHub's SHA-256 digests:
+  - `nodecode-4512b74b2-x86_64-windows.tar.zst`: `6d2ee8fa55978f955cce02fce6dd4ddd6221d54f96c99f9e11e30d5736dd0ab6`.
+  - `nodecode-4512b74b2-x86_64-windows.zip`: `725e86bbd2e29c8d2f3ff62bac2d1596905d40d0dc1cb24f4e29118607651a3e`.
+  - The release also publishes matching `.sha256` sidecars. Verify the sidecar and independently compare GitHub's release-asset digest before extraction.
 - Programmatic interface at that pinned release: `nodecode rpc [SESSION-ID] [--cursor N] [--store PATH | --ephemeral]`. It reads one JSON command per stdin line and emits protocol frames on stdout. The schema includes `start_turn`, `steer_turn`, `cancel_turn`, `withdraw_prompt`, `get_state`, and related session commands.
-- License: MIT. Any distribution of the release must preserve upstream `LICENSE` and `NOTICE`, including the third-party attributions.
+- License: MIT. Any distribution of the release must preserve upstream `LICENSE` and `NOTICE`, including third-party attributions.
 - Runtime: one SBCL/Common Lisp process with a persistent store, sessions, provider routing, cells/skills, and a loopback gateway.
 - Windows packaging: the published bundle includes the executable, launcher, DLLs, source tree and shipped cells. SBCL and Quicklisp are build-time requirements, not prerequisites for a user installing the published bundle. The upstream Windows installer verifies the SHA-256 sidecar and documents Git for Windows as a runtime dependency for Git-backed persistence and shell support.
 
-For integration, pin the exact release/commit, verify the SHA-256 sidecar before extraction, preserve upstream `LICENSE`/`NOTICE`, install beside IDIOS's data, and give Nodecode a private `NODECODE_HOME`. Do not run the upstream installer as an unrestricted shell script during IDIOS setup; check for Git for Windows and explain the missing dependency instead of silently running a partial agent.
+The install directory and Nodecode data home are separate concepts: `NODECODE_HOME` is read by the binary and contains its config/store/cells, whereas `NODECODE_INSTALL_DIR` is read by the Windows installer and controls where release versions are laid out. IDIOS must create a private `NODECODE_HOME` per local profile/session and keep it separate from the user workspace.
 
-The RPC interface is a plausible adapter seam: IDIOS can own the desktop UX, workspace grants, permission prompts, and persistent product data while one long-lived Nodecode RPC session backs each Mimi session.
+Do not run the upstream installer as an unrestricted shell script during IDIOS setup. Pin the release and commit, verify the exact asset digest, preserve upstream `LICENSE`/`NOTICE`, install the self-contained release beside IDIOS-managed data, and check for Git for Windows. Missing Git must be reported rather than silently presenting a partially working agent.
+
+The RPC interface is a plausible adapter seam: IDIOS can own the desktop UX, workspace grants, permission prompts, and persistent product data while one long-lived Nodecode RPC session backs each Mimi session. However, the raw user workspace must **never** be mounted into Nodecode's process: its unrestricted Lisp `eval` could bypass Go path filters and read files such as `.env`. Instead, Nodecode can reach only a per-session loopback Workspace Broker and a local model-provider proxy. The broker enforces the same filtered file APIs, exact-resource grants, approvals, and immediate revocation that IDIOS uses in its own UI.
 
 ### Blocking security condition
 
 Nodecode v0.1.23's security documentation says it ships **no sandbox**. Its `eval` tool can evaluate Lisp in the running process; its shell helper runs commands with the host user's authority. Its guard is explicitly not a security boundary. A child process by itself does not restrict filesystem, key, or network access.
 
-The Go RPC adapter prototype therefore requires an injected `SandboxLauncher` and refuses to start a session when no launcher is supplied. This is a fail-closed interface and test contract, not an implemented OS sandbox. No production launcher is currently shipped.
+The Go RPC adapter prototype therefore requires an injected `SandboxLauncher` and refuses to start a session when no launcher is supplied. Its launch contract grants read-only access only to the pinned Nodecode distribution, read/write access only to the private Nodecode home, and exposes the selected workspace only by a scoped loopback broker token. The process receives an explicit minimal environment; host `PATH`, provider keys, home directories, and the raw workspace are not inherited or mounted. Network access is deny-by-default except for the separate loopback Workspace Broker and model proxy. This is a fail-closed interface and test contract, not an implemented OS sandbox. No production launcher or Workspace Broker server is currently shipped.
 
 Therefore IDIOS must not start a model-driven Nodecode turn directly on the host. Before the RPC adapter is enabled, one of these must be proven:
 
