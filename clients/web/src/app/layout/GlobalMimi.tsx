@@ -247,6 +247,33 @@ export function GlobalMimi() {
         <button type="button" className="global-mimi__icon-button" onClick={() => setOpen(false)} aria-label="Minimize Mimi" title="Minimize"><Minimize2 size={16} /></button>
       </header>
 
+      <div className="global-mimi__context-toolbar">
+        <button type="button" className={showContextPicker ? 'is-active' : ''} onClick={() => void openContextPicker()} disabled={loadingContextSources || attachingContext} aria-expanded={showContextPicker}>
+          {loadingContextSources ? <span className="global-mimi__spinner" /> : <Paperclip size={13} />}
+          {loadingContextSources ? 'Finding sources…' : 'Attach context'}
+        </button>
+        <span>{attachedContexts.length ? `${attachedContexts.length} attached` : 'Private data stays detached until selected'}</span>
+      </div>
+      {attachedContexts.length > 0 && <div className="global-mimi__context-chips" aria-label="Attached context">
+        {attachedContexts.map((item) => <span className="global-mimi__context-chip" key={item.id} title={item.label}>
+          {item.label}
+          <button type="button" onClick={() => setAttachedContexts((current) => current.filter((entry) => entry.id !== item.id))} aria-label={`Remove ${item.label} context`} title="Remove attachment"><X size={11} /></button>
+        </span>)}
+      </div>}
+      {showContextPicker && <section className="global-mimi__context-picker" aria-label="Choose workspace context">
+        <div className="global-mimi__context-picker-heading"><strong>Attach from {activeModule}</strong><small>Choose only the records Mimi may read.</small></div>
+        <div className="global-mimi__context-list">
+          {contextSources.map((item) => <label key={item.id} className="global-mimi__context-option">
+            <input type="checkbox" checked={selectedContextIDs.includes(item.id)} onChange={(event) => setSelectedContextIDs((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))} />
+            <span><strong>{item.label}</strong><small>{item.summary}</small></span>
+          </label>)}
+          {!loadingContextSources && !contextSources.length && <p className="global-mimi__context-empty">No attachable records were found in this section.</p>}
+        </div>
+        <div className="global-mimi__context-picker-footer">
+          <span>{selectedContextIDs.length} selected</span>
+          <button type="button" onClick={() => void attachSelectedContext()} disabled={!selectedContextIDs.length || attachingContext}>{attachingContext ? 'Attaching…' : <><Check size={12} /> Attach selected</>}</button>
+        </div>
+      </section>}
       <div className="global-mimi__messages" aria-live="polite">
         {!messages.length && <div className="global-mimi__welcome">
           <span className="global-mimi__welcome-mark"><Sparkles size={20} /></span>
