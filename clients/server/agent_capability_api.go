@@ -23,8 +23,8 @@ type agentCapabilityRequest struct {
 const maxCapabilityAuditExportRecords = 10000
 
 var (
-	capabilityAuditSecretPattern = regexp.MustCompile(`(?i)(authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|password|secret)([ \\t]*[:=][ \\t]*)("[^"]*"|'[^']*'|[^[:space:]&,;]+)`)
-	capabilityAuditBearerPattern = regexp.MustCompile(`(?i)\\bBearer[ \\t]+[A-Za-z0-9._~+/-]+=*`)
+	capabilityAuditSecretPattern = regexp.MustCompile(`(?i)(authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|password|secret)([[:space:]]*[:=][[:space:]]*)("[^"]*"|'[^']*'|[^[:space:]&,;]+)`)
+	capabilityAuditBearerPattern = regexp.MustCompile(`(?i)Bearer[[:space:]]+[A-Za-z0-9._~+/-]+=*`)
 )
 
 func redactCapabilityAuditText(value string) string {
@@ -59,14 +59,16 @@ func redactedCapabilityAudit(items []domain.AgentCapabilityAuditEvent) []domain.
 }
 
 func safeCapabilityAuditCSVCell(value string) string {
-	value = strings.TrimLeft(value, " \\t\\r\\n")
-	if value == "" {
+	trimmed := strings.TrimLeft(value, " ")
+	if len(trimmed) == 0 {
 		return value
 	}
-	if strings.ContainsRune("=+-@\\t\\r", rune(value[0])) {
+	switch trimmed[0] {
+	case '=', '+', '-', '@', 9, 13:
 		return "'" + value
+	default:
+		return value
 	}
-	return value
 }
 
 func (s *Server) requireAgentCapabilityProfile(w http.ResponseWriter, agentID string) bool {
