@@ -159,6 +159,9 @@ export interface Notification {
   related_entity_id?: string
   read_at?: string
   created_at: string
+  desktop_delivery_status: 'not_requested' | 'pending' | 'delivering' | 'delivered' | 'failed' | string
+  desktop_delivery_attempts: number
+  desktop_delivered_at?: string
 }
 
 export interface PlanTask {

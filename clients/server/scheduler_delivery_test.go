@@ -59,8 +59,8 @@ func TestSchedulerStartupProcessesDueJobAndSendsNativeNotificationOnce(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(inbox) != 1 || inbox[0].Title != job.Name {
-		t.Fatalf("durable inbox entry = %#v, want one entry for %q", inbox, job.Name)
+	if len(inbox) != 1 || inbox[0].Title != job.Name || inbox[0].DesktopDeliveryStatus != "delivered" || inbox[0].DesktopDeliveryAttempts != 1 || inbox[0].DesktopDeliveredAt == nil {
+		t.Fatalf("durable inbox entry/delivery state = %#v, want one delivered entry for %q", inbox, job.Name)
 	}
 
 	// The completed one-time job must not be emitted again on the next scheduler pass.
@@ -193,9 +193,9 @@ func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 	}
 	first.processSchedulerTick(ctx, time.Now())
 
-	persisted, err := first.app.GetAppSetting(ctx, pendingNativeNotificationsSetting)
-	if err != nil || persisted == "" {
-		t.Fatalf("failed notification was not persisted for retry: value=%q err=%v", persisted, err)
+	failed, err := store.ListNotifications(ctx, 20)
+	if err != nil || len(failed) != 1 || failed[0].DesktopDeliveryStatus != "failed" || failed[0].DesktopDeliveryAttempts != 1 || failed[0].DesktopDeliveryError == "" {
+		t.Fatalf("failed notification state was not persisted: items=%+v err=%v", failed, err)
 	}
 
 	// A fresh Server instance simulates a service restart while sharing the same SQLite DB.
@@ -212,8 +212,49 @@ func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 	if delivered != 1 {
 		t.Fatalf("retried native deliveries = %d, want 1", delivered)
 	}
-	persisted, err = second.app.GetAppSetting(ctx, pendingNativeNotificationsSetting)
-	if err != nil || persisted != "[]" {
-		t.Fatalf("successful retry did not clear pending outbox: value=%q err=%v", persisted, err)
+	deliveredState, err := store.ListNotifications(ctx, 20)
+	if err != nil || len(deliveredState) != 1 || deliveredState[0].DesktopDeliveryStatus != "delivered" || deliveredState[0].DesktopDeliveryAttempts != 2 || deliveredState[0].DesktopDeliveredAt == nil {
+		t.Fatalf("successful retry state = %+v err=%v; want delivered after two attempts", deliveredState, err)
 	}
 }
+
+func TestSchedulerDeliversPlanReminderWithPersistedActionURL(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "idios", "config.json"))
+	cfg := config.DefaultAppConfig()
+	cfg.Server.Port = 43170
+	cfg.Notifications.Enabled = true
+	cfg.Notifications.PlanReminders.Enabled = true
+	cfg.Notifications.PlanReminders.DesktopEnabled = true
+	cfg.Notifications.PlanReminders.MorningTime = "08:00"
+	cfg.Notifications.PlanReminders.MiddayTime = "23:59"
+	cfg.Notifications.PlanReminders.EveningTime = "23:59"
+	cfg.Notifications.QuoteReminders.Enabled = false
+	if err := config.SaveAppConfig(cfg); err != nil { t.Fatal(err) }
+
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "plan-reminder-delivery.sqlite3"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	current := time.Now()
+	now := time.Date(current.Year(), current.Month(), current.Day(), 12, 0, 0, 0, time.Local)
+	date := now.Format("2006-01-02")
+	_, err = store.CreatePlan(ctx, domain.Plan{Title: "Today's work", PlanDate: date, CreatedAt: now, UpdatedAt: now}, []string{"Finish tests"})
+	if err != nil { t.Fatal(err) }
+
+	var deliveredURL string
+	s := New(application.New(store), Options{Config: cfg})
+	s.sendDesktopNotificationWithAction = func(_ context.Context, title, body, actionURL string) error {
+		if title == "" || body == "" { t.Fatalf("plan reminder content is empty: %q / %q", title, body) }
+		deliveredURL = actionURL
+		return nil
+	}
+	s.processSchedulerTick(ctx, now)
+	if deliveredURL != "http://127.0.0.1:43170/plans?date="+date {
+		t.Fatalf("plan reminder action URL = %q", deliveredURL)
+	}
+	items, err := store.ListNotifications(ctx, 10)
+	if err != nil || len(items) != 1 || items[0].DesktopDeliveryStatus != "delivered" || items[0].DesktopDeliveryAttempts != 1 {
+		t.Fatalf("plan reminder delivery state = %+v err=%v", items, err)
+	}
+}
+

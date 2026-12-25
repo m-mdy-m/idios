@@ -78,14 +78,20 @@ type ScheduledJob struct {
 }
 
 type Notification struct {
-	ID                string     `json:"id"`
-	Title             string     `json:"title"`
-	Body              string     `json:"body"`
-	Level             string     `json:"level"`
-	RelatedEntityType string     `json:"related_entity_type,omitempty"`
-	RelatedEntityID   string     `json:"related_entity_id,omitempty"`
-	ReadAt            *time.Time `json:"read_at,omitempty"`
-	CreatedAt         time.Time  `json:"created_at"`
+	ID                       string     `json:"id"`
+	Title                    string     `json:"title"`
+	Body                     string     `json:"body"`
+	Level                    string     `json:"level"`
+	RelatedEntityType        string     `json:"related_entity_type,omitempty"`
+	RelatedEntityID          string     `json:"related_entity_id,omitempty"`
+	ReadAt                   *time.Time `json:"read_at,omitempty"`
+	CreatedAt                time.Time  `json:"created_at"`
+	DesktopDeliveryStatus    string     `json:"desktop_delivery_status"`
+	DesktopDeliveryAttempts  int        `json:"desktop_delivery_attempts"`
+	DesktopDeliveredAt       *time.Time `json:"desktop_delivered_at,omitempty"`
+	DesktopDeliveryError     string     `json:"-"`
+	DesktopActionURL         string     `json:"-"`
+	DesktopDeliveryUpdatedAt *time.Time `json:"-"`
 }
 
 type WorkspaceProfile struct {

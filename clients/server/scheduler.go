@@ -3,29 +3,101 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	"idios/internal/desktopnotify"
 	"idios/internal/diagnostics"
+	"idios/internal/domain"
 	"idios/internal/reminders"
 )
 
-func (s *Server) runScheduler(ctx context.Context) {
-	// Process overdue work immediately on startup. Otherwise a reminder whose due time
-	// passed while IDIOS was stopped waits for the first ticker event unnecessarily.
-	s.processSchedulerTick(ctx, time.Now())
+const (
+	schedulerLeaseKey                = "scheduler"
+	schedulerLeaseTTL                = 45 * time.Second
+	schedulerLeaseRetryInterval      = 10 * time.Second
+	schedulerLeaseHeartbeatInterval  = 10 * time.Second
+)
 
-	ticker := time.NewTicker(15 * time.Second)
+func (s *Server) runScheduler(ctx context.Context) {
+	for ctx.Err() == nil {
+		now := time.Now().UTC()
+		acquired, err := s.app.TryAcquireSchedulerLease(ctx, schedulerLeaseKey, s.schedulerOwnerID, now, now.Add(schedulerLeaseTTL))
+		if err != nil {
+			diagnostics.Write("WARN", "acquire scheduler lease: "+err.Error(), s.debugEnabled())
+			if !waitForSchedulerLeaseRetry(ctx) { return }
+			continue
+		}
+		if !acquired {
+			if !waitForSchedulerLeaseRetry(ctx) { return }
+			continue
+		}
+
+		// The owner starts a heartbeat independently from reminder processing. This keeps a
+		// slow provider/OS notification call from allowing a second process to claim the lease.
+		leaseCtx, cancelLease := context.WithCancel(ctx)
+		heartbeatDone := make(chan struct{})
+		go s.heartbeatSchedulerLease(leaseCtx, cancelLease, heartbeatDone)
+
+		s.processSchedulerTick(leaseCtx, time.Now())
+		ticker := time.NewTicker(15 * time.Second)
+		owned := true
+		for owned {
+			select {
+			case <-leaseCtx.Done():
+				owned = false
+			case now := <-ticker.C:
+				s.processSchedulerTick(leaseCtx, now)
+			}
+		}
+		ticker.Stop()
+		cancelLease()
+		<-heartbeatDone
+
+		releaseCtx, releaseCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if err := s.app.ReleaseSchedulerLease(releaseCtx, schedulerLeaseKey, s.schedulerOwnerID); err != nil {
+			diagnostics.Write("WARN", "release scheduler lease: "+err.Error(), s.debugEnabled())
+		}
+		releaseCancel()
+		if ctx.Err() != nil { return }
+		// The lease was lost or expired. Re-enter the acquisition loop instead of allowing
+		// this process to continue scheduled work as an unowned secondary instance.
+	}
+}
+
+func (s *Server) heartbeatSchedulerLease(ctx context.Context, cancel context.CancelFunc, done chan<- struct{}) {
+	defer close(done)
+	ticker := time.NewTicker(schedulerLeaseHeartbeatInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			s.processSchedulerTick(ctx, now)
+			renewed, err := s.app.RenewSchedulerLease(ctx, schedulerLeaseKey, s.schedulerOwnerID, now.UTC(), now.UTC().Add(schedulerLeaseTTL))
+			if err != nil {
+				diagnostics.Write("WARN", "renew scheduler lease: "+err.Error(), s.debugEnabled())
+				cancel()
+				return
+			}
+			if !renewed {
+				diagnostics.Write("WARN", "scheduler lease ownership was lost; pausing scheduled work", s.debugEnabled())
+				cancel()
+				return
+			}
 		}
+	}
+}
+
+func waitForSchedulerLeaseRetry(ctx context.Context) bool {
+	timer := time.NewTimer(schedulerLeaseRetryInterval)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return ctx.Err() == nil
 	}
 }
 
@@ -39,9 +111,6 @@ func (s *Server) processSchedulerTick(ctx context.Context, now time.Time) {
 	s.mu.RLock()
 	cfg := s.cfg
 	s.mu.RUnlock()
-
-	// Scheduled jobs are due-time work, not background polling. Check them on every
-	// scheduler tick so an integration polling preference cannot delay an alarm.
 	var previous map[string]struct{}
 	if cfg.Notifications.Enabled {
 		previous = s.notificationSnapshot(ctx)
@@ -50,17 +119,18 @@ func (s *Server) processSchedulerTick(ctx context.Context, now time.Time) {
 		diagnostics.Write("ERROR", "process scheduled reminders: "+err.Error(), s.debugEnabled())
 	}
 	if cfg.Notifications.Enabled {
-		// Also retry notifications left in the durable outbox by an earlier OS failure.
-		s.deliverNewNotifications(ctx, previous)
+		s.queueNewNotifications(ctx, previous)
 	}
 	if cfg.Notifications.Enabled && cfg.Notifications.PlanReminders.Enabled {
 		if period := duePlanReminderPeriod(now, cfg.Notifications.PlanReminders); period != "" {
 			date := now.Format("2006-01-02")
 			item, err := s.app.CreatePlanReminder(ctx, date, period, now)
-			if err == nil && item != nil && cfg.Notifications.PlanReminders.DesktopEnabled {
+			if err != nil {
+				diagnostics.Write("WARN", "create plan reminder: "+err.Error(), s.debugEnabled())
+			} else if item != nil && cfg.Notifications.PlanReminders.DesktopEnabled {
 				actionURL := fmt.Sprintf("http://127.0.0.1:%d/plans?date=%s", cfg.Server.Port, date)
-				if sendErr := desktopnotify.SendWithAction(ctx, "IDIOS · "+item.Title, item.Body, actionURL); sendErr != nil {
-					diagnostics.Write("WARN", "native plan reminder notification failed: "+sendErr.Error(), s.debugEnabled())
+				if err := s.app.QueueDesktopNotification(ctx, item.ID, actionURL); err != nil {
+					diagnostics.Write("WARN", "queue native plan reminder: "+err.Error(), s.debugEnabled())
 				}
 			}
 		}
@@ -68,10 +138,11 @@ func (s *Server) processSchedulerTick(ctx context.Context, now time.Time) {
 	if reminders.Due(cfg.Notifications.QuoteReminders, now) {
 		s.processQuoteReminder(ctx, now)
 	}
+	if cfg.Notifications.Enabled { s.deliverPendingNativeNotifications(ctx) }
 }
 
-// notificationSnapshot records the inbox IDs before a due-job pass. This keeps native
-// delivery limited to notifications created by that pass (and respects per-job notify flags).
+// notificationSnapshot identifies inbox records created by the current scheduled-job pass.
+// Only those notifications are queued for desktop delivery; older records are not sent retroactively.
 func (s *Server) notificationSnapshot(ctx context.Context) map[string]struct{} {
 	items, err := s.app.ListNotifications(ctx, 500)
 	if err != nil {
@@ -86,71 +157,98 @@ func (s *Server) notificationSnapshot(ctx context.Context) map[string]struct{} {
 }
 
 const pendingNativeNotificationsSetting = "notifications.native_pending.v1"
+type pendingNativeNotification struct { ID string `json:"id"`; Title string `json:"title"`; Body string `json:"body"` }
 
-type pendingNativeNotification struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Body  string `json:"body"`
+// queueNewNotifications moves only records produced by this scheduler pass into the SQLite delivery state machine.
+func (s *Server) queueNewNotifications(ctx context.Context, previous map[string]struct{}) {
+	if previous == nil {
+		return
+	}
+	items, err := s.app.ListNotifications(ctx, 500)
+	if err != nil {
+		diagnostics.Write("ERROR", "load scheduled notifications for desktop delivery: "+err.Error(), s.debugEnabled())
+		return
+	}
+	for _, item := range items {
+		if _, existed := previous[item.ID]; existed {
+			continue
+		}
+		if err := s.app.QueueDesktopNotification(ctx, item.ID, ""); err != nil {
+			diagnostics.Write("WARN", "queue native notification: "+err.Error(), s.debugEnabled())
+		}
+	}
 }
 
-// deliverNewNotifications retries the durable native-delivery outbox and adds notifications
-// created by the current due-job pass. A failed OS notification remains queued across restarts.
-func (s *Server) deliverNewNotifications(ctx context.Context, previous map[string]struct{}) {
-	pending := make([]pendingNativeNotification, 0)
+// migrateLegacyNativeNotificationQueue imports the v1 JSON outbox into per-notification SQLite states.
+// The legacy setting is cleared only after all referenced records have been queued successfully.
+func (s *Server) migrateLegacyNativeNotificationQueue(ctx context.Context) {
 	raw, err := s.app.GetAppSetting(ctx, pendingNativeNotificationsSetting)
-	if err != nil {
-		diagnostics.Write("WARN", "load pending native notifications: "+err.Error(), s.debugEnabled())
-	} else if strings.TrimSpace(raw) != "" {
-		if decodeErr := json.Unmarshal([]byte(raw), &pending); decodeErr != nil {
-			diagnostics.Write("ERROR", "decode pending native notifications: "+decodeErr.Error(), s.debugEnabled())
-			pending = nil
+	if err != nil || strings.TrimSpace(raw) == "" || strings.TrimSpace(raw) == "[]" {
+		return
+	}
+	var legacy []pendingNativeNotification
+	if err := json.Unmarshal([]byte(raw), &legacy); err != nil {
+		diagnostics.Write("ERROR", "decode legacy native notification queue: "+err.Error(), s.debugEnabled())
+		return
+	}
+	for _, item := range legacy {
+		if item.ID == "" {
+			continue
 		}
-	}
-
-	seen := make(map[string]struct{}, len(pending))
-	for _, item := range pending {
-		seen[item.ID] = struct{}{}
-	}
-	if previous != nil {
-		items, listErr := s.app.ListNotifications(ctx, 500)
-		if listErr != nil {
-			diagnostics.Write("ERROR", "load scheduled notifications for desktop delivery: "+listErr.Error(), s.debugEnabled())
-		} else {
-			for _, item := range items {
-				if _, existed := previous[item.ID]; existed {
-					continue
-				}
-				if _, queued := seen[item.ID]; queued {
-					continue
-				}
-				pending = append(pending, pendingNativeNotification{
-					ID: item.ID, Title: compactNativeNotificationText("IDIOS · "+item.Title, 100), Body: compactNativeNotificationText(item.Body, 400),
-				})
-				seen[item.ID] = struct{}{}
+		if err := s.app.QueueDesktopNotification(ctx, item.ID, ""); err != nil {
+			if errors.Is(err, domain.ErrNotFound) {
+				diagnostics.Write("WARN", "discard legacy native notification for deleted inbox item: "+item.ID, s.debugEnabled())
+				continue
 			}
+			diagnostics.Write("WARN", "migrate legacy native notification: "+err.Error(), s.debugEnabled())
+			return
 		}
 	}
-
-	if s.sendDesktopNotification == nil {
-		return
-	}
-	remaining := make([]pendingNativeNotification, 0, len(pending))
-	for _, item := range pending {
-		if err := s.sendDesktopNotification(ctx, item.Title, item.Body); err != nil {
-			diagnostics.Write("WARN", "native reminder notification failed: "+err.Error(), s.debugEnabled())
-			remaining = append(remaining, item)
-		}
-	}
-	encoded, err := json.Marshal(remaining)
-	if err != nil {
-		diagnostics.Write("ERROR", "encode pending native notifications: "+err.Error(), s.debugEnabled())
-		return
-	}
-	if err := s.app.SetAppSetting(ctx, pendingNativeNotificationsSetting, string(encoded)); err != nil {
-		diagnostics.Write("ERROR", "save pending native notifications: "+err.Error(), s.debugEnabled())
+	if err := s.app.SetAppSetting(ctx, pendingNativeNotificationsSetting, "[]"); err != nil {
+		diagnostics.Write("ERROR", "clear migrated native notification queue: "+err.Error(), s.debugEnabled())
 	}
 }
 
+// deliverPendingNativeNotifications records attempt, success and failure for each inbox notification.
+// A stale 'delivering' lease is retried after one minute if the server stopped during delivery.
+func (s *Server) deliverPendingNativeNotifications(ctx context.Context) {
+	s.migrateLegacyNativeNotificationQueue(ctx)
+	pending, err := s.app.ListDesktopNotificationsPending(ctx, 200)
+	if err != nil {
+		diagnostics.Write("WARN", "load native notification queue: "+err.Error(), s.debugEnabled())
+		return
+	}
+	for _, item := range pending {
+		if ctx.Err() != nil {
+			return
+		}
+		attemptedAt := time.Now().UTC()
+		if err := s.app.BeginDesktopNotificationDelivery(ctx, item.ID, attemptedAt); err != nil {
+			diagnostics.Write("WARN", "begin native notification delivery: "+err.Error(), s.debugEnabled())
+			continue
+		}
+		title := compactNativeNotificationText("IDIOS · "+item.Title, 100)
+		body := compactNativeNotificationText(item.Body, 400)
+		var sendErr error
+		if item.DesktopActionURL != "" && s.sendDesktopNotificationWithAction != nil {
+			sendErr = s.sendDesktopNotificationWithAction(ctx, title, body, item.DesktopActionURL)
+		} else if s.sendDesktopNotification != nil {
+			sendErr = s.sendDesktopNotification(ctx, title, body)
+		} else {
+			sendErr = fmt.Errorf("native desktop notification adapter is unavailable")
+		}
+		if sendErr != nil {
+			diagnostics.Write("WARN", "native notification delivery failed: "+sendErr.Error(), s.debugEnabled())
+			if err := s.app.FailDesktopNotificationDelivery(ctx, item.ID, sendErr.Error(), time.Now().UTC()); err != nil {
+				diagnostics.Write("ERROR", "persist native notification failure: "+err.Error(), s.debugEnabled())
+			}
+			continue
+		}
+		if err := s.app.CompleteDesktopNotificationDelivery(ctx, item.ID, time.Now().UTC()); err != nil {
+			diagnostics.Write("ERROR", "persist native notification success: "+err.Error(), s.debugEnabled())
+		}
+	}
+}
 func compactNativeNotificationText(value string, maxRunes int) string {
 	value = strings.Join(strings.Fields(value), " ")
 	runes := []rune(value)

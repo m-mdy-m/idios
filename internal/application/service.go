@@ -28,6 +28,7 @@ type Service struct {
 	*ProfileService
 	*JobsService
 	*NotificationsService
+	*SchedulerLeaseService
 	*SettingsService
 	*PlanService
 	*ShelfService
@@ -64,6 +65,7 @@ func New(store ports.Store) *Service {
 		ProfileService:          &ProfileService{store: store},
 		JobsService:             &JobsService{store: store},
 		NotificationsService:    &NotificationsService{store: store},
+		SchedulerLeaseService:   &SchedulerLeaseService{store: store},
 		SettingsService:         &SettingsService{store: store},
 		PlanService:             &PlanService{store: store},
 		ShelfService:            shelf,

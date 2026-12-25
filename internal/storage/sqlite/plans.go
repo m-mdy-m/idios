@@ -252,13 +252,14 @@ func (s *Store) SetPlanTaskDone(ctx context.Context, planID, taskID string, done
 	return planTaskFrom(row), nil
 }
 
-func (s *Store) CreatePlanReminderNotification(ctx context.Context, date, period, title, body string, at time.Time) (bool, error) {
+func (s *Store) CreatePlanReminderNotification(ctx context.Context, date, period, title, body string, at time.Time) (domain.Notification, bool, error) {
 	if at.IsZero() {
 		at = time.Now()
 	}
 	at = at.Local()
 	deliveredAt := timeText(at)
 	sent := false
+	var notification domain.Notification
 	err := s.run(ctx, func(p provider) error {
 		if _, ok, err := p.row(ctx, `SELECT id FROM plans WHERE plan_date=? LIMIT 1`, date); err != nil {
 			return err
@@ -272,7 +273,8 @@ func (s *Store) CreatePlanReminderNotification(ctx context.Context, date, period
 		if changed == 0 {
 			return nil
 		}
-		if _, err := p.changes(ctx, `INSERT INTO notifications(id,title,body,level,created_at,related_entity_type,related_entity_id) VALUES(?,?,?,?,?,?,?)`, domain.NewID(), title, body, "info", deliveredAt, "plan-date", date); err != nil {
+		notification = domain.Notification{ID: domain.NewID(), Title: title, Body: body, Level: "info", RelatedEntityType: "plan-date", RelatedEntityID: date, CreatedAt: at.UTC(), DesktopDeliveryStatus: "not_requested"}
+		if _, err := p.changes(ctx, `INSERT INTO notifications(id,title,body,level,created_at,related_entity_type,related_entity_id) VALUES(?,?,?,?,?,?,?)`, notification.ID, title, body, "info", deliveredAt, "plan-date", date); err != nil {
 			return err
 		}
 		if err := activity(ctx, p, "plan-date", date, "plan.reminder", marshalPayload(map[string]string{"period": period, "title": title})); err != nil {
@@ -281,5 +283,5 @@ func (s *Store) CreatePlanReminderNotification(ctx context.Context, date, period
 		sent = true
 		return nil
 	})
-	return sent, err
+	return notification, sent, err
 }
