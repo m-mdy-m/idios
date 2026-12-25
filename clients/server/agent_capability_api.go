@@ -80,88 +80,7 @@ func safeCapabilityAuditCSVCell(value string) string {
 }
 
 
-var capabilityAuditFilterPattern = regexp.MustCompile(`^[a-z0-9._-]{1,64}package server
-
-import (
-	"encoding/csv"
-	"encoding/json"
-	"net/http"
-	"net/url"
-	"regexp"
-	"strconv"
-	"strings"
-	"time"
-
-	"idios/internal/domain"
-)
-
-type agentCapabilityRequest struct {
-	Capability       string `json:"capability"`
-	Resource         string `json:"resource"`
-	Reason           string `json:"reason"`
-	ExpiresInSeconds int64  `json:"expires_in_seconds"`
-}
-
-const maxCapabilityAuditExportRecords = 10000
-
-var (
-	capabilityAuditSecretPattern = regexp.MustCompile(`(?i)(authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|password|secret)([[:space:]]*[:=][[:space:]]*)("[^"]*"|'[^']*'|[^[:space:]&,;]+)`)
-	capabilityAuditBearerPattern = regexp.MustCompile(`(?i)Bearer[[:space:]]+[A-Za-z0-9._~+/-]+=*`)
-	capabilityAuditURLPattern    = regexp.MustCompile(`(?i)https?://[^[:space:]"'<>]+`)
-)
-
-func redactCapabilityAuditURL(value string) string {
-	parsed, err := url.Parse(value)
-	if err != nil {
-		return value
-	}
-	parsed.User = nil
-	parsed.RawQuery = ""
-	parsed.Fragment = ""
-	return parsed.String()
-}
-
-func redactCapabilityAuditText(value string) string {
-	value = capabilityAuditURLPattern.ReplaceAllStringFunc(value, redactCapabilityAuditURL)
-	value = capabilityAuditSecretPattern.ReplaceAllString(value, `$1$2[REDACTED]`)
-	return capabilityAuditBearerPattern.ReplaceAllString(value, "Bearer [REDACTED]")
-}
-
-func redactCapabilityAuditResource(value string) string {
-	value = strings.TrimSpace(value)
-	if strings.Contains(value, "://") {
-		value = redactCapabilityAuditURL(value)
-	} else if index := strings.IndexAny(value, "?#"); index >= 0 {
-		// Query strings and fragments are not needed to identify the audited target
-		// and may contain signed URLs, tokens, or user data.
-		value = value[:index]
-	}
-	return redactCapabilityAuditText(value)
-}
-
-func redactedCapabilityAudit(items []domain.AgentCapabilityAuditEvent) []domain.AgentCapabilityAuditEvent {
-	result := append([]domain.AgentCapabilityAuditEvent(nil), items...)
-	for i := range result {
-		result[i].Resource = redactCapabilityAuditResource(result[i].Resource)
-		result[i].Reason = redactCapabilityAuditText(result[i].Reason)
-	}
-	return result
-}
-
-func safeCapabilityAuditCSVCell(value string) string {
-	trimmed := strings.TrimLeft(value, " \t\r\n")
-	if len(trimmed) == 0 {
-		return value
-	}
-	switch trimmed[0] {
-	case '=', '+', '-', '@', 9, 10, 13:
-		return "'" + value
-	default:
-		return value
-	}
-}
-
-)
+var capabilityAuditFilterPattern = regexp.MustCompile(`^[a-z0-9._-]{1,64}$`)
 
 func readCapabilityAuditFilters(w http.ResponseWriter, r *http.Request) (string, string, bool) {
 	event := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("event")))
@@ -175,8 +94,6 @@ func readCapabilityAuditFilters(w http.ResponseWriter, r *http.Request) (string,
 	}
 	return event, decision, true
 }
-
-
 
 func (s *Server) requireAgentCapabilityProfile(w http.ResponseWriter, agentID string) bool {
 	manager, err := s.aiManager()
