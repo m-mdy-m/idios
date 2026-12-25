@@ -29,6 +29,7 @@ The Web build also runs the two focused scripts, TypeScript project build and Vi
 
 ### 1. Companion visibility and job lifecycle
 
+- [ ] **NOT RUN** — In Focus Mode, select a multi-sentence passage and click **Translate** in the selection card. Confirm the quick-translation panel opens without leaving the reading session, the exact selected text is prefilled, and the target-language selector and Translate action work. Press Escape and confirm only the panel closes while the focus session and timer remain active.
 - [ ] **NOT RUN** — Open a PDF with the translation companion closed. Open the companion after the Reader has mounted and start a page translation. Confirm the page request starts without changing page or model settings.
 - [ ] **NOT RUN** — While the translation is streaming, hide/close only the companion panel. Do not close the Reader. Wait for the request to finish, reopen the companion and confirm the same result and completed state are shown.
 - [ ] **NOT RUN** — Repeat with a deliberately long page. Confirm hiding and reopening the panel does not start a second provider request or reset progress.
