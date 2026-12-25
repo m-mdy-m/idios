@@ -1,16 +1,16 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"time"
-	"context"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"idios/internal/ai"
 	"idios/internal/domain"
@@ -627,13 +627,13 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 	capsRequest.SetPathValue("id", agent.ID)
 	server.getAIAgentCapabilities(caps, capsRequest)
 	if caps.Code != http.StatusOK || !strings.Contains(caps.Body.String(), `"default_policy":"deny"`) ||
-		!strings.Contains(caps.Body.String(), ai.AgentCapabilityFilesystemWrite) {
+		!strings.Contains(caps.Body.String(), domain.AgentCapabilityFilesystemWrite) {
 		t.Fatalf("capability catalogue = %d %s", caps.Code, caps.Body.String())
 	}
 
 	check := func(resource string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]string{
-			"capability": ai.AgentCapabilityFilesystemRead,
+			"capability": domain.AgentCapabilityFilesystemRead,
 			"resource": resource,
 		})
 		request := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+agent.ID+"/capabilities/check", strings.NewReader(string(body)))
