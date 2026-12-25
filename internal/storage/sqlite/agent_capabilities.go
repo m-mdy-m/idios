@@ -35,8 +35,9 @@ func capabilityApprovalFrom(row Row) domain.AgentCapabilityApproval {
 		AgentID:    str(row, "agent_id"),
 		Capability: str(row, "capability"),
 		Resource:   str(row, "resource"),
-		Reason:     str(row, "reason"),
-		Status:     str(row, "status"),
+		Reason:          str(row, "reason"),
+		GrantTTLSeconds: i64(row["grant_ttl_seconds"]),
+		Status:          str(row, "status"),
 		CreatedAt:  parseTime(row["created_at"]),
 		DecidedAt:  ptrTime(row["decided_at"]),
 		DecidedBy:  str(row, "decided_by"),
@@ -101,13 +102,23 @@ func (s *Store) CreateAIAgentCapabilityApproval(ctx context.Context, item domain
 		item.CreatedAt = domain.Now()
 	}
 	item.CreatedAt = item.CreatedAt.UTC()
+	if item.GrantTTLSeconds == 0 {
+		item.GrantTTLSeconds = domain.DefaultAgentCapabilityGrantTTLSeconds
+	}
+	if item.GrantTTLSeconds < domain.MinAgentCapabilityGrantTTLSeconds ||
+		item.GrantTTLSeconds > domain.MaxAgentCapabilityGrantTTLSeconds {
+		return domain.AgentCapabilityApproval{}, fmt.Errorf(
+			"%w: capability grant lifetime must be between %d seconds and %d seconds",
+			domain.ErrInvalid, domain.MinAgentCapabilityGrantTTLSeconds, domain.MaxAgentCapabilityGrantTTLSeconds,
+		)
+	}
 	item.Status = "pending"
 	if item.ID == "" {
 		item.ID = domain.NewID()
 	}
 
 	err := s.run(ctx, func(p provider) error {
-		existing, ok, err := p.row(ctx, `SELECT id,agent_id,capability,resource,reason,status,created_at,decided_at,decided_by
+		existing, ok, err := p.row(ctx, `SELECT id,agent_id,capability,resource,reason,grant_ttl_seconds,status,created_at,decided_at,decided_by
 			FROM ai_agent_capability_approvals
 			WHERE agent_id=? AND capability=? AND resource=? AND status='pending'`,
 			item.AgentID, item.Capability, item.Resource)
@@ -119,9 +130,9 @@ func (s *Store) CreateAIAgentCapabilityApproval(ctx context.Context, item domain
 			return nil
 		}
 		if _, err := p.changes(ctx, `INSERT INTO ai_agent_capability_approvals
-			(id,agent_id,capability,resource,reason,status,created_at)
-			VALUES(?,?,?,?,?,'pending',?)`,
-			item.ID, item.AgentID, item.Capability, item.Resource, item.Reason, timeText(item.CreatedAt)); err != nil {
+			(id,agent_id,capability,resource,reason,grant_ttl_seconds,status,created_at)
+			VALUES(?,?,?,?,?,?, 'pending',?)`,
+			item.ID, item.AgentID, item.Capability, item.Resource, item.Reason, item.GrantTTLSeconds, timeText(item.CreatedAt)); err != nil {
 			return err
 		}
 		return appendAIAgentCapabilityAudit(ctx, p, item.AgentID, item.Capability, item.Resource,
@@ -134,7 +145,7 @@ func (s *Store) ListAIAgentCapabilityApprovals(ctx context.Context, agentID, sta
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	query := `SELECT id,agent_id,capability,resource,reason,status,created_at,decided_at,decided_by
+	query := `SELECT id,agent_id,capability,resource,reason,grant_ttl_seconds,status,created_at,decided_at,decided_by
 		FROM ai_agent_capability_approvals WHERE 1=1`
 	args := make([]any, 0, 3)
 	if agentID = strings.TrimSpace(agentID); agentID != "" {
@@ -175,7 +186,7 @@ func (s *Store) DecideAIAgentCapabilityApproval(ctx context.Context, agentID, id
 
 	var item domain.AgentCapabilityApproval
 	err := s.run(ctx, func(p provider) error {
-		row, ok, err := p.row(ctx, `SELECT id,agent_id,capability,resource,reason,status,created_at,decided_at,decided_by
+		row, ok, err := p.row(ctx, `SELECT id,agent_id,capability,resource,reason,grant_ttl_seconds,status,created_at,decided_at,decided_by
 			FROM ai_agent_capability_approvals WHERE id=? AND agent_id=?`, id, agentID)
 		if err != nil {
 			return err
@@ -204,13 +215,18 @@ func (s *Store) DecideAIAgentCapabilityApproval(ctx context.Context, agentID, id
 
 		if approve {
 			grantID := domain.NewID()
+			grantTTLSeconds := item.GrantTTLSeconds
+			if grantTTLSeconds == 0 {
+				grantTTLSeconds = domain.DefaultAgentCapabilityGrantTTLSeconds
+			}
+			grantExpiresAt := now.Add(time.Duration(grantTTLSeconds) * time.Second)
 			_, err := p.changes(ctx, `INSERT INTO ai_agent_capability_grants
 				(id,agent_id,capability,resource,granted_by,granted_at,expires_at,revoked_at)
-				VALUES(?,?,?,?,?,?,NULL,NULL)
+				VALUES(?,?,?,?,?,?,?,NULL)
 				ON CONFLICT(agent_id,capability,resource) DO UPDATE SET
 					id=excluded.id,granted_by=excluded.granted_by,granted_at=excluded.granted_at,
-					expires_at=NULL,revoked_at=NULL`,
-				grantID, item.AgentID, item.Capability, item.Resource, decidedBy, timeText(now))
+					expires_at=excluded.expires_at,revoked_at=NULL`,
+				grantID, item.AgentID, item.Capability, item.Resource, decidedBy, timeText(now), timeText(grantExpiresAt))
 			if err != nil {
 				return err
 			}
@@ -342,7 +358,7 @@ func (s *Store) CheckAIAgentCapability(ctx context.Context, agentID, capability,
 }
 
 func (s *Store) ListAIAgentCapabilityAudit(ctx context.Context, agentID string, limit int) ([]domain.AgentCapabilityAuditEvent, error) {
-	if limit < 1 || limit > 1000 {
+	if limit < 1 || limit > 10001 {
 		limit = 200
 	}
 	query := `SELECT id,agent_id,capability,resource,event,decision,reason,created_at
