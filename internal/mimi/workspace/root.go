@@ -3,8 +3,6 @@ package workspace
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -50,7 +48,6 @@ type File struct {
 	Path       string    `json:"path"`
 	Size       int64     `json:"size"`
 	ModifiedAt time.Time `json:"modified_at"`
-	SHA256     string    `json:"sha256"`
 	Content    string    `json:"content"`
 }
 
@@ -442,11 +439,9 @@ func (r *Root) Read(relative string) (File, error) {
 	if !utf8.Valid(content) || strings.IndexByte(string(content), 0) >= 0 {
 		return File{}, ErrNotText
 	}
-	sum := sha256.Sum256(content)
 	return File{
 		Path: filepath.ToSlash(clean), Size: info.Size(),
-		ModifiedAt: info.ModTime().UTC(), SHA256: hex.EncodeToString(sum[:]),
-		Content: string(content),
+		ModifiedAt: info.ModTime().UTC(), Content: string(content),
 	}, nil
 }
 
