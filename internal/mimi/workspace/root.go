@@ -15,10 +15,10 @@ import (
 )
 
 var (
-	ErrInvalidRoot  = errors.New("workspace root must be an existing absolute directory")
-	ErrPathRejected = errors.New("workspace path is outside the authorized root or is not allowed")
-	ErrNotText      = errors.New("file is not an allowed text file")
-	ErrTooLarge     = errors.New("file exceeds the workspace preview limit")
+	ErrInvalidRoot        = errors.New("workspace root must be an existing absolute directory")
+	ErrPathRejected       = errors.New("workspace path is outside the authorized root or is not allowed")
+	ErrNotText            = errors.New("file is not an allowed text file")
+	ErrTooLarge           = errors.New("file exceeds the workspace preview limit")
 	ErrInvalidSearchQuery = errors.New("workspace search query must contain 2 to 120 characters")
 )
 
@@ -26,12 +26,12 @@ const (
 	MaxPreviewBytes         = 1 << 20
 	MaxDirectoryEntries     = 500
 	MaxDirectoryScanEntries = 2000
-	MaxSearchFiles = 500
-	MaxSearchDirectories = 200
-	MaxSearchResults = 50
-	MaxSearchFileBytes = 256 << 10
-	MaxSearchTotalBytes = 32 << 20
-	MaxSearchDepth = 8
+	MaxSearchFiles          = 500
+	MaxSearchDirectories    = 200
+	MaxSearchResults        = 50
+	MaxSearchFileBytes      = 256 << 10
+	MaxSearchTotalBytes     = 32 << 20
+	MaxSearchDepth          = 8
 )
 
 type Entry struct {
@@ -299,7 +299,6 @@ func (r *Root) Read(relative string) (File, error) {
 	}, nil
 }
 
-
 func (r *Root) Search(ctx context.Context, query string) (SearchReport, error) {
 	query = strings.TrimSpace(query)
 	runes := utf8.RuneCountInString(query)
@@ -311,7 +310,7 @@ func (r *Root) Search(ctx context.Context, query string) (SearchReport, error) {
 	}
 
 	report := SearchReport{
-		Query: query,
+		Query:   query,
 		Results: make([]SearchResult, 0, MaxSearchResults),
 	}
 	needle := strings.ToLower(query)
