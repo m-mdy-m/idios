@@ -24,7 +24,7 @@ assert.ok(!renderer.includes('dangerouslySetInnerHTML'), 'model output must neve
 assert.ok(/<GlobalMimiMarkdown\s+content=\{message\.content\}\s*\/>/.test(companion), 'assistant answers must use the safe Markdown renderer');
 assert.ok(companion.includes("streamEvent.type === 'reasoning_summary'"), 'only explicitly typed progress summaries may enter the progress disclosure');
 assert.ok(companion.includes('safeProgressSummary') && companion.includes('MODEL_PROTOCOL_MARKERS'), 'provider progress summaries must be sanitized before display');
-const protocolSource = companion.match(/const MODEL_PROTOCOL_MARKERS = \/(.+)\/i)?.[1];
+const protocolSource = companion.match(/const MODEL_PROTOCOL_MARKERS = \/(.+)\/i;/)?.[1];
 assert.ok(protocolSource, 'progress-summary sanitization must declare its model-protocol matcher');
 const protocolMarker = new RegExp(protocolSource, 'i');
 for (const token of ['3<param/', '2</function>', '<think>', '<|im_start|>', '[TOOL_CALLS]']) {
