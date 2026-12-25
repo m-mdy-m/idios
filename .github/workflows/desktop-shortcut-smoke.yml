@@ -37,6 +37,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: desktop-shortcut-smoke-${{ github.event.pull_request.number || github.ref }}
@@ -172,6 +173,7 @@ jobs:
         with:
           name: idios-desktop-${{ matrix.target }}
           path: artifacts/${{ matrix.target }}
+          github-token: ${{ github.token }}
 
       - name: Test downloaded Linux/macOS artifacts
         if: runner.os != 'Windows'
