@@ -22,7 +22,7 @@ IDIOS is a local workspace for learning and development. You can use it from the
 | Add books, filter your library, and read PDFs | [Shelf guide](user/shelf.md) |
 | Add AI providers and refresh one provider's models | [AI guide](user/ai.md) |
 | Configure agents, assign skills, and keep local agent memories | [Agents workspace](user/agents.md) |
-| Create plans, reminders, and scheduled jobs | [Plans and jobs](user/plans-and-jobs.md) |
+| Create plans, reminders, and scheduled jobs | [Plans and jobs](user/plans-and-jobs.md) |\n| Keep the local server running while the browser is closed | [Resident service](user/daemon.md) |
 | Change settings and back up your data | [Settings and data](user/settings-and-data.md) |
 | Use IDIOS from a terminal | [CLI guide](user/cli.md) |
 | Fix a common setup or runtime problem | [Troubleshooting](user/troubleshooting.md) |

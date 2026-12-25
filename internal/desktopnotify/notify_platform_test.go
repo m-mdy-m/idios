@@ -142,9 +142,13 @@ func TestMacOSCommandPlanPreservesQuotedNotificationText(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := plan.args[1]
-	for _, expected := range []string{`display notification "A \"quoted\" reminder"`, `with title "IDIOS \"Desk\""}`} {
-		if !strings.Contains(script, expected) {
-			t.Fatalf("AppleScript %q does not contain properly escaped %q", script, expected)
+	expected := []string{
+		"display notification \"A \\\"quoted\\\" reminder\"",
+		"with title \"IDIOS \\\"Desk\\\"\"",
+	}
+	for _, snippet := range expected {
+		if !strings.Contains(script, snippet) {
+			t.Fatalf("AppleScript %q does not contain properly escaped %q", script, snippet)
 		}
 	}
 }
