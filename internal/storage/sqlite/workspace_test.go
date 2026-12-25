@@ -445,23 +445,35 @@ func TestProjectRepositoryLinksPersistPrimaryRolesAndEnterMainGraph(t *testing.T
 func TestRepositoryFileMetadataDoesNotReturnContentUntilExplicitRead(t *testing.T) {
 	ctx := context.Background()
 	store, err := OpenStore(filepath.Join(t.TempDir(), "repository-file-metadata.sqlite3"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 
 	repo, err := store.CreateRepository(ctx, "privacy-check", "Metadata-only repository picker")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	const content = "private local source text that must not be returned by the listing endpoint"
-	if _, err := store.SaveRepositoryFile(ctx, repo.ID, "src/private.txt", content); err != nil { t.Fatal(err) }
+	if _, err := store.SaveRepositoryFile(ctx, repo.ID, "src/private.txt", content); err != nil {
+		t.Fatal(err)
+	}
 
 	metadata, err := store.ListRepositoryFileMetadata(ctx, repo.ID)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(metadata) != 1 || metadata[0].Path != "src/private.txt" || metadata[0].Size != int64(len(content)) {
 		t.Fatalf("metadata = %+v; want path and byte size only", metadata)
 	}
 
 	file, err := store.GetRepositoryFile(ctx, repo.ID, "src/private.txt")
-	if err != nil { t.Fatal(err) }
-	if file.Content != content { t.Fatalf("explicit file read = %q", file.Content) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.Content != content {
+		t.Fatalf("explicit file read = %q", file.Content)
+	}
 
 	if _, err := store.GetRepositoryFile(ctx, repo.ID, "../outside.txt"); err == nil {
 		t.Fatal("explicit file read accepted a path outside the repository")
