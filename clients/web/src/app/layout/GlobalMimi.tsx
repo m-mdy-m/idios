@@ -370,7 +370,7 @@ export function GlobalMimi() {
       setBusy(false);
       setStreamingMessageID('');
       setMessages((current) => current.map((message) => message.id === assistantMessage.id
-        ? { ...message, content: streamedContent, reasoning: streamedReasoning }
+        ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH), reasoning: streamedReasoning.slice(0, MAX_MESSAGE_LENGTH) }
         : message));
     }
   }
