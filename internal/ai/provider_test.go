@@ -209,9 +209,9 @@ func TestOllamaStreamCancellationTakesPrecedenceOverGenericReadError(t *testing.
 
 func TestOllamaStreamEventsSeparateReasoningFromAnswer(t *testing.T) {
 	body := io.NopCloser(strings.NewReader(
-		"{\"message\":{\"thinking\":\"I will compare the two concepts.\",\"content\":\"\"}}\\n" +
-			"{\"message\":{\"thinking\":\" The distinction is important.\",\"content\":\"They are not equivalent.\"}}\\n" +
-			"{\"done\":true}\\n",
+		"{\"message\":{\"thinking\":\"I will compare the two concepts.\",\"content\":\"\"}}\n" +
+			"{\"message\":{\"thinking\":\" The distinction is important.\",\"content\":\"They are not equivalent.\"}}\n" +
+			"{\"done\":true}\n",
 	))
 	provider := newOllamaStreamTestProvider(body)
 	var events []ProviderStreamEvent
