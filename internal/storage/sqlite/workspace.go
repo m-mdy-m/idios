@@ -742,18 +742,20 @@ func (s *Store) BeginDesktopNotificationDelivery(ctx context.Context, id string,
 		at = time.Now().UTC()
 	}
 	at = at.UTC()
+	leaseCutoff := timeText(at.Add(-time.Minute))
 	changed, err := s.p().changes(ctx, `UPDATE notifications SET desktop_delivery_status='delivering',
 		desktop_delivery_attempts=desktop_delivery_attempts+1,desktop_delivery_error='',desktop_delivery_updated_at=?
-		WHERE id=? AND desktop_delivery_status<>'delivered'`, timeText(at), id)
+		WHERE id=? AND (desktop_delivery_status IN ('pending','failed')
+			OR (desktop_delivery_status='delivering' AND (desktop_delivery_updated_at IS NULL OR desktop_delivery_updated_at<=?)))`, timeText(at), id, leaseCutoff)
 	if err != nil {
 		return err
 	}
 	if changed == 0 {
-		if row, ok, readErr := s.p().row(ctx, `SELECT id FROM notifications WHERE id=? AND desktop_delivery_status='delivered'`, id); readErr != nil {
+		if row, ok, readErr := s.p().row(ctx, `SELECT desktop_delivery_status FROM notifications WHERE id=?`, id); readErr != nil {
 			return readErr
 		} else if ok {
-			_ = row
-			return nil
+			if str(row, "desktop_delivery_status") == "delivered" { return nil }
+			return fmt.Errorf("%w: notification %q already has an active desktop delivery lease", domain.ErrInvalidTransition, id)
 		}
 		return fmt.Errorf("%w: notification %q", domain.ErrNotFound, id)
 	}
