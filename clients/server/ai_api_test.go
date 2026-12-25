@@ -280,7 +280,7 @@ func TestAIChatStreamDeliversProviderTranslationDeltas(t *testing.T) {
 		if err != nil {
 			return
 		}
-		_, _ = fmt.Fprintf(w, "data: %s\\n\\n", reasoningPayload)
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", reasoningPayload)
 		flusher.Flush()
 		for _, delta := range []string{
 			`{"translation":"سرعنوان‌های بخش‌ها،`,
