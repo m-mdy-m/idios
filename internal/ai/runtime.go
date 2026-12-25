@@ -1997,6 +1997,23 @@ func (m *Manager) UpdateAgentMemory(id, content string) (AgentMemory, error) {
 	return AgentMemory{}, &Error{Code: "invalid_request", Message: "Agent memory note was not found"}
 }
 
+// ClearAgentMemories removes legacy JSON-backed notes after they have been migrated to
+// the workspace database. It restores the in-memory slice if the state-file update fails.
+func (m *Manager) ClearAgentMemories() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.state.AgentMemories) == 0 {
+		return nil
+	}
+	previous := m.state.AgentMemories
+	m.state.AgentMemories = nil
+	if err := m.persistLocked(); err != nil {
+		m.state.AgentMemories = previous
+		return err
+	}
+	return nil
+}
+
 func (m *Manager) DeleteAgentMemory(id string) error {
 	id = strings.TrimSpace(id)
 	if id == "" {
