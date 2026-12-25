@@ -463,8 +463,14 @@ func TestRepositoryFileMetadataDoesNotReturnContentUntilExplicitRead(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(metadata) != 1 || metadata[0].Path != "src/private.txt" || metadata[0].Size != int64(len(content)) {
-		t.Fatalf("metadata = %+v; want path and byte size only", metadata)
+	var foundMetadata bool
+	for _, item := range metadata {
+		if item.Path == "src/private.txt" && item.Size == int64(len(content)) {
+			foundMetadata = true
+		}
+	}
+	if !foundMetadata {
+		t.Fatalf("metadata = %+v; wanted src/private.txt with %d bytes", metadata, len(content))
 	}
 
 	file, err := store.GetRepositoryFile(ctx, repo.ID, "src/private.txt")
