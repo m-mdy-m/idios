@@ -67,12 +67,12 @@ func redactedCapabilityAudit(items []domain.AgentCapabilityAuditEvent) []domain.
 }
 
 func safeCapabilityAuditCSVCell(value string) string {
-	trimmed := strings.TrimLeft(value, " ")
+	trimmed := strings.TrimLeft(value, " \t\r\n")
 	if len(trimmed) == 0 {
 		return value
 	}
 	switch trimmed[0] {
-	case '=', '+', '-', '@', 9, 13:
+	case '=', '+', '-', '@', 9, 10, 13:
 		return "'" + value
 	default:
 		return value
@@ -149,12 +149,12 @@ func redactedCapabilityAudit(items []domain.AgentCapabilityAuditEvent) []domain.
 }
 
 func safeCapabilityAuditCSVCell(value string) string {
-	trimmed := strings.TrimLeft(value, " ")
+	trimmed := strings.TrimLeft(value, " \t\r\n")
 	if len(trimmed) == 0 {
 		return value
 	}
 	switch trimmed[0] {
-	case '=', '+', '-', '@', 9, 13:
+	case '=', '+', '-', '@', 9, 10, 13:
 		return "'" + value
 	default:
 		return value
@@ -468,8 +468,6 @@ func (s *Server) exportAIAgentCapabilityAudit(w http.ResponseWriter, r *http.Req
 	items = redactedCapabilityAudit(items)
 
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("X-IDIOS-Audit-Records", strconv.Itoa(len(items)))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-IDIOS-Audit-Records", strconv.Itoa(len(items)))
 	if truncated {
