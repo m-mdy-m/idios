@@ -59,8 +59,8 @@ func TestSchedulerStartupProcessesDueJobAndSendsNativeNotificationOnce(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(inbox) != 1 || inbox[0].Title != job.Name {
-		t.Fatalf("durable inbox entry = %#v, want one entry for %q", inbox, job.Name)
+	if len(inbox) != 1 || inbox[0].Title != job.Name || inbox[0].DesktopDeliveryStatus != "delivered" || inbox[0].DesktopDeliveryAttempts != 1 || inbox[0].DesktopDeliveredAt == nil {
+		t.Fatalf("durable inbox entry/delivery state = %#v, want one delivered entry for %q", inbox, job.Name)
 	}
 
 	// The completed one-time job must not be emitted again on the next scheduler pass.
@@ -193,9 +193,9 @@ func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 	}
 	first.processSchedulerTick(ctx, time.Now())
 
-	persisted, err := first.app.GetAppSetting(ctx, pendingNativeNotificationsSetting)
-	if err != nil || persisted == "" {
-		t.Fatalf("failed notification was not persisted for retry: value=%q err=%v", persisted, err)
+	failed, err := store.ListNotifications(ctx, 20)
+	if err != nil || len(failed) != 1 || failed[0].DesktopDeliveryStatus != "failed" || failed[0].DesktopDeliveryAttempts != 1 || failed[0].DesktopDeliveryError == "" {
+		t.Fatalf("failed notification state was not persisted: items=%+v err=%v", failed, err)
 	}
 
 	// A fresh Server instance simulates a service restart while sharing the same SQLite DB.
@@ -212,8 +212,8 @@ func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 	if delivered != 1 {
 		t.Fatalf("retried native deliveries = %d, want 1", delivered)
 	}
-	persisted, err = second.app.GetAppSetting(ctx, pendingNativeNotificationsSetting)
-	if err != nil || persisted != "[]" {
-		t.Fatalf("successful retry did not clear pending outbox: value=%q err=%v", persisted, err)
+	deliveredState, err := store.ListNotifications(ctx, 20)
+	if err != nil || len(deliveredState) != 1 || deliveredState[0].DesktopDeliveryStatus != "delivered" || deliveredState[0].DesktopDeliveryAttempts != 2 || deliveredState[0].DesktopDeliveredAt == nil {
+		t.Fatalf("successful retry state = %+v err=%v; want delivered after two attempts", deliveredState, err)
 	}
 }
