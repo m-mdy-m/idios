@@ -1114,7 +1114,7 @@ func (p *ollamaProvider) StreamEvents(ctx context.Context, input GenerateRequest
 		}
 		var chunk struct {
 			Message struct {
-				Content  string `json:"content"`
+				Content string `json:"content"`
 			} `json:"message"`
 			Done  bool   `json:"done"`
 			Error string `json:"error"`
