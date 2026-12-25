@@ -3233,7 +3233,12 @@ func ensureRequiredDiscussionSourceMarker(content string, passages []ContextPass
 	if trimmed == "" || len(passages) != 1 || sourceMarker.MatchString(trimmed) || incompleteDiscussionResponse(trimmed) {
 		return content
 	}
-	requiresMarker := agentID == "evidence-auditor" || (agentID == "discussion-chair" && finalTurn)
+	// With exactly one supplied passage, the exact source marker is unambiguous.
+	// Add it when any role makes a text-specific claim but omits the citation;
+	// transparent limitations and pure peer-logic critiques remain untouched.
+	requiresMarker := discussionAnswerNeedsCitation(trimmed) ||
+		agentID == "evidence-auditor" ||
+		(agentID == "discussion-chair" && finalTurn)
 	if agentID == "reader" && !evidenceLimitationCue.MatchString(trimmed) {
 		requiresMarker = true
 	}
