@@ -201,7 +201,7 @@ func TestMimiWorkspaceRevocationWaitsForActiveRead(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("revoke status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	if _, err := s.withMimiWorkspace(func(_ *workspace.Root) error { return nil }); !errors.Is(err, errMimiWorkspaceNotConfigured) {
+	if err := s.withMimiWorkspace(func(_ *workspace.Root) error { return nil }); !errors.Is(err, errMimiWorkspaceNotConfigured) {
 		t.Fatalf("workspace access after revoke error = %v, want not configured", err)
 	}
 }
