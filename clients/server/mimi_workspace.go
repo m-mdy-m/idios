@@ -201,12 +201,6 @@ func workspaceRequestError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "that path is outside the selected workspace or is not allowed"})
 	case errors.Is(err, workspace.ErrNotText):
 		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "only supported text files can be previewed"})
-	case errors.Is(err, workspace.ErrWriteConfirmationRequired):
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "explicit confirmation is required before writing a workspace file"})
-	case errors.Is(err, workspace.ErrWriteConflict):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "the file changed after it was reviewed; reopen it and review the latest version"})
-	case errors.Is(err, workspace.ErrWriteTooLarge):
-		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file content is too large (1 MiB maximum)"})
 	case errors.Is(err, workspace.ErrTooLarge):
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file is too large to preview (1 MiB maximum)"})
 	case errors.Is(err, os.ErrNotExist):
@@ -263,27 +257,4 @@ func (s *Server) searchMimiWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, report)
-}
-
-func (s *Server) writeMimiWorkspaceFile(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Path           string `json:"path"`
-		Content        string `json:"content"`
-		ExpectedSHA256 string `json:"expected_sha256"`
-		ConfirmWrite   bool   `json:"confirm_write"`
-	}
-	if !decodeJSON(w, r, &input) {
-		return
-	}
-	var result workspace.WriteResult
-	err := s.withMimiWorkspace(func(root *workspace.Root) error {
-		var err error
-		result, err = root.Write(input.Path, input.Content, input.ExpectedSHA256, input.ConfirmWrite)
-		return err
-	})
-	if err != nil {
-		workspaceRequestError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
 }
