@@ -207,3 +207,52 @@ func TestMimiWorkspaceRevocationWaitsForActiveRead(t *testing.T) {
 	}
 }
 
+
+func TestGenericSettingsSaveCannotChangeMimiWorkspaceGrant(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("IDIOS_CONFIG", configPath)
+	originalRoot := filepath.Join(t.TempDir(), "original")
+	otherRoot := filepath.Join(t.TempDir(), "other")
+	if err := os.Mkdir(originalRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(otherRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.DefaultAppConfig()
+	cfg.Mimi = config.MimiWorkspaceConfig{Root: originalRoot, Name: "Personal", ReadEnabled: true}
+	if err := config.SaveAppConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{cfg: cfg}
+
+	for _, attemptedGrant := range []config.MimiWorkspaceConfig{
+		{},
+		{Root: otherRoot, Name: "Injected", ReadEnabled: true},
+	} {
+		stalePayload := cfg
+		stalePayload.Mimi = attemptedGrant
+		body, err := json.Marshal(map[string]any{"config": stalePayload})
+		if err != nil {
+			t.Fatal(err)
+		}
+		response := httptest.NewRecorder()
+		s.updateConfig(response, httptest.NewRequest(http.MethodPut, "/api/config", bytes.NewReader(body)))
+		if response.Code != http.StatusOK {
+			t.Fatalf("generic settings update status = %d, body = %s", response.Code, response.Body.String())
+		}
+		if got := s.mimiWorkspaceConfig(); got != cfg.Mimi {
+			t.Fatalf("generic settings save changed the Mimi grant: got %+v, want %+v", got, cfg.Mimi)
+		}
+		loaded, err := config.LoadAppConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loaded.Mimi != cfg.Mimi {
+			t.Fatalf("persisted Mimi grant = %+v, want %+v", loaded.Mimi, cfg.Mimi)
+		}
+		cfg = loaded
+	}
+}
+
