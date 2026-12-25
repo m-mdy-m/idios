@@ -844,6 +844,22 @@ func TestBookDiscussionKeepsRepairedUncitedContributionWithWarning(t *testing.T)
 	t.Fatal("discussion did not complete before the test deadline")
 }
 
+func TestDiscussionFailureWarningIsNotSuppressedByReaderPause(t *testing.T) {
+	failed := []AgentContribution{{AgentID: "evidence-auditor", Status: "failed"}}
+	if !discussionNeedsIncompleteTurnWarning(5, 6, failed, true) {
+		t.Fatal("a reader-input pause hid an already failed specialist turn")
+	}
+	if discussionNeedsIncompleteTurnWarning(5, 6, nil, true) {
+		t.Fatal("a reader-input pause alone should not be reported as a failed agent turn")
+	}
+	if !discussionNeedsIncompleteTurnWarning(5, 6, nil, false) {
+		t.Fatal("an incomplete discussion without a reader pause should be surfaced")
+	}
+	if discussionNeedsIncompleteTurnWarning(6, 6, nil, false) {
+		t.Fatal("a fully successful discussion should not report an incomplete-turn warning")
+	}
+}
+
 func TestIncompleteDiscussionResponseDetectsDanglingListItem(t *testing.T) {
 	if !incompleteDiscussionResponse("Claim: fairness matters.\n1. First item\n3.") {
 		t.Fatal("expected a dangling numbered item to be treated as incomplete")
