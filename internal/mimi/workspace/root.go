@@ -74,6 +74,7 @@ type searchDirectory struct {
 type Root struct {
 	path string
 	root *os.Root
+	info os.FileInfo
 }
 
 func Open(path string) (*Root, error) {
@@ -111,7 +112,7 @@ func openRoot(path string, requireCanonical bool) (*Root, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open authorized workspace: %w", err)
 	}
-	return &Root{path: canonical, root: root}, nil
+	return &Root{path: canonical, root: root, info: info}, nil
 }
 
 func samePath(a, b string) bool {
@@ -124,6 +125,24 @@ func samePath(a, b string) bool {
 }
 
 func (r *Root) Path() string { return r.path }
+
+// ValidateCanonical verifies that the granted path still resolves to the same
+// directory object opened by this Root. This catches symlink/junction swaps and
+// replacement of the directory while the open handle remains pinned.
+func (r *Root) ValidateCanonical() error {
+	if r == nil || r.root == nil || r.info == nil {
+		return ErrInvalidRoot
+	}
+	resolved, err := filepath.EvalSymlinks(r.path)
+	if err != nil || !samePath(r.path, resolved) {
+		return fmt.Errorf("%w: configured workspace path changed", ErrInvalidRoot)
+	}
+	current, err := os.Stat(r.path)
+	if err != nil || !current.IsDir() || !os.SameFile(r.info, current) {
+		return fmt.Errorf("%w: configured workspace directory was replaced", ErrInvalidRoot)
+	}
+	return nil
+}
 
 func (r *Root) Close() error {
 	if r == nil || r.root == nil {
