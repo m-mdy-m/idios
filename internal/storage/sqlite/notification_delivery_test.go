@@ -108,7 +108,7 @@ func TestInterruptedDesktopDeliveryBecomesRetryableAfterLeaseExpires(t *testing.
 		t.Fatal(err)
 	}
 
-	started := time.Now().UTC().Add(-3 * time.Minute)
+	started := time.Now().UTC().Add(2 * time.Second)
 	if err := store.BeginDesktopNotificationDelivery(ctx, item.ID, started); err != nil {
 		t.Fatal(err)
 	}
