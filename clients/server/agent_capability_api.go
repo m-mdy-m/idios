@@ -1,8 +1,11 @@
 package server
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -10,9 +13,59 @@ import (
 )
 
 type agentCapabilityRequest struct {
-	Capability string `json:"capability"`
-	Resource   string `json:"resource"`
-	Reason     string `json:"reason"`
+	Capability       string `json:"capability"`
+	Resource         string `json:"resource"`
+	Reason           string `json:"reason"`
+	ExpiresInSeconds int64  `json:"expires_in_seconds"`
+}
+
+const maxCapabilityAuditExportRecords = 10000
+
+var (
+	capabilityAuditSecretPattern = regexp.MustCompile(`(?i)(authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|password|secret)([ \\t]*[:=][ \\t]*)("[^"]*"|'[^']*'|[^[:space:]&,;]+)`)
+	capabilityAuditBearerPattern = regexp.MustCompile(`(?i)\\bBearer[ \\t]+[A-Za-z0-9._~+/-]+=*`)
+)
+
+func redactCapabilityAuditText(value string) string {
+	value = capabilityAuditSecretPattern.ReplaceAllString(value, `$1$2[REDACTED]`)
+	return capabilityAuditBearerPattern.ReplaceAllString(value, "Bearer [REDACTED]")
+}
+
+func redactCapabilityAuditResource(value string) string {
+	value = strings.TrimSpace(value)
+	if strings.Contains(value, "://") {
+		if parsed, err := url.Parse(value); err == nil {
+			parsed.User = nil
+			parsed.RawQuery = ""
+			parsed.Fragment = ""
+			value = parsed.String()
+		}
+	} else if index := strings.IndexAny(value, "?#"); index >= 0 {
+		// Query strings and fragments are not needed to identify the audited target
+		// and may contain signed URLs, tokens, or user data.
+		value = value[:index]
+	}
+	return redactCapabilityAuditText(value)
+}
+
+func redactedCapabilityAudit(items []domain.AgentCapabilityAuditEvent) []domain.AgentCapabilityAuditEvent {
+	result := append([]domain.AgentCapabilityAuditEvent(nil), items...)
+	for i := range result {
+		result[i].Resource = redactCapabilityAuditResource(result[i].Resource)
+		result[i].Reason = redactCapabilityAuditText(result[i].Reason)
+	}
+	return result
+}
+
+func safeCapabilityAuditCSVCell(value string) string {
+	value = strings.TrimLeft(value, " \\t\\r\\n")
+	if value == "" {
+		return value
+	}
+	if strings.ContainsRune("=+-@\\t\\r", rune(value[0])) {
+		return "'" + value
+	}
+	return value
 }
 
 func (s *Server) requireAgentCapabilityProfile(w http.ResponseWriter, agentID string) bool {
@@ -106,8 +159,19 @@ func (s *Server) createAIAgentCapabilityApproval(w http.ResponseWriter, r *http.
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI workspace storage could not be opened"})
 		return
 	}
+	ttlSeconds := input.ExpiresInSeconds
+	if ttlSeconds == 0 {
+		ttlSeconds = domain.DefaultAgentCapabilityGrantTTLSeconds
+	}
+	if ttlSeconds < domain.MinAgentCapabilityGrantTTLSeconds || ttlSeconds > domain.MaxAgentCapabilityGrantTTLSeconds {
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": "Grant lifetime must be between 60 seconds and 30 days",
+		})
+		return
+	}
 	item, err := store.CreateAIAgentCapabilityApproval(r.Context(), domain.AgentCapabilityApproval{
-		AgentID: agentID, Capability: input.Capability, Resource: input.Resource, Reason: input.Reason,
+		AgentID: agentID, Capability: input.Capability, Resource: input.Resource,
+		Reason: input.Reason, GrantTTLSeconds: ttlSeconds,
 	})
 	if err != nil {
 		writeError(w, err)
@@ -216,3 +280,68 @@ func (s *Server) listAIAgentCapabilityAudit(w http.ResponseWriter, r *http.Reque
 	}
 	writeJSON(w, http.StatusOK, items)
 }
+
+
+func (s *Server) exportAIAgentCapabilityAudit(w http.ResponseWriter, r *http.Request) {
+	agentID := r.PathValue("id")
+	if !s.requireAgentCapabilityProfile(w, agentID) {
+		return
+	}
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "" {
+		format = "json"
+	}
+	if format != "json" && format != "csv" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "format must be json or csv"})
+		return
+	}
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI workspace storage could not be opened"})
+		return
+	}
+	items, err := store.ListAIAgentCapabilityAudit(r.Context(), agentID, maxCapabilityAuditExportRecords+1)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	truncated := len(items) > maxCapabilityAuditExportRecords
+	if truncated {
+		items = items[:maxCapabilityAuditExportRecords]
+	}
+	items = redactedCapabilityAudit(items)
+
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-IDIOS-Audit-Records", strconv.Itoa(len(items)))
+	if truncated {
+		w.Header().Set("X-IDIOS-Audit-Truncated", "true")
+	}
+	if format == "csv" {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="agent-capability-audit.csv"`)
+		writer := csv.NewWriter(w)
+		if err := writer.Write([]string{"id", "agent_id", "capability", "resource", "event", "decision", "reason", "created_at"}); err != nil {
+			return
+		}
+		for _, item := range items {
+			record := []string{
+				item.ID, item.AgentID, item.Capability, item.Resource,
+				item.Event, item.Decision, item.Reason, item.CreatedAt.UTC().Format(time.RFC3339Nano),
+			}
+			for i := range record {
+				record[i] = safeCapabilityAuditCSVCell(record[i])
+			}
+			if err := writer.Write(record); err != nil {
+				return
+			}
+		}
+		writer.Flush()
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="agent-capability-audit.json"`)
+	_ = json.NewEncoder(w).Encode(items)
+}
+
