@@ -86,6 +86,81 @@ function createMessage(role: MimiMessage['role'], content: string): MimiMessage 
   };
 }
 
+async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: string }> {
+  const status = await api.aiStatus();
+  // Mimi is privacy-sensitive: local-first/offline policies must never be bypassed.
+  // Cloud-first is an explicit runtime policy choice, so its configured route remains usable.
+  const localOnly = status.mode !== 'cloud-first';
+  const providers = status.providers.filter((provider) => provider.enabled && (!localOnly || provider.local || provider.type === 'ollama'));
+  if (!providers.length) {
+    throw new Error('Mimi needs an enabled AI provider allowed by the current runtime privacy policy. Open Settings → AI Runtime and configure a provider that matches the selected policy.');
+  }
+
+  const refreshedModels = new Map<string, typeof status.models>();
+  const refreshFailures: string[] = [];
+  const routeRefs = [...new Set([
+    status.resource_limits.task_models?.chat,
+    status.default_model,
+  ].map((value) => (value || '').trim()).filter(Boolean))];
+  for (const routeRef of routeRefs) {
+    const separator = routeRef.indexOf('/');
+    if (separator <= 0 || separator === routeRef.length - 1) continue;
+    const providerID = routeRef.slice(0, separator);
+    const modelID = routeRef.slice(separator + 1);
+    const provider = providers.find((item) => item.id === providerID);
+    if (!provider) continue;
+    try {
+      const refreshed = await api.refreshAIModels(providerID);
+      refreshedModels.set(providerID, refreshed.models);
+      const model = refreshed.models.find((item) => item.id === modelID && item.availability !== 'unavailable' && item.availability !== 'blocked');
+      if (model) return { provider_id: providerID, model: modelID };
+    } catch (refreshError) {
+      refreshedModels.set(providerID, []);
+      refreshFailures.push(providerID);
+      console.warn('Mimi model catalogue refresh failed', providerID, refreshError);
+      // Continue to other configured providers; never trust a stale default blindly.
+    }
+  }
+
+  // Resolve the explicitly configured chat route first, followed by the general
+  // default-model provider. This keeps the common path to one catalogue refresh.
+  const preferredProviderOrder = new Map<string, number>(
+    routeRefs.map((routeRef, index) => [routeRef.slice(0, routeRef.indexOf('/')), index] as const),
+  );
+  const orderedProviders = [...providers].sort((a, b) => {
+    const aOrder = preferredProviderOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+    const bOrder = preferredProviderOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+    return aOrder - bOrder
+      || Number(Boolean(b.default_model)) - Number(Boolean(a.default_model))
+      || a.id.localeCompare(b.id);
+  });
+
+  for (const provider of orderedProviders) {
+    let models = refreshedModels.get(provider.id) ?? status.models.filter((item) => item.provider_id === provider.id);
+    const preferred = (provider.default_model || '').trim();
+    if (!refreshedModels.has(provider.id) && (preferred || !models.length)) {
+      try {
+        const refreshed = await api.refreshAIModels(provider.id);
+        models = refreshed.models;
+        refreshedModels.set(provider.id, models);
+      } catch (refreshError) {
+        refreshFailures.push(provider.id);
+        console.warn('Mimi model catalogue refresh failed', provider.id, refreshError);
+        continue;
+      }
+    }
+    const selected = models.find((item) => item.id === preferred && item.availability !== 'unavailable' && item.availability !== 'blocked')
+      || models.find((item) => item.availability === 'available')
+      || models.find((item) => item.availability !== 'unavailable' && item.availability !== 'blocked');
+    if (selected) return { provider_id: provider.id, model: selected.id };
+  }
+
+  const refreshHint = refreshFailures.length
+    ? ` Model catalogue refresh failed for: ${[...new Set(refreshFailures)].join(', ')}.`
+    : '';
+  throw new Error(`Mimi could not find a usable model under the current AI Runtime policy.${refreshHint} Refresh the model catalogue in Settings → AI Runtime and test a model before chatting.`);
+}
+
 function moduleLabel(pathname: string): string {
   if (pathname === '/') return 'Overview';
   const labels: Array<[string, string]> = [
@@ -226,7 +301,11 @@ export function GlobalMimi() {
     setBusy(true);
 
     try {
+      // Resolve an exact, currently catalogued local model instead of relying on a stale global default.
+      const route = await resolveMimiModelRoute();
       const response = await api.aiChat({
+        ...route,
+        task: 'chat',
         privacy_sensitive: true,
         reasoning_effort: 'medium',
         max_tokens: 1400,

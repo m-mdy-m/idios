@@ -13,6 +13,12 @@ const [app, shell, companion, context, api] = await Promise.all([
 assert.ok(app.includes("import { GlobalMimi } from '@/app/layout/GlobalMimi'"), 'Mimi must be mounted by the application root');
 assert.ok(app.includes('<GlobalMimi />'), 'Mimi must render outside the workspace shell');
 assert.ok(companion.includes("location.pathname.endsWith('/read')"), 'the page-aware Shelf reader companion must not be duplicated');
+assert.ok(companion.includes('resolveMimiModelRoute'), 'global Mimi must resolve an exact local model from the provider catalogue');
+assert.ok(companion.includes('...route'), 'global Mimi must send an explicit provider/model route');
+assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
+assert.ok(companion.includes('preferredProviderOrder'), 'global Mimi must try the explicitly configured chat provider before fallback providers');
+assert.ok(companion.includes("console.warn('Mimi model catalogue refresh failed'"), 'global Mimi must leave refresh failures observable for diagnostics');
+assert.ok(companion.includes("task: 'chat'"), 'global Mimi must respect the configured chat task model route');
 assert.ok(!shell.includes('GlobalMimi'), 'Mimi must not be mounted a second time inside AppShell');
 
 for (const item of [
