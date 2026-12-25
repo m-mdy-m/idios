@@ -1,6 +1,6 @@
 # Mimi Workbench architecture
 
-Status: first workspace milestone implemented as an explicit, read-only local folder grant and bounded file explorer. Agent execution, file mutation, terminal commands, and Nodecode RPC are intentionally not enabled yet.
+Status: first workspace milestone implemented as an explicit, read-only local folder grant, bounded explorer, preview, and recursive text search. The Nodecode RPC contract has been evaluated and prototyped behind a mandatory sandbox interface, but no real sandbox launcher is shipped and model-driven Nodecode sessions are not enabled. Agent execution, file mutation, terminal commands, and Git mutations remain disabled.
 
 ## Product intent
 
@@ -13,15 +13,14 @@ This is not only a vector-search or passive-RAG folder. Files remain user-owned 
 The current milestone provides:
 
 - An explicit folder grant stored in the local IDIOS configuration.
-- A read-only filesystem API and a Mimi Workbench file explorer.
-- Per-request opening of the canonical root through Go's `os.Root`, so operations stay inside the selected directory even when path components are symlinks.
-- Rejection of absolute/relative traversal, hidden paths, common credential directories/files, unsupported file types, binary or invalid UTF-8 data, and files over 1 MiB.
-- Directory listings capped at 500 visible entries.
+- A read-only filesystem API and a Mimi Workbench file explorer with path filtering, bounded recursive text search, file previews, and an explicit `Ask Mimi about this file` action.
+- A server-owned `os.Root` handle is pinned for the lifetime of the grant. On first grant, the opened handle is checked against the canonical path; before each operation, the canonical path and OS file identity must still match the granted directory.
+- Every requested path component is walked through its own directory handle. Internal symlinks are refused, each opened directory/file is compared with its prior `Lstat` result, and traversal outside the authorized root is rejected.
+- Rejection of absolute/relative traversal, hidden paths (except a small allowlist of project metadata), common credential directories/files, unsupported file types, binary or invalid UTF-8 data, and files over 1 MiB.
+- Directory listings are capped at 500 returned entries and 2,000 scanned entries.
+- Recursive search is capped at depth 8, 200 directories, 500 files, 256 KiB per file, 32 MiB total scanned content, and 50 results; each result includes a source path and line number.
 - Explicit user action before file content is attached to Mimi chat. Attached file contents are untrusted reference data.
-- Immediate revocation of the configured root.
-- A server-owned `os.Root` handle is pinned for the lifetime of the grant. Before each operation, the canonical path and OS file identity must still match the granted directory.
-- Replacing the directory with a symlink/junction or a different directory object invalidates the grant. Revocation/replacement takes an exclusive workspace lock, waits for current reads, then closes the previous handle.
-- Generic settings saves preserve the Mimi grant; only the dedicated consent/revocation endpoints can change it.
+- Revocation/replacement takes an exclusive workspace lock, waits for current reads, then closes the previous handle. Generic settings saves preserve the Mimi grant; only the dedicated consent/revocation endpoints can change it.
 
 The first version uses an explicit path entry plus a separate read-consent checkbox. The path alone never creates a grant. A native desktop folder picker can replace this input once the Wails/WebView bridge is established.
 
@@ -31,20 +30,21 @@ No workspace writes, shell execution, Git mutations, network tools, or unrestric
 
 Candidate upstream: [nodecode-ai/nodecode](https://github.com/nodecode-ai/nodecode)
 
-- Evaluated upstream revision: `8dccba2e3d13988c2c07b1de7c4864232fd9c4dc` (main branch at the time of this spike).
-- Upstream system version observed in `nodecode.asd`: `0.1.23`.
-- License: MIT. Any distribution of copied or linked source must preserve upstream `LICENSE` and `NOTICE`, including third-party notices. Review the current upstream notices again when pinning a release.
-- Runtime: one SBCL/Common Lisp process with a persistent store, sessions, provider routing, an evolving cell/skill mechanism, and a loopback gateway.
-- Programmatic interface: `nodecode rpc [SESSION-ID] [--cursor N] [--store PATH | --ephemeral]`. It accepts one JSON command per stdin line and emits protocol frames on stdout. The documented `start_turn` command starts a model turn; `cancel_turn` cancels one; `get_state` reads session state.
-- Windows packaging finding: the upstream tree includes `tools/release/build-windows.ps1`, a patched SBCL runtime, and a PowerShell installer that consumes a checksummed release archive containing the executable, launcher, DLLs, source tree and cells. SBCL and Quicklisp are build-time requirements for producing the upstream release, not user-install requirements when using that release archive. The upstream installer/docs state that Git for Windows is required at runtime for Git-backed persistence and shell support.
+- Latest published upstream release checked on December 26, 2026: `v0.1.23`, commit `4512b74b29585f9d1260edfc60c444ddaa99037e` (published December 9, 2026). Its release includes checksummed Windows x64 `.tar.zst` and `.zip` bundles, plus Linux and macOS bundles. The matching `nodecode.asd` declares system version `0.1.23`.
+- Programmatic interface at that pinned release: `nodecode rpc [SESSION-ID] [--cursor N] [--store PATH | --ephemeral]`. It reads one JSON command per stdin line and emits protocol frames on stdout. The schema includes `start_turn`, `steer_turn`, `cancel_turn`, `withdraw_prompt`, `get_state`, and related session commands.
+- License: MIT. Any distribution of the release must preserve upstream `LICENSE` and `NOTICE`, including the third-party attributions.
+- Runtime: one SBCL/Common Lisp process with a persistent store, sessions, provider routing, cells/skills, and a loopback gateway.
+- Windows packaging: the published bundle includes the executable, launcher, DLLs, source tree and shipped cells. SBCL and Quicklisp are build-time requirements, not prerequisites for a user installing the published bundle. The upstream Windows installer verifies the SHA-256 sidecar and documents Git for Windows as a runtime dependency for Git-backed persistence and shell support.
 
-The integration should therefore pin an upstream release/commit, verify the published SHA-256 sidecar, install the complete release beside IDIOS's own data, preserve upstream `LICENSE`/`NOTICE`, and run it with a private `NODECODE_HOME`. Do not run the upstream installer as an unrestricted shell script during IDIOS setup. Check for Git for Windows and explain the missing dependency instead of silently running a partial agent.
+For integration, pin the exact release/commit, verify the SHA-256 sidecar before extraction, preserve upstream `LICENSE`/`NOTICE`, install beside IDIOS's data, and give Nodecode a private `NODECODE_HOME`. Do not run the upstream installer as an unrestricted shell script during IDIOS setup; check for Git for Windows and explain the missing dependency instead of silently running a partial agent.
 
 The RPC interface is a plausible adapter seam: IDIOS can own the desktop UX, workspace grants, permission prompts, and persistent product data while one long-lived Nodecode RPC session backs each Mimi session.
 
 ### Blocking security condition
 
-Nodecode's own security documentation says it ships **no sandbox**. Its `eval` tool can evaluate Lisp in the running process; the supplied `sh` helper runs commands with the host user's authority. Its guard is explicitly not a security boundary. A child process by itself does not restrict filesystem, key, or network access.
+Nodecode v0.1.23's security documentation says it ships **no sandbox**. Its `eval` tool can evaluate Lisp in the running process; its shell helper runs commands with the host user's authority. Its guard is explicitly not a security boundary. A child process by itself does not restrict filesystem, key, or network access.
+
+The Go RPC adapter prototype therefore requires an injected `SandboxLauncher` and refuses to start a session when no launcher is supplied. This is a fail-closed interface and test contract, not an implemented OS sandbox. No production launcher is currently shipped.
 
 Therefore IDIOS must not start a model-driven Nodecode turn directly on the host. Before the RPC adapter is enabled, one of these must be proven:
 
