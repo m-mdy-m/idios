@@ -429,7 +429,7 @@ func TestMimiWorkspaceBrokerSessionIDsAreSafeAndExpiredSessionsAreReclaimed(t *t
 		t.Fatal(err)
 	}
 	s := &Server{
-		cfg: config.DefaultAppConfig(),
+		cfg:                config.DefaultAppConfig(),
 		mimiBrokerSessions: make(map[string]mimiWorkspaceBrokerSession),
 	}
 	defer s.closeMimiWorkspace()
