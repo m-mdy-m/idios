@@ -50,9 +50,22 @@ try {
         Move-Item -LiteralPath $Stage -Destination $CliPath -Force
         Move-Item -LiteralPath $DesktopStage -Destination $DesktopPath -Force
     } catch {
-        Remove-Item -LiteralPath $CliPath, $DesktopPath -Force -ErrorAction SilentlyContinue
-        if ($HadOldCli -and (Test-Path -LiteralPath $Backup)) { Move-Item -LiteralPath $Backup -Destination $CliPath -Force -ErrorAction SilentlyContinue }
-        if ($HadOldDesktop -and (Test-Path -LiteralPath $DesktopBackup)) { Move-Item -LiteralPath $DesktopBackup -Destination $DesktopPath -Force -ErrorAction SilentlyContinue }
+        # Restore only files that were actually moved out of the way. A failed
+        # first/second backup move must never delete the still-installed original.
+        if ($HadOldCli) {
+            if (Test-Path -LiteralPath $Backup) {
+                Move-Item -LiteralPath $Backup -Destination $CliPath -Force -ErrorAction SilentlyContinue
+            }
+        } else {
+            Remove-Item -LiteralPath $CliPath -Force -ErrorAction SilentlyContinue
+        }
+        if ($HadOldDesktop) {
+            if (Test-Path -LiteralPath $DesktopBackup) {
+                Move-Item -LiteralPath $DesktopBackup -Destination $DesktopPath -Force -ErrorAction SilentlyContinue
+            }
+        } else {
+            Remove-Item -LiteralPath $DesktopPath -Force -ErrorAction SilentlyContinue
+        }
         throw
     }
     Copy-Item -LiteralPath $Launcher -Destination (Join-Path $InstallDir 'launch-idios.vbs') -Force
