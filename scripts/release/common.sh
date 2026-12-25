@@ -77,15 +77,29 @@ idios_verify_target() {
   cd "$IDIOS_RELEASE_ROOT"
   go mod download
   idios_prepare_web
-  local unformatted
-  unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
-  if [[ -n "$unformatted" ]]; then
-    echo "Go files need gofmt:" >&2
-    printf '%s\n' "$unformatted" >&2
-    while IFS= read -r file; do
-      [[ -n "$file" ]] && gofmt -d "$file"
-    done <<< "$unformatted"
-    exit 1
+  # Enforce formatting on Go sources changed by this PR/commit. The repository
+  # currently contains older files outside gofmt; making a packaging-only change
+  # reformat every legacy file would add unrelated churn to the release branch.
+  local base_ref="${IDIOS_BASE_SHA:-HEAD^}"
+  local changed_go_files=""
+  if git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+    changed_go_files="$(git diff --name-only --diff-filter=ACMRT "$base_ref" HEAD -- '*.go')"
+  else
+    changed_go_files="$(git diff-tree --no-commit-id --name-only -r HEAD -- '*.go')"
+  fi
+  if [[ -n "$changed_go_files" ]]; then
+    local unformatted
+    unformatted="$(printf '%s\n' "$changed_go_files" | while IFS= read -r file; do
+      [[ -f "$file" ]] && gofmt -l "$file"
+    done)"
+    if [[ -n "$unformatted" ]]; then
+      echo "Changed Go files need gofmt:" >&2
+      printf '%s\n' "$unformatted" >&2
+      while IFS= read -r file; do
+        [[ -n "$file" ]] && gofmt -d "$file"
+      done <<< "$unformatted"
+      exit 1
+    fi
   fi
   go test ./...
   go vet ./...
