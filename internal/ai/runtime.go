@@ -3362,11 +3362,8 @@ func discussionPeerResponseProblem(content string, previous []AgentContribution,
 	targets := discussionTargetPeers(usable, agentID, required)
 	mentioned := make(map[string]bool)
 	for _, turn := range targets {
-		for _, alias := range discussionSpeakerAliases(turn) {
-			if alias != "" && strings.Contains(strings.ToLower(content), strings.ToLower(alias)) {
-				mentioned[turn.AgentID] = true
-				break
-			}
+		if discussionSpeakerMentioned(content, turn) {
+			mentioned[turn.AgentID] = true
 		}
 	}
 	if len(targets) < required || len(mentioned) < len(targets) {
@@ -3393,6 +3390,24 @@ func discussionSpeakerAliases(turn AgentContribution) []string {
 		}
 	}
 	return aliases
+}
+
+func discussionSpeakerMentioned(content string, turn AgentContribution) bool {
+	for _, alias := range discussionSpeakerAliases(turn) {
+		if alias != "" && strings.Contains(strings.ToLower(content), strings.ToLower(alias)) {
+			return true
+		}
+	}
+	// A role label alone (Reader, Tutor, Chair) is a common noun in ordinary
+	// prose. Retain the conventional capitalized participant shorthand used in
+	// discussion replies, but do not match its lowercase use ("the reader's
+	// preference") as though it named the participant.
+	name := strings.TrimSpace(turn.AgentName)
+	if separator := strings.Index(name, "·"); separator >= 0 {
+		role := strings.TrimSpace(name[separator+len("·"):])
+		return role != "" && strings.Contains(content, role)
+	}
+	return false
 }
 
 func validateDiscussionOutputWithoutCitationRequirement(content string, allowedSources map[string]bool, passages []ContextPassage, finalTurn bool) string {
