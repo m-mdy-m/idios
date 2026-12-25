@@ -3164,9 +3164,12 @@ var sourceClaimCue = regexp.MustCompile(`(?i)\b(?:the|this|that|these|those)\s+(
 var evidenceLimitationCue = regexp.MustCompile(`(?i)\b(?:i|we)\s+(?:cannot|can't|can not|do not know whether|can't determine|cannot determine|can't verify|cannot verify|can't infer|cannot infer|can't conclude|cannot conclude|can't identify|cannot identify|can't find|cannot find|don't see|do not see|don't find|do not find)\b|\b(?:one|a single)\s+page\s+(?:is\s+)?not\s+enough\s+to\s+(?:assess|judge|evaluate|determine)\b|\b(?:not enough|insufficient)\s+(?:evidence|context|information|basis)\b|\bno (?:direct |clear |grounded )?connection\b|\b(?:from|within) the (?:supplied|available|current) (?:page|passage|excerpt|context)(?: alone)?\b|\bthe supplied context does not establish\b|\bnot established by the (?:supplied|available|current) (?:text|passage|context)\b`)
 
 func discussionAnswerNeedsCitation(content string) bool {
-	// A transparent limitation must not hide a separate factual claim about the
-	// supplied text in the same response. Pure limitation statements are excluded
-	// naturally because they do not match sourceClaimCue.
+	// Remove transparent limitation clauses before checking for a separate claim
+	// about the source. This keeps a pure limitation citation-free while ensuring
+	// that an adjacent factual claim still receives a citation requirement/warning.
+	if evidenceLimitationCue.MatchString(content) {
+		content = evidenceLimitationCue.ReplaceAllString(content, " ")
+	}
 	return sourceClaimCue.MatchString(content)
 }
 
