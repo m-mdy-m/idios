@@ -160,6 +160,13 @@ func TestSchedulerKeepsInboxWhenNativeNotificationFails(t *testing.T) {
 	if len(inbox) != 1 || inbox[0].Body != "Still in inbox" {
 		t.Fatalf("native failure lost durable inbox notification: %#v", inbox)
 	}
+	deliveries, err := store.ListNativeNotificationDeliveries(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(deliveries) != 1 || deliveries[0].Status != "retry" || deliveries[0].LastError == "" {
+		t.Fatalf("native failure was not persisted for retry: %+v", deliveries)
+	}
 }
 
 
