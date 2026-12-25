@@ -45,6 +45,16 @@ echo "==> Downloading local test model: $MODEL"
 ollama pull "$MODEL"
 ollama show "$MODEL" >/dev/null
 
+# Use a dedicated CI tag with fixed sampling so model-backed quality checks are
+# reproducible across reruns and do not inherit Ollama's creative default temperature.
+CI_MODEL="${IDIOS_OLLAMA_CI_MODEL:-${MODEL}-idios-ci}"
+MODELFILE="${RUNNER_TEMP:-/tmp}/idios-ollama-ci.Modelfile"
+printf 'FROM %s\nPARAMETER temperature 0.1\nPARAMETER seed 42\n' "$MODEL" > "$MODELFILE"
+ollama create "$CI_MODEL" -f "$MODELFILE"
+rm -f "$MODELFILE"
+MODEL="$CI_MODEL"
+export IDIOS_OLLAMA_MODEL="$MODEL"
+
 echo "==> Warming the model before the round-table test"
 ollama run "$MODEL" "Reply with the single word READY." >/dev/null
 
