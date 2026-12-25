@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Bot, BrainCircuit, ChevronRight, CirclePlus, MessageSquare, Pencil, Plus, Save, Search, Send, ShieldCheck, Sparkles, Trash2, Users, X } from 'lucide-react';
-import { api, type AIAgent, type AIAgentConversation, type AIAgentMemory, type AIStatus, type AITask, type AIRuntimeConfig } from '@/lib/api';
+import { api, type AIAgent, type AIAgentConversation, type AIAgentMemory, type AIAgentRuntimeStatus, type AIAgentTaskEvent, type AIStatus, type AITask, type AIRuntimeConfig } from '@/lib/api';
 import { READING_SKILLS } from '@/features/reading-skills';
 import { Badge, Button, Card, EmptyState, Field, LoadingState, PageHeading } from '@/design-system';
 import './AgentsPage.css';
@@ -291,6 +291,10 @@ export function AgentsPage() {
   const [editingMemoryID, setEditingMemoryID] = useState('');
   const [editingMemoryContent, setEditingMemoryContent] = useState('');
   const [recentRuns, setRecentRuns] = useState<AITask[]>([]);
+  const [agentRuntimeStatus, setAgentRuntimeStatus] = useState<AIAgentRuntimeStatus | null>(null);
+  const [agentEvents, setAgentEvents] = useState<AIAgentTaskEvent[]>([]);
+  const [agentControlBusy, setAgentControlBusy] = useState('');
+
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -412,6 +416,37 @@ export function AgentsPage() {
     return () => { active = false; };
   }, [selectedAgentID]);
 
+  useEffect(() => {
+    if (!selectedAgentID) {
+      setAgentRuntimeStatus(null);
+      setAgentEvents([]);
+      return;
+    }
+    let active = true;
+    const refreshLifecycle = async () => {
+      try {
+        const [runtime, events] = await Promise.all([
+          api.aiAgentRuntimeStatus(selectedAgentID),
+          api.aiAgentEvents(selectedAgentID),
+        ]);
+        if (!active) return;
+        setAgentRuntimeStatus(runtime);
+        setAgentEvents(events);
+      } catch {
+        if (active) {
+          setAgentRuntimeStatus(null);
+          setAgentEvents([]);
+        }
+      }
+    };
+    void refreshLifecycle();
+    const interval = window.setInterval(() => { void refreshLifecycle(); }, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [selectedAgentID]);
+
   const selectedAgent = agents.find((item) => item.id === selectedAgentID) ?? null;
   const activeConversation = conversations.find((item) => item.id === conversationID && item.agent_id === selectedAgentID) ?? null;
   const activeMemories = memories.filter((item) => item.agent_id === selectedAgentID);
@@ -439,6 +474,33 @@ export function AgentsPage() {
   function updateAgent(patch: Partial<AIAgent>) {
     if (!selectedAgent) return;
     setAgents((current) => current.map((item) => item.id === selectedAgent.id ? { ...item, ...patch } : item));
+  }
+
+  async function controlSelectedAgent(action: 'start' | 'stop' | 'restart') {
+    if (!selectedAgent) return;
+    setAgentControlBusy(action);
+    setError('');
+    setNotice('');
+    try {
+      const runtime = await api.controlAIAgent(selectedAgent.id, action);
+      setAgentRuntimeStatus(runtime);
+      setAgents((current) => current.map((item) => item.id === selectedAgent.id ? { ...item, enabled: runtime.agent.enabled } : item));
+      const [events, runs] = await Promise.all([
+        api.aiAgentEvents(selectedAgent.id),
+        api.aiAgentRuns(selectedAgent.id),
+      ]);
+      setAgentEvents(events);
+      setRecentRuns(runs);
+      setNotice(action === 'start'
+        ? 'Agent profile enabled. New runs may now be queued.'
+        : action === 'stop'
+          ? 'Agent profile disabled. Queued runs were cancelled and active runs were asked to stop.'
+          : 'Agent profile restarted. Previous active runs were asked to stop.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not change agent lifecycle state.');
+    } finally {
+      setAgentControlBusy('');
+    }
   }
   async function saveAgent() {
     if (!selectedAgent) return;
@@ -591,8 +653,8 @@ export function AgentsPage() {
         if (!task.result?.content?.trim()) throw new Error('The agent run completed without an answer.');
         return task.result.content;
       }
-      if (task.status === 'failed' || task.status === 'cancelled') {
-        throw new Error(task.error?.message || (task.status === 'cancelled' ? 'The agent run was cancelled.' : 'The agent run failed.'));
+      if (task.status === 'failed' || task.status === 'cancelled' || task.status === 'interrupted') {
+        throw new Error(task.error?.message || (task.status === 'interrupted' ? 'The run was interrupted by a runtime restart. Start a new run to continue.' : task.status === 'cancelled' ? 'The agent run was cancelled.' : 'The agent run failed.'));
       }
       await new Promise<void>((resolve, reject) => {
         const onAbort = () => {
@@ -707,6 +769,19 @@ export function AgentsPage() {
               <div className="agents-profile-identity"><span className="agents-avatar agents-avatar--large"><BrainCircuit size={20} /></span><div><span className="eyebrow">ACTIVE AGENT</span><h2>{selectedAgent.name}</h2><p>{selectedAgent.description || selectedAgent.role}</p></div></div>
               <div className="agents-profile-actions"><Badge tone={selectedAgent.enabled ? 'green' : 'neutral'}>{selectedAgent.enabled ? 'Enabled' : 'Disabled'}</Badge><Button className="agents-button--small" variant="secondary" onClick={() => setEditing((value) => !value)}>{editing ? <X size={14} /> : <Sparkles size={14} />}{editing ? 'Close editor' : 'Configure'}</Button></div>
             </div>
+            <div className="agents-lifecycle">
+              <div className="agents-lifecycle__summary">
+                <Badge tone={agentRuntimeStatus?.state === 'running' ? 'green' : agentRuntimeStatus?.state === 'stopping' ? 'amber' : 'neutral'}>{agentRuntimeStatus?.state ?? 'Loading state'}</Badge>
+                <span>{agentRuntimeStatus?.pending_runs ?? 0} queued</span>
+                <span>{agentRuntimeStatus?.running_runs ?? 0} running</span>
+                {agentRuntimeStatus?.last_run_at && <small>Last activity {new Date(agentRuntimeStatus.last_run_at).toLocaleString()}</small>}
+              </div>
+              <div className="agents-lifecycle__actions">
+                <Button className="agents-button--small" variant="secondary" disabled={Boolean(agentControlBusy) || Boolean(agentRuntimeStatus?.agent.enabled)} loading={agentControlBusy === 'start'} onClick={() => void controlSelectedAgent('start')}>Start</Button>
+                <Button className="agents-button--small" variant="secondary" disabled={Boolean(agentControlBusy) || !agentRuntimeStatus?.agent.enabled} loading={agentControlBusy === 'stop'} onClick={() => void controlSelectedAgent('stop')}>Stop</Button>
+                <Button className="agents-button--small" variant="secondary" disabled={Boolean(agentControlBusy)} loading={agentControlBusy === 'restart'} onClick={() => void controlSelectedAgent('restart')}>Restart</Button>
+              </div>
+            </div>
             {editing && <div className="agents-editor">
               <div className="agents-editor-grid">
                 <Field label="Agent name"><input value={selectedAgent.name} onChange={(event) => updateAgent({ name: event.target.value })} /></Field>
@@ -780,12 +855,23 @@ export function AgentsPage() {
           <div className="agents-panel-heading"><div><span className="eyebrow">EXECUTION HISTORY</span><h2>Recent runs</h2></div><Badge tone="neutral">{recentRuns.length}</Badge></div>
           <div className="agents-memory-list">
             {recentRuns.map((task) => <article className="agents-memory-item" key={task.id}>
-              <div className="agents-run-top"><strong>{task.kind === 'agent_run' ? 'Agent chat' : task.kind}</strong><Badge tone={task.status === 'completed' ? 'green' : task.status === 'failed' || task.status === 'cancelled' ? 'red' : 'neutral'}>{task.status.replace('_', ' ')}</Badge></div>
+              <div className="agents-run-top"><strong>{task.kind === 'agent_run' ? 'Agent chat' : task.kind}</strong><Badge tone={task.status === 'completed' ? 'green' : task.status === 'interrupted' ? 'amber' : task.status === 'failed' || task.status === 'cancelled' ? 'red' : 'neutral'}>{task.status.replace('_', ' ')}</Badge></div>
               {task.result?.content && <p>{task.result.content.slice(0, 800)}{task.result.content.length > 800 ? '…' : ''}</p>}
               {task.error && <p className="agents-run-error">{task.error.message}</p>}
               <small>{new Date(task.created_at).toLocaleString()} · {task.id.slice(0, 10)}</small>
             </article>)}
             {!recentRuns.length && <p className="agents-memory-empty">No runs yet. Start a direct chat or parallel panel to create the first persistent run.</p>}
+          </div>
+        </Card>
+        <Card className="agents-runtime-card agents-lifecycle-events">
+          <div className="agents-panel-heading"><div><span className="eyebrow">AGENT AUDIT</span><h2>Lifecycle events</h2></div><Badge tone="neutral">{agentEvents.length}</Badge></div>
+          <div className="agents-memory-list">
+            {agentEvents.slice(-12).reverse().map((event) => <article className="agents-memory-item agents-lifecycle-event" key={event.id}>
+              <div className="agents-run-top"><strong>{event.type.replaceAll('.', ' ')}</strong><small>{new Date(event.created_at).toLocaleString()}</small></div>
+              {event.message && <p>{event.message}</p>}
+              {event.task_id && <small>Run {event.task_id.slice(0, 10)}</small>}
+            </article>)}
+            {!agentEvents.length && <p className="agents-memory-empty">No lifecycle events recorded for this agent yet.</p>}
           </div>
         </Card>
         <Card className="agents-runtime-card"><div className="agents-panel-heading"><div><span className="eyebrow">RUNTIME</span><h2>Execution status</h2></div><Badge tone={status ? 'green' : 'neutral'}>{status ? status.mode : 'Unavailable'}</Badge></div><div className="agents-runtime-stat"><span>Providers</span><strong>{status?.providers?.filter((item) => item.enabled).length ?? 0}</strong></div><div className="agents-runtime-stat"><span>Models discovered</span><strong>{status?.models?.length ?? 0}</strong></div><div className="agents-runtime-stat"><span>Running tasks</span><strong>{status?.running_tasks ?? 0}</strong></div><div className="agents-runtime-stat"><span>Queued tasks</span><strong>{status?.queued_tasks ?? 0}</strong></div><a href="/settings/ai">Manage AI Runtime <ChevronRight size={13} /></a></Card>

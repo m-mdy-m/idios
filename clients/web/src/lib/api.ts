@@ -180,6 +180,22 @@ export type AIModelPerformance = { measured_at?: string; response_duration_ms?: 
 export type AIModel = { provider_id: string; id: string; name?: string; architecture?: string; family?: string; parameter_size?: string; quantization_level?: string; format?: string; size_bytes?: number; modified_at?: string; metadata?: Record<string, unknown>; capabilities?: Record<string, boolean>; reasoning?: boolean; supported_parameters?: string[]; context_size?: number; loaded?: boolean; discovered_at?: string; availability?: 'unknown' | 'available' | 'unavailable' | 'blocked' | string; availability_message?: string; probe_checked_at?: string; probe_latency_ms?: number; performance?: AIModelPerformance };
 export type AIStatus = { mode: AIExecutionMode; allow_local_fallback: boolean; allow_cloud_fallback: boolean; providers: AIProvider[]; models: AIModel[]; default_model?: string; running_tasks: number; queued_tasks: number; last_refresh?: string; resource_limits: AIRuntimeConfig };
 export type AIAgent = { id: string; name: string; description?: string; role: string; instructions: string; tasks?: string[]; preferred_model?: string; skill_ids?: string[]; skill_instructions?: string; output_format?: string; max_tokens?: number; enabled: boolean };
+export type AIAgentRuntimeStatus = {
+  agent: AIAgent;
+  state: 'idle' | 'queued' | 'running' | 'stopping' | 'disabled' | string;
+  pending_runs: number;
+  running_runs: number;
+  last_run_at?: string;
+};
+export type AIAgentTaskEvent = {
+  id: string;
+  task_id?: string;
+  agent_id?: string;
+  type: string;
+  status?: string;
+  message?: string;
+  created_at: string;
+};
 export type AIAgentMemory = { id: string; agent_id: string; content: string; created_at: string; updated_at: string };
 export type AIAgentConversation = {
   id: string;
@@ -192,7 +208,7 @@ export type AIAgentConversation = {
 };
 export type AIAPIError = { code: string; message: string };
 export type AIAgentContribution = { round?: number; agent_id: string; agent_name: string; provider_id?: string; model?: string; local: boolean; status: string; content?: string; source_ids?: string[]; warnings?: string[]; error?: AIAPIError };
-export type AITask = { id: string; kind: string; agent_id?: string; status: 'pending' | 'running' | 'completed' | 'partially_completed' | 'failed' | 'cancelled'; created_at: string; updated_at: string; provider_id?: string; model?: string; result?: { provider_id: string; model: string; content: string; duration_ms: number }; workflow?: { book_id: string; question: string; contributions: AIAgentContribution[]; synthesis?: string; disagreements?: string[]; warnings?: string[] }; error?: AIAPIError };
+export type AITask = { id: string; kind: string; agent_id?: string; status: 'pending' | 'running' | 'completed' | 'partially_completed' | 'failed' | 'cancelled' | 'interrupted'; created_at: string; updated_at: string; provider_id?: string; model?: string; result?: { provider_id: string; model: string; content: string; duration_ms: number }; workflow?: { book_id: string; question: string; contributions: AIAgentContribution[]; synthesis?: string; disagreements?: string[]; warnings?: string[] }; error?: AIAPIError };
 export type AIDiscussionRequest = { book_id: string; book_title: string; page_start?: number; page_end?: number; question: string; context: Array<{ id: string; book_id?: string; page?: number; start?: number; end?: number; text: string }>; agent_ids?: string[]; parallel?: boolean; rounds?: number; reasoning_effort?: 'low' | 'medium' | 'high'; skip_synthesis?: boolean; previous_contributions?: AIAgentContribution[] };
 
 async function runCommand<T>(command: string, input: Record<string, unknown> = {}): Promise<T> {
@@ -446,6 +462,11 @@ export const api = {
   aiTask: (id: string) => request<AITask>(`/api/ai/tasks/${encodeURIComponent(id)}`),
   cancelAITask: (id: string) => request<{ status: string }>(`/api/ai/tasks/${encodeURIComponent(id)}/cancel`, json('POST')),
   aiAgents: () => request<AIAgent[]>('/api/ai/agents'),
+  aiAgentRuntimeStatus: (id: string) => request<AIAgentRuntimeStatus>(`/api/ai/agents/${encodeURIComponent(id)}/status`),
+  controlAIAgent: (id: string, action: 'start' | 'stop' | 'restart') =>
+    request<AIAgentRuntimeStatus>(`/api/ai/agents/${encodeURIComponent(id)}/control`, json('POST', { action })),
+  aiAgentEvents: (id: string) => request<AIAgentTaskEvent[]>(`/api/ai/agents/${encodeURIComponent(id)}/events`),
+  aiTaskEvents: (id: string) => request<AIAgentTaskEvent[]>(`/api/ai/tasks/${encodeURIComponent(id)}/events`),
   saveAIAgent: (agent: AIAgent) => agent.id ? request<AIAgent>(`/api/ai/agents/${encodeURIComponent(agent.id)}`, json('PUT', agent)) : request<AIAgent>('/api/ai/agents', json('POST', agent)),
   deleteAIAgent: (id: string) => request<{ deleted: boolean }>(`/api/ai/agents/${encodeURIComponent(id)}`, json('DELETE')),
   aiAgentMemories: (agentID?: string) => request<AIAgentMemory[]>(`/api/ai/agent-memories${agentID ? `?agent_id=${encodeURIComponent(agentID)}` : ''}`),

@@ -506,3 +506,67 @@ func TestAIAgentChatRunEndpointsCreateAndReadPersistentTask(t *testing.T) {
 		t.Fatalf("list agent runs status/body = %d %s", listed.Code, listed.Body.String())
 	}
 }
+
+
+func TestAIAgentLifecycleStatusControlAndEventsEndpoints(t *testing.T) {
+	server := &Server{}
+	defer server.closeAIRuntime()
+
+	manager, err := server.aiManager()
+	if err != nil { t.Fatal(err) }
+	agent, err := manager.UpsertAgent(ai.AgentDefinition{
+		ID: "lifecycle-http-agent", Name: "Lifecycle HTTP", Role: "test",
+		Instructions: "Handle the supplied request.", Tasks: []string{"chat"}, Enabled: true,
+	})
+	if err != nil { t.Fatal(err) }
+
+	statusRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/"+agent.ID+"/status", nil)
+	statusRequest.SetPathValue("id", agent.ID)
+	statusResponse := httptest.NewRecorder()
+	server.getAIAgentRuntimeStatus(statusResponse, statusRequest)
+	if statusResponse.Code != http.StatusOK || !strings.Contains(statusResponse.Body.String(), `"state":"idle"`) {
+		t.Fatalf("agent runtime status = %d %s", statusResponse.Code, statusResponse.Body.String())
+	}
+
+	controlRequest := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+agent.ID+"/control", strings.NewReader(`{"action":"stop"}`))
+	controlRequest.SetPathValue("id", agent.ID)
+	controlResponse := httptest.NewRecorder()
+	server.controlAIAgent(controlResponse, controlRequest)
+	if controlResponse.Code != http.StatusOK || !strings.Contains(controlResponse.Body.String(), `"enabled":false`) {
+		t.Fatalf("agent stop response = %d %s", controlResponse.Code, controlResponse.Body.String())
+	}
+
+	eventsRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/"+agent.ID+"/events", nil)
+	eventsRequest.SetPathValue("id", agent.ID)
+	eventsResponse := httptest.NewRecorder()
+	server.listAIAgentEvents(eventsResponse, eventsRequest)
+	if eventsResponse.Code != http.StatusOK || !strings.Contains(eventsResponse.Body.String(), "agent.created") ||
+		!strings.Contains(eventsResponse.Body.String(), "agent.stopped") {
+		t.Fatalf("agent event history = %d %s", eventsResponse.Code, eventsResponse.Body.String())
+	}
+
+	missingRequest := httptest.NewRequest(http.MethodGet, "/api/ai/tasks/missing/events", nil)
+	missingRequest.SetPathValue("id", "missing")
+	missingResponse := httptest.NewRecorder()
+	server.listAITaskEvents(missingResponse, missingRequest)
+	if missingResponse.Code != http.StatusNotFound {
+		t.Fatalf("missing task event status = %d, want 404: %s", missingResponse.Code, missingResponse.Body.String())
+	}
+}
+
+func TestAIAgentControlRejectsUnknownAction(t *testing.T) {
+	server := &Server{}
+	defer server.closeAIRuntime()
+	manager, err := server.aiManager()
+	if err != nil { t.Fatal(err) }
+	agents := manager.Agents()
+	if len(agents) == 0 { t.Fatal("expected built-in agent") }
+
+	request := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+agents[0].ID+"/control", strings.NewReader(`{"action":"pause"}`))
+	request.SetPathValue("id", agents[0].ID)
+	response := httptest.NewRecorder()
+	server.controlAIAgent(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("unsupported agent action status = %d, want 400: %s", response.Code, response.Body.String())
+	}
+}
