@@ -101,7 +101,11 @@ func (s *Server) deliverPendingNativeNotifications(ctx context.Context, now time
 		return
 	}
 	for _, item := range pending {
-		title := compactNativeNotificationText("IDIOS · "+item.Title, 100)
+		title := item.Title
+		if item.SourceType != "legacy" {
+			title = "IDIOS · " + title
+		}
+		title = compactNativeNotificationText(title, 100)
 		body := compactNativeNotificationText(item.Body, 400)
 		var sendErr error
 		switch {
