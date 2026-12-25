@@ -29,7 +29,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $desktopLdflags = "-s -w -X main.appVersion=$version"
 Push-Location cmd/idios-desktop
 try {
-    go mod download all
+    go mod tidy
     if ($LASTEXITCODE -ne 0) { throw "Desktop module dependency download failed with exit code $LASTEXITCODE." }
     go build -tags=production -trimpath -ldflags "$desktopLdflags" -o "../../dist/idios-desktop.exe" .
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
