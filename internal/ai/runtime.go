@@ -2510,6 +2510,81 @@ func discussionIsIndependentOpening(round int, hasPriorDebate bool, chairTurn bo
 	return round == 1 && !hasPriorDebate && !chairTurn
 }
 
+// discussionFailureDiagnostic preserves actionable turn-level errors without allowing
+// a large or malformed set of failed turns to inflate a task's terminal error.
+func discussionFailureDiagnostic(contributions []AgentContribution) string {
+	const (
+		maxReportedFailures = 5
+		maxAgentNameRunes   = 64
+		maxErrorCodeRunes   = 48
+		maxErrorTextRunes   = 180
+	)
+	type failureKey struct {
+		agentID string
+		code    string
+		message string
+	}
+	compactField := func(value string, maxRunes int) string {
+		value = strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
+		if value == "" || maxRunes <= 0 {
+			return ""
+		}
+		runes := []rune(value)
+		if len(runes) <= maxRunes {
+			return value
+		}
+		if maxRunes == 1 {
+			return "…"
+		}
+		return string(runes[:maxRunes-1]) + "…"
+	}
+
+	seen := make(map[failureKey]struct{}, len(contributions))
+	failures := make([]string, 0, maxReportedFailures)
+	omitted := 0
+	for _, contribution := range contributions {
+		if contribution.Status != "failed" || contribution.Error == nil {
+			continue
+		}
+		key := failureKey{
+			agentID: contribution.AgentID,
+			code:    contribution.Error.Code,
+			message: contribution.Error.Message,
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+
+		if len(failures) >= maxReportedFailures {
+			omitted++
+			continue
+		}
+		name := compactField(contribution.AgentName, maxAgentNameRunes)
+		if name == "" {
+			name = "Unknown agent"
+		}
+		code := compactField(contribution.Error.Code, maxErrorCodeRunes)
+		if code == "" {
+			code = "unknown_error"
+		}
+		detail := compactField(contribution.Error.Message, maxErrorTextRunes)
+		if detail == "" {
+			detail = "No diagnostic message was provided."
+		}
+		failures = append(failures, fmt.Sprintf("%s [%s]: %s", name, code, detail))
+	}
+
+	message := "Every discussion agent failed. Check provider health and assigned models."
+	if len(failures) > 0 {
+		message += " Turn failures: " + strings.Join(failures, "; ")
+	}
+	if omitted > 0 {
+		message += fmt.Sprintf(" (+%d more)", omitted)
+	}
+	return message
+}
+
 func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, taskID string) (WorkflowResult, error) {
 	// Parallel generations defeat peer critique because agents cannot respond to
 	// one another's same-round claims. Book discussions are always sequential.
@@ -2826,7 +2901,10 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 		if ctx.Err() != nil {
 			return result, ctx.Err()
 		}
-		return result, &Error{Code: "provider_unavailable", Message: "Every discussion agent failed. Check provider health and assigned models."}
+		return result, &Error{
+			Code:    "provider_unavailable",
+			Message: discussionFailureDiagnostic(result.Contributions),
+		}
 	}
 	if ctx.Err() != nil {
 		return result, ctx.Err()
@@ -2898,7 +2976,7 @@ func discussionReviewMessages(messages []Message, agent AgentDefinition, round i
 			name, compactDiscussionExcerpt(target.Content, 300), "Regarding "+name+"'s point,")
 	}
 	if agent.ID == "evidence-auditor" && !finalTurn {
-		review.WriteString("\nEVIDENCE AUDIT DELIVERABLE: Examine the named peer's one specific factual or interpretive claim against the supplied source. State whether the source directly supports it, supports only part of it, or does not establish it. Identify one concrete evidence boundary or citation gap. Add a new audit finding rather than repeating the Reader's summary, MIMI's Chair wording, or another specialist's conclusion. Do not quote more than one short phrase from the peer. If the source cannot decide the claim, say exactly what remains unproven.")
+		review.WriteString("\nREQUIRED EVIDENCE AUDIT: Examine the named peer's one specific factual or interpretive claim against the supplied source. State whether the source directly supports it, supports only part of it, or does not establish it. Identify one concrete evidence boundary or citation gap. Add a new audit finding rather than repeating the Reader's summary, MIMI's Chair wording, or another specialist's conclusion. Do not quote more than one short phrase from the peer. If the source cannot decide the claim, say exactly what remains unproven.")
 	}
 	if !finalTurn && agent.ID != "discussion-chair" && len(previous) > 0 && previous[len(previous)-1].AgentID == "discussion-chair" {
 		review.WriteString("\nCHAIR-REVIEW RULE: MIMI's prior Chair turn is a conclusion to verify, not wording to echo. Independently test one concrete claim or qualification against the supplied source and earlier peer reasoning. Add your own role-specific point, or state that no additional supported point is available.")
@@ -3208,7 +3286,12 @@ func ensureRequiredDiscussionSourceMarker(content string, passages []ContextPass
 	if trimmed == "" || len(passages) != 1 || sourceMarker.MatchString(trimmed) || incompleteDiscussionResponse(trimmed) {
 		return content
 	}
-	requiresMarker := agentID == "evidence-auditor" || (agentID == "discussion-chair" && finalTurn)
+	// With exactly one supplied passage, the exact source marker is unambiguous.
+	// Add it when any role makes a text-specific claim but omits the citation;
+	// transparent limitations and pure peer-logic critiques remain untouched.
+	requiresMarker := discussionAnswerNeedsCitation(trimmed) ||
+		agentID == "evidence-auditor" ||
+		(agentID == "discussion-chair" && finalTurn)
 	if agentID == "reader" && !evidenceLimitationCue.MatchString(trimmed) {
 		requiresMarker = true
 	}
