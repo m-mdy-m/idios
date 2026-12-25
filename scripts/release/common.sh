@@ -81,16 +81,12 @@ idios_verify_target() {
   # currently contains older files outside gofmt; making a packaging-only change
   # reformat every legacy file would add unrelated churn to the release branch.
   local base_ref="${IDIOS_BASE_SHA:-HEAD^}"
-  # For pull_request events, checkout@v7 builds a synthetic merge commit whose
-  # first parent is the exact current base revision. Prefer that parent over
-  # the event's base.sha, which can be stale when the base branch moves while
-  # a long-running matrix is queued.
-  if [[ "${GITHUB_EVENT_NAME:-}" == "pull_request" ]] && git rev-parse --verify "HEAD^1^{commit}" >/dev/null 2>&1; then
-    base_ref="HEAD^1"
-  fi
   local changed_go_files=""
   if git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
-    changed_go_files="$(git diff --name-only --diff-filter=ACMRT "$base_ref" HEAD -- '*.go')"
+    # Compare against the actual merge base, not a particular parent number.
+    # PR branches can be synchronized with main using ordinary two-parent merge
+    # commits whose first parent is the feature branch, not main.
+    changed_go_files="$(git diff --name-only --diff-filter=ACMRT "${base_ref}...HEAD" -- '*.go')"
   else
     changed_go_files="$(git diff-tree --no-commit-id --name-only -r HEAD -- '*.go')"
   fi
