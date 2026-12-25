@@ -88,9 +88,12 @@ function createMessage(role: MimiMessage['role'], content: string): MimiMessage 
 
 async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: string }> {
   const status = await api.aiStatus();
-  const localProviders = status.providers.filter((provider) => provider.enabled && (provider.local || provider.type === 'ollama'));
-  if (!localProviders.length) {
-    throw new Error('Mimi needs an enabled local AI provider. Open Settings → AI Runtime, configure a local provider, and refresh its model catalogue.');
+  // Mimi is privacy-sensitive: local-first/offline policies must never be bypassed.
+  // Cloud-first is an explicit runtime policy choice, so its configured route remains usable.
+  const localOnly = status.mode !== 'cloud-first';
+  const providers = status.providers.filter((provider) => provider.enabled && (!localOnly || provider.local || provider.type === 'ollama'));
+  if (!providers.length) {
+    throw new Error('Mimi needs an enabled AI provider allowed by the current runtime privacy policy. Open Settings → AI Runtime and configure a provider that matches the selected policy.');
   }
 
   const defaultRef = (status.default_model || '').trim();
@@ -98,14 +101,14 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
   if (separator > 0) {
     const providerID = defaultRef.slice(0, separator);
     const modelID = defaultRef.slice(separator + 1);
-    const provider = localProviders.find((item) => item.id === providerID);
+    const provider = providers.find((item) => item.id === providerID);
     const model = status.models.find((item) => item.provider_id === providerID && item.id === modelID);
     if (provider && model && model.availability !== 'unavailable' && model.availability !== 'blocked') {
       return { provider_id: providerID, model: modelID };
     }
   }
 
-  for (const provider of localProviders) {
+  for (const provider of providers) {
     let models = status.models.filter((item) => item.provider_id === provider.id);
     if (!models.length) {
       try {
@@ -122,7 +125,7 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
     if (selected) return { provider_id: provider.id, model: selected.id };
   }
 
-  throw new Error('Mimi could not find a usable local model. Refresh the model catalogue in Settings → AI Runtime and test a local model before chatting.');
+  throw new Error('Mimi could not find a usable model under the current AI Runtime policy. Refresh the model catalogue in Settings → AI Runtime and test a model before chatting.');
 }
 
 function moduleLabel(pathname: string): string {
