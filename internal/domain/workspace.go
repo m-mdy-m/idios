@@ -91,6 +91,7 @@ type Notification struct {
 	DesktopDeliveredAt       *time.Time `json:"desktop_delivered_at,omitempty"`
 	DesktopDeliveryError     string     `json:"-"`
 	DesktopActionURL         string     `json:"-"`
+	DesktopDeliveryUpdatedAt *time.Time `json:"-"`
 }
 
 type WorkspaceProfile struct {
