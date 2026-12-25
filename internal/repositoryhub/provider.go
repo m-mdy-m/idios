@@ -48,6 +48,9 @@ type RemoteRepository struct {
 	Permission           string                    `json:"permission,omitempty"`
 	Capabilities         []string                  `json:"capabilities"`
 	OpenIssueCount       int                       `json:"open_issue_count"`
+	Stars                *int64                    `json:"stars,omitempty"`
+	Forks                *int64                    `json:"forks,omitempty"`
+	ForkSupported        bool                      `json:"fork_supported"`
 	OpenChangeCount      int                       `json:"open_change_request_count"`
 	TrackerMountPoint    string                    `json:"tracker_mount_point,omitempty"`
 	DiscussionMountPoint string                    `json:"discussion_mount_point,omitempty"`
@@ -69,6 +72,12 @@ type TreeEntry struct {
 	URL  string `json:"url,omitempty"`
 }
 
+type TreePage struct {
+	Items   []TreeEntry `json:"items"`
+	Page    int         `json:"page"`
+	HasMore bool        `json:"has_more"`
+}
+
 type File struct {
 	Path         string `json:"path"`
 	Content      string `json:"content"`
@@ -78,13 +87,166 @@ type File struct {
 	Encoding     string `json:"encoding"`
 }
 
+type RepositoryPreview struct {
+	Repository      RemoteRepository `json:"repository"`
+	Tree            TreePage         `json:"tree"`
+	Readme          *File            `json:"readme,omitempty"`
+	ReadmeTruncated bool             `json:"readme_truncated,omitempty"`
+}
+
+type PublicRepositorySearchPage struct {
+	Items []RemoteRepository `json:"items"`
+	HasMore bool `json:"has_more"`
+}
+
+type CommitStats struct {
+	Additions int `json:"additions"`
+	Deletions int `json:"deletions"`
+	Total     int `json:"total"`
+}
+
+type CommitFile struct {
+	Path         string `json:"path"`
+	Status       string `json:"status"`
+	Additions    int    `json:"additions"`
+	Deletions    int    `json:"deletions"`
+	Patch        string `json:"patch,omitempty"`
+	PreviousPath string `json:"previous_path,omitempty"`
+}
+
+type CommitCheck struct {
+	Name        string     `json:"name"`
+	Status      string     `json:"status"`
+	Conclusion  string     `json:"conclusion,omitempty"`
+	Description string     `json:"description,omitempty"`
+	URL         string     `json:"url,omitempty"`
+	StartedAt   *time.Time `json:"started_at,omitempty"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+}
+
 type Commit struct {
-	SHA       string    `json:"sha"`
-	Message   string    `json:"message"`
-	Author    string    `json:"author"`
-	Email     string    `json:"email,omitempty"`
-	Committed time.Time `json:"committed_at"`
-	URL       string    `json:"url,omitempty"`
+	SHA                   string        `json:"sha"`
+	Message               string        `json:"message"`
+	Author                string        `json:"author"`
+	Email                 string        `json:"email,omitempty"`
+	AuthoredAt            *time.Time    `json:"authored_at,omitempty"`
+	Committer             string        `json:"committer,omitempty"`
+	CommitterEmail        string        `json:"committer_email,omitempty"`
+	Committed             time.Time     `json:"committed_at"`
+	URL                   string        `json:"url,omitempty"`
+	SignatureStatus       string        `json:"signature_status,omitempty"`
+	SignatureReason       string        `json:"signature_reason,omitempty"`
+	SignatureType         string        `json:"signature_type,omitempty"`
+	SignatureSource       string        `json:"signature_source,omitempty"`
+	SignatureVerifiedAt   *time.Time    `json:"signature_verified_at,omitempty"`
+	ChecksAvailable       bool          `json:"checks_available"`
+	ChecksState           string        `json:"checks_state,omitempty"`
+	Checks                []CommitCheck `json:"checks,omitempty"`
+	Stats                 CommitStats   `json:"stats"`
+	Files                 []CommitFile  `json:"files,omitempty"`
+	Diff                  string        `json:"diff,omitempty"`
+	DiffAvailable         bool          `json:"diff_available"`
+	DiffUnavailableReason string        `json:"diff_unavailable_reason,omitempty"`
+}
+
+type FeatureAvailability struct {
+	Available bool   `json:"available"`
+	State     string `json:"state"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+type ReleaseAsset struct {
+	ID             string `json:"id,omitempty"`
+	Name           string `json:"name"`
+	Label          string `json:"label,omitempty"`
+	Platform       string `json:"platform,omitempty"`
+	PlatformSource string `json:"platform_source,omitempty"`
+	Size           *int64 `json:"size,omitempty"`
+	ContentType    string `json:"content_type,omitempty"`
+	DownloadCount  *int64 `json:"download_count,omitempty"`
+	Digest         string `json:"digest,omitempty"`
+	URL            string `json:"url,omitempty"`
+}
+
+type Release struct {
+	ID              string         `json:"id,omitempty"`
+	TagName         string         `json:"tag_name"`
+	Name            string         `json:"name"`
+	TargetCommitish string         `json:"target_commitish,omitempty"`
+	Body            string         `json:"body,omitempty"`
+	Draft           *bool          `json:"draft,omitempty"`
+	Prerelease      *bool          `json:"prerelease,omitempty"`
+	State           string         `json:"state"`
+	CreatedAt       *time.Time     `json:"created_at,omitempty"`
+	PublishedAt     *time.Time     `json:"published_at,omitempty"`
+	URL             string         `json:"url,omitempty"`
+	AssetsAvailable bool           `json:"assets_available"`
+	Assets          []ReleaseAsset `json:"assets"`
+}
+
+type ReleasePage struct {
+	Items        []Release           `json:"items"`
+	Page         int                 `json:"page"`
+	HasMore      bool                `json:"has_more"`
+	Availability FeatureAvailability `json:"availability"`
+}
+
+type Tag struct {
+	Name            string     `json:"name"`
+	Kind            string     `json:"kind"`
+	ObjectSHA       string     `json:"object_sha,omitempty"`
+	ObjectType      string     `json:"object_type,omitempty"`
+	TargetSHA       string     `json:"target_sha,omitempty"`
+	Annotation      string     `json:"annotation,omitempty"`
+	CreatedAt       *time.Time `json:"created_at,omitempty"`
+	CommitCreatedAt *time.Time `json:"commit_created_at,omitempty"`
+	Protected       *bool      `json:"protected,omitempty"`
+	ReleaseName     string     `json:"release_name,omitempty"`
+	ReleaseURL      string     `json:"release_url,omitempty"`
+	URL             string     `json:"url,omitempty"`
+}
+
+type TagPage struct {
+	Items        []Tag               `json:"items"`
+	Page         int                 `json:"page"`
+	HasMore      bool                `json:"has_more"`
+	NextCursor   string              `json:"next_cursor,omitempty"`
+	Availability FeatureAvailability `json:"availability"`
+}
+
+type TagCompareCommit struct {
+	SHA         string     `json:"sha"`
+	Title       string     `json:"title,omitempty"`
+	Message     string     `json:"message,omitempty"`
+	Author      string     `json:"author,omitempty"`
+	Committer   string     `json:"committer,omitempty"`
+	CommittedAt *time.Time `json:"committed_at,omitempty"`
+	URL         string     `json:"url,omitempty"`
+}
+
+type TagCompareFile struct {
+	Path         string `json:"path"`
+	PreviousPath string `json:"previous_path,omitempty"`
+	Status       string `json:"status"`
+	Additions    int    `json:"additions"`
+	Deletions    int    `json:"deletions"`
+	Patch        string `json:"patch,omitempty"`
+}
+
+type TagComparison struct {
+	From             string              `json:"from"`
+	To               string              `json:"to"`
+	State            string              `json:"state"`
+	MergeBaseSHA     string              `json:"merge_base_sha,omitempty"`
+	AheadBy          int                 `json:"ahead_by"`
+	BehindBy         int                 `json:"behind_by"`
+	TotalCommits     int                 `json:"total_commits"`
+	Commits          []TagCompareCommit  `json:"commits"`
+	Files            []TagCompareFile    `json:"files"`
+	CommitsTruncated bool                `json:"commits_truncated"`
+	FilesTruncated   bool                `json:"files_truncated"`
+	CountsAvailable  bool                `json:"counts_available"`
+	Availability     FeatureAvailability `json:"availability"`
 }
 
 type IssueCreateOptions struct {
@@ -304,7 +466,7 @@ func (p *Provider) request(ctx context.Context, token, method, path string, quer
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	if p.kind == domain.RepositoryProviderGitLab {
+	if p.kind == domain.RepositoryProviderGitLab && token != "" {
 		req.Header.Set("PRIVATE-TOKEN", token)
 	}
 	if p.kind == domain.RepositoryProviderGitHub {
@@ -596,7 +758,7 @@ func (p *Provider) ListRepositories(ctx context.Context, token, search string, p
 			} else if r.Permissions.Triage {
 				permission = "triage"
 			}
-			caps := []string{"code.read", "branches.read", "commits.read", "issues.read", "changes.read"}
+			caps := []string{"code.read", "branches.read", "commits.read", "issues.read", "changes.read", "releases.read", "tags.read", "tags.compare"}
 			if canWriteIssues {
 				caps = append(caps, "issues.write")
 			}
@@ -661,7 +823,7 @@ func (p *Provider) ListRepositories(ctx context.Context, token, search string, p
 			} else if access >= 30 {
 				permission = "write"
 			}
-			caps := []string{"code.read", "branches.read", "commits.read", "issues.read", "changes.read"}
+			caps := []string{"code.read", "branches.read", "commits.read", "issues.read", "changes.read", "releases.read", "tags.read", "tags.compare"}
 			if access >= 20 {
 				caps = append(caps, "issues.write")
 			}
@@ -717,7 +879,7 @@ func (p *Provider) ListRepositories(ctx context.Context, token, search string, p
 			if clone == "" {
 				clone = r.Clone
 			}
-			caps := []string{"code.clone", "code.read", "branches.read", "commits.read"}
+			caps := []string{"code.clone", "code.read", "branches.read", "commits.read", "tags.read", "tags.compare"}
 			if trackerByProject[r.ProjectName] != "" {
 				caps = append(caps, "issues.read", "issues.write")
 			}
@@ -728,6 +890,242 @@ func (p *Provider) ListRepositories(ctx context.Context, token, search string, p
 		return filterRepositories(out, search), nil
 	default:
 		return nil, fmt.Errorf("%w: unsupported provider", domain.ErrUnsupported)
+	}
+}
+
+
+const publicSearchPageSize = 30
+
+// SearchPublicRepositories searches public repositories without using account credentials.
+func splitRepositoryPath(fullPath string) (namespace, name string, ok bool) {
+	fullPath = strings.Trim(strings.TrimSpace(fullPath), "/")
+	separator := strings.LastIndex(fullPath, "/")
+	if separator <= 0 || separator == len(fullPath)-1 {
+		return "", "", false
+	}
+	return fullPath[:separator], fullPath[separator+1:], true
+}
+
+// SearchPublicRepositories searches a provider's public catalogue without account credentials.
+// HasMore reflects the raw provider page, before malformed/private rows are filtered.
+func (p *Provider) SearchPublicRepositories(ctx context.Context, search string, page int) (PublicRepositorySearchPage, error) {
+	empty := PublicRepositorySearchPage{Items: []RemoteRepository{}}
+	search = strings.TrimSpace(search)
+	if search == "" || len(search) > 256 {
+		return empty, fmt.Errorf("%w: public repository search must contain 1 to 256 characters", domain.ErrInvalid)
+	}
+	if page < 1 || page > 1000 {
+		return empty, fmt.Errorf("%w: public repository search page is out of range", domain.ErrInvalid)
+	}
+
+	query := url.Values{
+		"per_page": {strconv.Itoa(publicSearchPageSize)},
+		"page":     {strconv.Itoa(page)},
+	}
+	switch p.kind {
+	case domain.RepositoryProviderGitHub:
+		query.Set("q", search+" is:public")
+		query.Set("sort", "stars")
+		query.Set("order", "desc")
+
+		var result struct {
+			Items []struct {
+				ID           int64  `json:"id"`
+				Name         string `json:"name"`
+				FullName     string `json:"full_name"`
+				Description  string `json:"description"`
+				HTML         string `json:"html_url"`
+				Clone        string `json:"clone_url"`
+				SSH          string `json:"ssh_url"`
+				Default      string `json:"default_branch"`
+				Language     string `json:"language"`
+				Visibility   string `json:"visibility"`
+				OpenIssues   int    `json:"open_issues_count"`
+				Stars        *int64 `json:"stargazers_count"`
+				Forks        *int64 `json:"forks_count"`
+				AllowForking bool   `json:"allow_forking"`
+				Private      bool   `json:"private"`
+			} `json:"items"`
+		}
+		if err := p.json(ctx, "", http.MethodGet, "search/repositories", query, nil, &result); err != nil {
+			return empty, err
+		}
+
+		items := make([]RemoteRepository, 0, len(result.Items))
+		for _, row := range result.Items {
+			fullPath := strings.TrimSpace(row.FullName)
+			namespace, name, ok := splitRepositoryPath(fullPath)
+			if row.Private || !ok || row.ID <= 0 {
+				continue
+			}
+			items = append(items, RemoteRepository{
+				Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(row.ID, 10),
+				Namespace: namespace, Name: name, FullPath: fullPath,
+				Description: row.Description, WebURL: row.HTML, CloneURL: row.Clone,
+				CloneSSHURL: row.SSH, DefaultBranch: row.Default, Language: row.Language,
+				Visibility: "public", RepositoryType: "git", Permission: "read",
+				Capabilities: []string{"code.read", "branches.read", "commits.read", "releases.read", "tags.read", "tags.compare"},
+				OpenIssueCount: row.OpenIssues, Stars: row.Stars, Forks: row.Forks,
+				ForkSupported: row.AllowForking,
+			})
+		}
+		return PublicRepositorySearchPage{Items: items, HasMore: len(result.Items) == publicSearchPageSize}, nil
+
+	case domain.RepositoryProviderGitLab:
+		query.Set("search", search)
+		query.Set("visibility", "public")
+		query.Set("search_namespaces", "true")
+		query.Set("order_by", "star_count")
+		query.Set("sort", "desc")
+
+		var rows []struct {
+			ID                 int64  `json:"id"`
+			Name               string `json:"name"`
+			FullPath           string `json:"path_with_namespace"`
+			Description        string `json:"description"`
+			Web                string `json:"web_url"`
+			Clone              string `json:"http_url_to_repo"`
+			SSH                string `json:"ssh_url_to_repo"`
+			Default            string `json:"default_branch"`
+			Visibility         string `json:"visibility"`
+			Language           string `json:"programming_language"`
+			OpenIssues         int    `json:"open_issues_count"`
+			Stars              *int64 `json:"star_count"`
+			Forks              *int64 `json:"forks_count"`
+			ForkingAccessLevel string `json:"forking_access_level"`
+		}
+		if err := p.json(ctx, "", http.MethodGet, "projects", query, nil, &rows); err != nil {
+			return empty, err
+		}
+
+		items := make([]RemoteRepository, 0, len(rows))
+		for _, row := range rows {
+			fullPath := strings.TrimSpace(row.FullPath)
+			namespace, name, ok := splitRepositoryPath(fullPath)
+			if !ok || row.ID <= 0 || row.Visibility != "public" {
+				continue
+			}
+			items = append(items, RemoteRepository{
+				Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(row.ID, 10),
+				Namespace: namespace, Name: name, FullPath: fullPath,
+				Description: row.Description, WebURL: row.Web, CloneURL: row.Clone,
+				CloneSSHURL: row.SSH, DefaultBranch: row.Default, Language: row.Language,
+				Visibility: "public", RepositoryType: "git", Permission: "read",
+				Capabilities: []string{"code.read", "branches.read", "commits.read", "releases.read", "tags.read", "tags.compare"},
+				OpenIssueCount: row.OpenIssues, Stars: row.Stars, Forks: row.Forks,
+				ForkSupported: row.ForkingAccessLevel == "enabled",
+			})
+		}
+		return PublicRepositorySearchPage{Items: items, HasMore: len(rows) == publicSearchPageSize}, nil
+
+	case domain.RepositoryProviderSourceForge:
+		return empty, fmt.Errorf("%w: SourceForge's documented Allura REST API does not expose a global public repository-search endpoint", domain.ErrUnsupported)
+	default:
+		return empty, fmt.Errorf("%w: unsupported repository provider", domain.ErrUnsupported)
+	}
+}
+
+// ForkRepository asks the selected provider to create a fork under the authenticated account.
+func (p *Provider) ForkRepository(ctx context.Context, token string, repo RemoteRepository) (RemoteRepository, error) {
+	if strings.TrimSpace(token) == "" {
+		return RemoteRepository{}, fmt.Errorf("%w: connect a provider account before forking", domain.ErrPermission)
+	}
+
+	switch p.kind {
+	case domain.RepositoryProviderGitHub:
+		owner, name := splitFullPath(repo.FullPath)
+		if owner == "" || name == "" {
+			return RemoteRepository{}, fmt.Errorf("%w: repository owner/name is required", domain.ErrInvalid)
+		}
+		var fork struct {
+			ID          int64  `json:"id"`
+			Name        string `json:"name"`
+			FullName    string `json:"full_name"`
+			Description string `json:"description"`
+			HTML        string `json:"html_url"`
+			Clone       string `json:"clone_url"`
+			SSH         string `json:"ssh_url"`
+			Default     string `json:"default_branch"`
+			Language    string `json:"language"`
+			Visibility  string `json:"visibility"`
+		}
+		path := "repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/forks"
+		if err := p.json(ctx, token, http.MethodPost, path, nil, map[string]any{}, &fork); err != nil {
+			return RemoteRepository{}, err
+		}
+		parts := strings.SplitN(fork.FullName, "/", 2)
+		if fork.ID <= 0 || len(parts) != 2 {
+			return RemoteRepository{}, fmt.Errorf("%w: GitHub did not return the created fork identity", domain.ErrUnavailable)
+		}
+		return RemoteRepository{
+			Provider:       p.kind,
+			Host:           p.host,
+			ExternalID:     strconv.FormatInt(fork.ID, 10),
+			Namespace:      parts[0],
+			Name:           parts[1],
+			FullPath:       fork.FullName,
+			Description:    fork.Description,
+			WebURL:         fork.HTML,
+			CloneURL:       fork.Clone,
+			CloneSSHURL:    fork.SSH,
+			DefaultBranch:  fork.Default,
+			Language:       fork.Language,
+			Visibility:     "public",
+			RepositoryType: "git",
+			Permission:     "admin",
+			Capabilities:   []string{"code.read", "code.write", "branches.read", "commits.read", "issues.read", "issues.write", "changes.read", "changes.write", "changes.merge", "releases.read", "tags.read", "tags.compare"},
+			ForkSupported:  true,
+		}, nil
+
+	case domain.RepositoryProviderGitLab:
+		if strings.TrimSpace(repo.ExternalID) == "" {
+			return RemoteRepository{}, fmt.Errorf("%w: GitLab project ID is required", domain.ErrInvalid)
+		}
+		var fork struct {
+			ID          int64  `json:"id"`
+			Name        string `json:"name"`
+			FullPath    string `json:"path_with_namespace"`
+			Description string `json:"description"`
+			Web         string `json:"web_url"`
+			Clone       string `json:"http_url_to_repo"`
+			SSH         string `json:"ssh_url_to_repo"`
+			Default     string `json:"default_branch"`
+			Visibility  string `json:"visibility"`
+			Language    string `json:"programming_language"`
+			Stars       *int64 `json:"star_count"`
+			Forks       *int64 `json:"forks_count"`
+		}
+		path := "projects/" + url.PathEscape(repo.ExternalID) + "/fork"
+		if err := p.json(ctx, token, http.MethodPost, path, nil, nil, &fork); err != nil {
+			return RemoteRepository{}, err
+		}
+		namespace, forkName, ok := splitRepositoryPath(fork.FullPath)
+		if fork.ID <= 0 || !ok {
+			return RemoteRepository{}, fmt.Errorf("%w: GitLab did not return the created fork identity", domain.ErrUnavailable)
+		}
+		return RemoteRepository{
+			Provider:       p.kind,
+			Host:           p.host,
+			ExternalID:     strconv.FormatInt(fork.ID, 10),
+			Namespace:      namespace,
+			Name:           forkName,
+			FullPath:       fork.FullPath,
+			Description:    fork.Description,
+			WebURL:         fork.Web,
+			CloneURL:       fork.Clone,
+			CloneSSHURL:    fork.SSH,
+			DefaultBranch:  fork.Default,
+			Language:       fork.Language,
+			Visibility:     fork.Visibility,
+			RepositoryType: "git",
+			Permission:     "admin",
+			Capabilities:   []string{"code.read", "code.write", "branches.read", "commits.read", "issues.read", "issues.write", "changes.read", "changes.write", "changes.merge", "releases.read", "tags.read", "tags.compare"},
+			Stars:          fork.Stars,
+			Forks:          fork.Forks,
+			ForkSupported:  true,
+		}, nil
+	default:
+		return RemoteRepository{}, fmt.Errorf("%w: %s does not support provider-backed repository forks", domain.ErrUnsupported, p.kind)
 	}
 }
 
@@ -763,6 +1161,7 @@ func (p *Provider) GetRepository(ctx context.Context, token, externalID, fullPat
 			Default     string `json:"default_branch"`
 			Language    string `json:"language"`
 			Visibility  string `json:"visibility"`
+			AllowForking bool `json:"allow_forking"`
 			OpenIssues  int    `json:"open_issues_count"`
 			Owner       struct {
 				Login string `json:"login"`
@@ -787,14 +1186,14 @@ func (p *Provider) GetRepository(ctx context.Context, token, externalID, fullPat
 		} else if r.Permissions.Triage {
 			permission = "triage"
 		}
-		caps := []string{"code.read", "branches.read", "commits.read", "issues.read", "changes.read"}
+		caps := []string{"code.read", "branches.read", "commits.read", "issues.read", "changes.read", "releases.read", "tags.read", "tags.compare"}
 		if canWriteIssues {
 			caps = append(caps, "issues.write")
 		}
 		if canWriteCode {
 			caps = append(caps, "code.write", "changes.write", "changes.merge")
 		}
-		return RemoteRepository{Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(r.ID, 10), Namespace: r.Owner.Login, Name: r.Name, FullPath: r.FullName, Description: r.Description, WebURL: r.HTML, CloneURL: r.Clone, CloneSSHURL: r.SSH, DefaultBranch: r.Default, Language: r.Language, Visibility: r.Visibility, RepositoryType: "git", Permission: permission, Capabilities: caps, OpenIssueCount: r.OpenIssues}, nil
+		return RemoteRepository{Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(r.ID, 10), Namespace: r.Owner.Login, Name: r.Name, FullPath: r.FullName, Description: r.Description, WebURL: r.HTML, CloneURL: r.Clone, CloneSSHURL: r.SSH, DefaultBranch: r.Default, Language: r.Language, Visibility: r.Visibility, RepositoryType: "git", Permission: permission, Capabilities: caps, OpenIssueCount: r.OpenIssues, ForkSupported: r.AllowForking}, nil
 	case domain.RepositoryProviderGitLab:
 		id := externalID
 		if id == "" {
@@ -810,6 +1209,7 @@ func (p *Provider) GetRepository(ctx context.Context, token, externalID, fullPat
 			SSH         string `json:"ssh_url_to_repo"`
 			Default     string `json:"default_branch"`
 			Visibility  string `json:"visibility"`
+			ForkingAccessLevel string `json:"forking_access_level"`
 			OpenIssues  int    `json:"open_issues_count"`
 			Namespace   struct {
 				FullPath string `json:"full_path"`
@@ -841,14 +1241,14 @@ func (p *Provider) GetRepository(ctx context.Context, token, externalID, fullPat
 		} else if access >= 30 {
 			permission = "write"
 		}
-		capabilities := []string{"code.read", "branches.read", "commits.read", "issues.read", "changes.read"}
+		capabilities := []string{"code.read", "branches.read", "commits.read", "issues.read", "changes.read", "releases.read", "tags.read", "tags.compare"}
 		if access >= 20 {
 			capabilities = append(capabilities, "issues.write")
 		}
 		if access >= 30 {
 			capabilities = append(capabilities, "code.write", "changes.write", "changes.merge")
 		}
-		return RemoteRepository{Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(r.ID, 10), Namespace: namespace, Name: r.Name, FullPath: r.FullPath, Description: r.Description, WebURL: r.Web, CloneURL: r.Clone, CloneSSHURL: r.SSH, DefaultBranch: r.Default, Visibility: r.Visibility, RepositoryType: "git", Permission: permission, Capabilities: capabilities, OpenIssueCount: r.OpenIssues}, nil
+		return RemoteRepository{Provider: p.kind, Host: p.host, ExternalID: strconv.FormatInt(r.ID, 10), Namespace: namespace, Name: r.Name, FullPath: r.FullPath, Description: r.Description, WebURL: r.Web, CloneURL: r.Clone, CloneSSHURL: r.SSH, DefaultBranch: r.Default, Visibility: r.Visibility, RepositoryType: "git", Permission: permission, Capabilities: capabilities, OpenIssueCount: r.OpenIssues, ForkSupported: r.ForkingAccessLevel == "enabled"}, nil
 	case domain.RepositoryProviderSourceForge:
 		parts := strings.SplitN(fullPath, "/", 2)
 		if len(parts) != 2 {
@@ -912,12 +1312,35 @@ func (p *Provider) ListBranches(ctx context.Context, token string, repo RemoteRe
 	}
 }
 
-func (p *Provider) ListTree(ctx context.Context, token string, repo RemoteRepository, ref string) ([]TreeEntry, error) {
+func (p *Provider) ListTree(ctx context.Context, token string, repo RemoteRepository, ref, path, treeSHA string, page int) (TreePage, error) {
 	if ref == "" {
 		ref = repo.DefaultBranch
 	}
+	path = strings.Trim(strings.TrimSpace(path), "/")
+	if path != "" && !safeGitPath(path) {
+		return TreePage{}, fmt.Errorf("%w: safe repository directory path is required", domain.ErrInvalid)
+	}
+	if page < 1 {
+		page = 1
+	}
+	if page > 10000 {
+		return TreePage{}, fmt.Errorf("%w: tree page is out of range", domain.ErrInvalid)
+	}
+
 	switch p.kind {
 	case domain.RepositoryProviderGitHub:
+		if page != 1 {
+			return TreePage{}, fmt.Errorf("%w: GitHub Git tree objects are not page-addressable", domain.ErrInvalid)
+		}
+		treeRef := ref
+		if treeSHA != "" {
+			if !validTreeSHA(treeSHA) {
+				return TreePage{}, fmt.Errorf("%w: invalid Git tree object ID", domain.ErrInvalid)
+			}
+			treeRef = treeSHA
+		} else if path != "" {
+			return TreePage{}, fmt.Errorf("%w: a Git tree object ID is required to expand this GitHub directory", domain.ErrInvalid)
+		}
 		owner, name := splitFullPath(repo.FullPath)
 		var raw struct {
 			Truncated bool `json:"truncated"`
@@ -929,15 +1352,32 @@ func (p *Provider) ListTree(ctx context.Context, token string, repo RemoteReposi
 				URL  string `json:"url"`
 			} `json:"tree"`
 		}
-		if err := p.json(ctx, token, "GET", "repos/"+url.PathEscape(owner)+"/"+url.PathEscape(name)+"/git/trees/"+url.PathEscape(ref), url.Values{"recursive": {"1"}}, nil, &raw); err != nil {
-			return nil, err
+		if err := p.json(ctx, token, "GET", "repos/"+url.PathEscape(owner)+"/"+url.PathEscape(name)+"/git/trees/"+url.PathEscape(treeRef), nil, nil, &raw); err != nil {
+			return TreePage{}, err
+		}
+		if raw.Truncated {
+			return TreePage{}, fmt.Errorf("%w: GitHub truncated this directory listing; open the repository with Git for the complete tree", domain.ErrUnavailable)
 		}
 		out := make([]TreeEntry, 0, len(raw.Tree))
-		for _, e := range raw.Tree {
-			out = append(out, TreeEntry{Path: e.Path, Name: lastPath(e.Path), Type: e.Type, Size: e.Size, SHA: e.SHA, URL: e.URL})
+		for _, entry := range raw.Tree {
+			typ := entry.Type
+			if typ != "tree" {
+				typ = "blob"
+			}
+			out = append(out, TreeEntry{
+				Path: joinTreePath(path, entry.Path), Name: lastPath(entry.Path),
+				Type: typ, Size: entry.Size, SHA: entry.SHA, URL: entry.URL,
+			})
 		}
-		return out, nil
+		return TreePage{Items: out, Page: 1}, nil
+
 	case domain.RepositoryProviderGitLab:
+		query := url.Values{
+			"ref": {ref}, "per_page": {"100"}, "page": {strconv.Itoa(page)},
+		}
+		if path != "" {
+			query.Set("path", path)
+		}
 		var rows []struct {
 			Path string `json:"path"`
 			Name string `json:"name"`
@@ -945,25 +1385,58 @@ func (p *Provider) ListTree(ctx context.Context, token string, repo RemoteReposi
 			Size int64  `json:"size"`
 			ID   string `json:"id"`
 		}
-		if err := p.json(ctx, token, "GET", "projects/"+url.PathEscape(repo.ExternalID)+"/repository/tree", url.Values{"ref": {ref}, "recursive": {"true"}, "per_page": {"100"}}, nil, &rows); err != nil {
-			return nil, err
+		if err := p.json(ctx, token, "GET", "projects/"+url.PathEscape(repo.ExternalID)+"/repository/tree", query, nil, &rows); err != nil {
+			return TreePage{}, err
 		}
 		out := make([]TreeEntry, 0, len(rows))
-		for _, e := range rows {
-			typ := e.Type
-			if typ == "tree" {
+		for _, entry := range rows {
+			typ := "blob"
+			if entry.Type == "tree" {
 				typ = "tree"
-			} else {
-				typ = "blob"
 			}
-			out = append(out, TreeEntry{Path: e.Path, Name: e.Name, Type: typ, Size: e.Size, SHA: e.ID})
+			entryPath := entry.Path
+			if entryPath == "" {
+				entryPath = entry.Name
+			}
+			out = append(out, TreeEntry{
+				Path: joinTreePath(path, entryPath), Name: entry.Name,
+				Type: typ, Size: entry.Size, SHA: entry.ID,
+			})
 		}
-		return out, nil
+		return TreePage{Items: out, Page: page, HasMore: len(rows) == 100}, nil
+
 	case domain.RepositoryProviderSourceForge:
-		return sourceForgeTree(ctx, token, repo, ref)
+		return sourceForgeTreePage(ctx, token, repo, ref, path, page)
 	default:
-		return nil, fmt.Errorf("%w: code tree API is not available for this provider", domain.ErrUnsupported)
+		return TreePage{}, fmt.Errorf("%w: code tree API is not available for this provider", domain.ErrUnsupported)
 	}
+}
+
+func validTreeSHA(value string) bool {
+	if len(value) != 40 && len(value) != 64 {
+		return false
+	}
+	for _, char := range value {
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func joinTreePath(parent, child string) string {
+	parent = strings.Trim(parent, "/")
+	child = strings.Trim(child, "/")
+	if parent == "" {
+		return child
+	}
+	if child == "" {
+		return parent
+	}
+	if child == parent || strings.HasPrefix(child, parent+"/") {
+		return child
+	}
+	return parent + "/" + child
 }
 
 func (p *Provider) ReadFile(ctx context.Context, token string, repo RemoteRepository, path, ref string) (File, error) {
@@ -1055,41 +1528,79 @@ func (p *Provider) ListCommits(ctx context.Context, token string, repo RemoteRep
 					Email string    `json:"email"`
 					Date  time.Time `json:"date"`
 				} `json:"author"`
+				Committer struct {
+					Name  string    `json:"name"`
+					Email string    `json:"email"`
+					Date  time.Time `json:"date"`
+				} `json:"committer"`
+				Verification *struct {
+					Verified   bool       `json:"verified"`
+					Reason     string     `json:"reason"`
+					Signature  string     `json:"signature"`
+					VerifiedAt *time.Time `json:"verified_at"`
+				} `json:"verification"`
 			} `json:"commit"`
 		}
 		if err := p.json(ctx, token, "GET", "repos/"+url.PathEscape(owner)+"/"+url.PathEscape(name)+"/commits", q, nil, &rows); err != nil {
 			return nil, err
 		}
 		out := make([]Commit, 0, len(rows))
-		for _, r := range rows {
-			out = append(out, Commit{SHA: r.SHA, Message: r.Commit.Message, Author: r.Commit.Author.Name, Email: r.Commit.Author.Email, Committed: r.Commit.Author.Date, URL: r.HTML})
+		for _, row := range rows {
+			signatureStatus, signatureType, signatureReason, signatureVerifiedAt := mapGitHubVerification(row.Commit.Verification)
+			out = append(out, Commit{
+				SHA: row.SHA, Message: row.Commit.Message,
+				Author: row.Commit.Author.Name, Email: row.Commit.Author.Email,
+				AuthoredAt: optionalTime(row.Commit.Author.Date),
+				Committer:  row.Commit.Committer.Name, CommitterEmail: row.Commit.Committer.Email,
+				Committed: row.Commit.Committer.Date, URL: row.HTML,
+				SignatureStatus: signatureStatus, SignatureType: signatureType,
+				SignatureReason: signatureReason, SignatureSource: "provider",
+				SignatureVerifiedAt: signatureVerifiedAt,
+			})
 		}
 		return out, nil
+
 	case domain.RepositoryProviderGitLab:
 		q.Set("ref_name", ref)
+		q.Set("with_stats", "true")
 		var rows []struct {
-			ID      string `json:"id"`
-			Title   string `json:"title"`
-			Message string `json:"message"`
-			Web     string `json:"web_url"`
-			Author  struct {
-				Name  string `json:"name"`
-				Email string `json:"email"`
-			} `json:"author_name"`
-			Date time.Time `json:"created_at"`
+			ID             string    `json:"id"`
+			Title          string    `json:"title"`
+			Message        string    `json:"message"`
+			Web            string    `json:"web_url"`
+			AuthorName     string    `json:"author_name"`
+			AuthorEmail    string    `json:"author_email"`
+			AuthoredDate   time.Time `json:"authored_date"`
+			CommitterName  string    `json:"committer_name"`
+			CommitterEmail string    `json:"committer_email"`
+			CommittedDate  time.Time `json:"committed_date"`
+			Stats          struct {
+				Additions int `json:"additions"`
+				Deletions int `json:"deletions"`
+				Total     int `json:"total"`
+			} `json:"stats"`
 		}
 		if err := p.json(ctx, token, "GET", "projects/"+url.PathEscape(repo.ExternalID)+"/repository/commits", q, nil, &rows); err != nil {
 			return nil, err
 		}
 		out := make([]Commit, 0, len(rows))
-		for _, r := range rows {
-			msg := r.Message
-			if msg == "" {
-				msg = r.Title
+		for _, row := range rows {
+			message := row.Message
+			if message == "" {
+				message = row.Title
 			}
-			out = append(out, Commit{SHA: r.ID, Message: msg, Author: r.Author.Name, Email: r.Author.Email, Committed: r.Date, URL: r.Web})
+			out = append(out, Commit{
+				SHA: row.ID, Message: message,
+				Author: row.AuthorName, Email: row.AuthorEmail,
+				AuthoredAt: optionalTime(row.AuthoredDate),
+				Committer:  row.CommitterName, CommitterEmail: row.CommitterEmail,
+				Committed: row.CommittedDate, URL: row.Web,
+				SignatureStatus: "unknown", SignatureSource: "provider",
+				Stats: CommitStats{Additions: row.Stats.Additions, Deletions: row.Stats.Deletions, Total: row.Stats.Total},
+			})
 		}
 		return out, nil
+
 	case domain.RepositoryProviderSourceForge:
 		return sourceForgeCommits(ctx, token, repo, ref, page)
 	default:
@@ -1097,6 +1608,331 @@ func (p *Provider) ListCommits(ctx context.Context, token string, repo RemoteRep
 	}
 }
 
+func (p *Provider) GetCommit(ctx context.Context, token string, repo RemoteRepository, ref, sha string) (Commit, error) {
+	sha = strings.TrimSpace(sha)
+	if !validCommitSHA(sha) {
+		return Commit{}, fmt.Errorf("%w: a full commit SHA is required", domain.ErrInvalid)
+	}
+	switch p.kind {
+	case domain.RepositoryProviderGitHub:
+		return p.getGitHubCommit(ctx, token, repo, sha)
+	case domain.RepositoryProviderGitLab:
+		return p.getGitLabCommit(ctx, token, repo, sha)
+	case domain.RepositoryProviderSourceForge:
+		return sourceForgeCommit(ctx, token, repo, ref, sha)
+	default:
+		return Commit{}, fmt.Errorf("%w: commit details are not available for this provider", domain.ErrUnsupported)
+	}
+}
+
+func validCommitSHA(value string) bool {
+	if len(value) != 40 && len(value) != 64 {
+		return false
+	}
+	for _, char := range value {
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func optionalTime(value time.Time) *time.Time {
+	if value.IsZero() {
+		return nil
+	}
+	return &value
+}
+
+func mapGitHubVerification(verification *struct {
+	Verified   bool       `json:"verified"`
+	Reason     string     `json:"reason"`
+	Signature  string     `json:"signature"`
+	VerifiedAt *time.Time `json:"verified_at"`
+}) (string, string, string, *time.Time) {
+	if verification == nil {
+		return "unknown", "", "GitHub did not return signature verification data.", nil
+	}
+	signatureType := detectCommitSignatureType(verification.Signature)
+	if strings.EqualFold(verification.Reason, "unsigned") {
+		return "unsigned", signatureType, verification.Reason, verification.VerifiedAt
+	}
+	if verification.Verified {
+		return "verified", signatureType, verification.Reason, verification.VerifiedAt
+	}
+	if strings.TrimSpace(verification.Signature) == "" && strings.TrimSpace(verification.Reason) == "" {
+		return "unknown", signatureType, "GitHub did not return a signature or verification reason.", verification.VerifiedAt
+	}
+	return "unverified", signatureType, verification.Reason, verification.VerifiedAt
+}
+
+func detectCommitSignatureType(signature string) string {
+	switch {
+	case strings.Contains(signature, "BEGIN PGP SIGNATURE"):
+		return "GPG"
+	case strings.Contains(signature, "BEGIN SSH SIGNATURE"):
+		return "SSH"
+	case strings.Contains(signature, "BEGIN SIGNED MESSAGE"),
+		strings.Contains(signature, "BEGIN PKCS7"),
+		strings.Contains(signature, "BEGIN CMS"):
+		return "S/MIME"
+	default:
+		return ""
+	}
+}
+
+func mapGitLabSignatureStatus(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "verified":
+		return "verified"
+	case "unverified":
+		return "unverified"
+	case "unsigned":
+		return "unsigned"
+	case "unknown":
+		return "unknown"
+	case "":
+		return "unknown"
+	default:
+		return "unknown"
+	}
+}
+
+func countCommitDiffLines(diff string) (int, int) {
+	additions, deletions := 0, 0
+	for _, line := range strings.Split(diff, "\n") {
+		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
+			additions++
+		}
+		if strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---") {
+			deletions++
+		}
+	}
+	return additions, deletions
+}
+
+func (p *Provider) getGitHubCommit(ctx context.Context, token string, repo RemoteRepository, sha string) (Commit, error) {
+	owner, name := splitFullPath(repo.FullPath)
+	var raw struct {
+		SHA    string `json:"sha"`
+		HTML   string `json:"html_url"`
+		Commit struct {
+			Message string `json:"message"`
+			Author  struct {
+				Name  string    `json:"name"`
+				Email string    `json:"email"`
+				Date  time.Time `json:"date"`
+			} `json:"author"`
+			Committer struct {
+				Name  string    `json:"name"`
+				Email string    `json:"email"`
+				Date  time.Time `json:"date"`
+			} `json:"committer"`
+			Verification *struct {
+				Verified   bool       `json:"verified"`
+				Reason     string     `json:"reason"`
+				Signature  string     `json:"signature"`
+				VerifiedAt *time.Time `json:"verified_at"`
+			} `json:"verification"`
+		} `json:"commit"`
+		Stats struct {
+			Additions int `json:"additions"`
+			Deletions int `json:"deletions"`
+			Total     int `json:"total"`
+		} `json:"stats"`
+		Files []struct {
+			Filename         string `json:"filename"`
+			Status           string `json:"status"`
+			PreviousFilename string `json:"previous_filename"`
+			Additions        int    `json:"additions"`
+			Deletions        int    `json:"deletions"`
+			Patch            string `json:"patch"`
+		} `json:"files"`
+	}
+	if err := p.json(ctx, token, "GET", "repos/"+url.PathEscape(owner)+"/"+url.PathEscape(name)+"/commits/"+url.PathEscape(sha), nil, nil, &raw); err != nil {
+		return Commit{}, err
+	}
+	signatureStatus, signatureType, signatureReason, signatureVerifiedAt := mapGitHubVerification(raw.Commit.Verification)
+	item := Commit{
+		SHA: raw.SHA, Message: raw.Commit.Message,
+		Author: raw.Commit.Author.Name, Email: raw.Commit.Author.Email,
+		AuthoredAt: optionalTime(raw.Commit.Author.Date),
+		Committer:  raw.Commit.Committer.Name, CommitterEmail: raw.Commit.Committer.Email,
+		Committed: raw.Commit.Committer.Date, URL: raw.HTML,
+		SignatureStatus: signatureStatus, SignatureType: signatureType,
+		SignatureReason: signatureReason, SignatureSource: "provider",
+		SignatureVerifiedAt: signatureVerifiedAt,
+		Stats:               CommitStats{Additions: raw.Stats.Additions, Deletions: raw.Stats.Deletions, Total: raw.Stats.Total},
+		DiffAvailable:       true, ChecksState: "unavailable",
+	}
+	item.Files = make([]CommitFile, 0, len(raw.Files))
+	for _, file := range raw.Files {
+		item.Files = append(item.Files, CommitFile{
+			Path: file.Filename, Status: file.Status, PreviousPath: file.PreviousFilename,
+			Additions: file.Additions, Deletions: file.Deletions, Patch: file.Patch,
+		})
+	}
+
+	var combined struct {
+		State      string `json:"state"`
+		TotalCount int    `json:"total_count"`
+		Statuses   []struct {
+			Context     string    `json:"context"`
+			State       string    `json:"state"`
+			Description string    `json:"description"`
+			TargetURL   string    `json:"target_url"`
+			CreatedAt   time.Time `json:"created_at"`
+		} `json:"statuses"`
+	}
+	statusPath := "repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/commits/" + url.PathEscape(sha) + "/status"
+	if err := p.json(ctx, token, "GET", statusPath, nil, nil, &combined); err == nil {
+		item.ChecksAvailable = true
+		item.ChecksState = combined.State
+		for _, status := range combined.Statuses {
+			item.Checks = append(item.Checks, CommitCheck{
+				Name: status.Context, Status: status.State, Description: status.Description, URL: status.TargetURL,
+				CompletedAt: optionalTime(status.CreatedAt),
+			})
+		}
+	}
+
+	var checkRuns struct {
+		CheckRuns []struct {
+			Name        string     `json:"name"`
+			Status      string     `json:"status"`
+			Conclusion  string     `json:"conclusion"`
+			DetailsURL  string     `json:"details_url"`
+			StartedAt   *time.Time `json:"started_at"`
+			CompletedAt *time.Time `json:"completed_at"`
+		} `json:"check_runs"`
+	}
+	checkPath := "repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/commits/" + url.PathEscape(sha) + "/check-runs"
+	if err := p.json(ctx, token, "GET", checkPath, url.Values{"per_page": {"100"}}, nil, &checkRuns); err == nil {
+		item.ChecksAvailable = true
+		for _, check := range checkRuns.CheckRuns {
+			item.Checks = append(item.Checks, CommitCheck{
+				Name: check.Name, Status: check.Status, Conclusion: check.Conclusion, URL: check.DetailsURL,
+				StartedAt: check.StartedAt, CompletedAt: check.CompletedAt,
+			})
+		}
+	}
+	if item.ChecksAvailable && len(item.Checks) == 0 && item.ChecksState == "" {
+		item.ChecksState = "none"
+	}
+	return item, nil
+}
+
+func (p *Provider) getGitLabCommit(ctx context.Context, token string, repo RemoteRepository, sha string) (Commit, error) {
+	var raw struct {
+		ID             string    `json:"id"`
+		Title          string    `json:"title"`
+		Message        string    `json:"message"`
+		WebURL         string    `json:"web_url"`
+		AuthorName     string    `json:"author_name"`
+		AuthorEmail    string    `json:"author_email"`
+		AuthoredDate   time.Time `json:"authored_date"`
+		CommitterName  string    `json:"committer_name"`
+		CommitterEmail string    `json:"committer_email"`
+		CommittedDate  time.Time `json:"committed_date"`
+		Stats          struct {
+			Additions int `json:"additions"`
+			Deletions int `json:"deletions"`
+			Total     int `json:"total"`
+		} `json:"stats"`
+		LastPipeline *struct {
+			ID     int64  `json:"id"`
+			Status string `json:"status"`
+			WebURL string `json:"web_url"`
+		} `json:"last_pipeline"`
+	}
+	base := "projects/" + url.PathEscape(repo.ExternalID) + "/repository/commits/" + url.PathEscape(sha)
+	if err := p.json(ctx, token, "GET", base, url.Values{"stats": {"true"}}, nil, &raw); err != nil {
+		return Commit{}, err
+	}
+	message := raw.Message
+	if message == "" {
+		message = raw.Title
+	}
+	item := Commit{
+		SHA: raw.ID, Message: message,
+		Author: raw.AuthorName, Email: raw.AuthorEmail, AuthoredAt: optionalTime(raw.AuthoredDate),
+		Committer: raw.CommitterName, CommitterEmail: raw.CommitterEmail,
+		Committed: raw.CommittedDate, URL: raw.WebURL,
+		SignatureStatus: "unavailable", SignatureSource: "provider",
+		Stats:       CommitStats{Additions: raw.Stats.Additions, Deletions: raw.Stats.Deletions, Total: raw.Stats.Total},
+		ChecksState: "unavailable",
+	}
+	if raw.LastPipeline != nil {
+		item.ChecksAvailable = true
+		item.ChecksState = raw.LastPipeline.Status
+		item.Checks = append(item.Checks, CommitCheck{
+			Name: "Pipeline", Status: raw.LastPipeline.Status, URL: raw.LastPipeline.WebURL,
+		})
+	}
+
+	var signature struct {
+		SignatureType      string `json:"signature_type"`
+		VerificationStatus string `json:"verification_status"`
+		CommitSource       string `json:"commit_source"`
+	}
+	if err := p.json(ctx, token, "GET", base+"/signature", nil, nil, &signature); err == nil {
+		item.SignatureStatus = mapGitLabSignatureStatus(signature.VerificationStatus)
+		item.SignatureType = signature.SignatureType
+		item.SignatureReason = signature.VerificationStatus
+	} else if errors.Is(err, domain.ErrNotFound) {
+		item.SignatureStatus = "unsigned"
+		item.SignatureReason = "GitLab did not return a signature for this commit."
+	}
+
+	var statuses []struct {
+		Name        string     `json:"name"`
+		Status      string     `json:"status"`
+		Description string     `json:"description"`
+		TargetURL   string     `json:"target_url"`
+		StartedAt   *time.Time `json:"started_at"`
+		FinishedAt  *time.Time `json:"finished_at"`
+	}
+	if err := p.json(ctx, token, "GET", base+"/statuses", url.Values{"per_page": {"100"}}, nil, &statuses); err == nil {
+		item.ChecksAvailable = true
+		if raw.LastPipeline == nil && len(statuses) == 0 {
+			item.ChecksState = "none"
+		}
+		for _, status := range statuses {
+			item.Checks = append(item.Checks, CommitCheck{
+				Name: status.Name, Status: status.Status, Description: status.Description, URL: status.TargetURL,
+				StartedAt: status.StartedAt, CompletedAt: status.FinishedAt,
+			})
+		}
+	}
+
+	var diffs []struct {
+		OldPath     string `json:"old_path"`
+		NewPath     string `json:"new_path"`
+		NewFile     bool   `json:"new_file"`
+		RenamedFile bool   `json:"renamed_file"`
+		DeletedFile bool   `json:"deleted_file"`
+		Diff        string `json:"diff"`
+	}
+	if err := p.json(ctx, token, "GET", base+"/diff", url.Values{"per_page": {"100"}, "page": {"1"}}, nil, &diffs); err == nil {
+		item.DiffAvailable = true
+		for _, diff := range diffs {
+			status := "modified"
+			if diff.NewFile {
+				status = "added"
+			} else if diff.DeletedFile {
+				status = "deleted"
+			} else if diff.RenamedFile {
+				status = "renamed"
+			}
+			additions, deletions := countCommitDiffLines(diff.Diff)
+			item.Files = append(item.Files, CommitFile{
+				Path: diff.NewPath, PreviousPath: diff.OldPath, Status: status,
+				Additions: additions, Deletions: deletions, Patch: diff.Diff,
+			})
+		}
+	}
+	return item, nil
+}
 func (p *Provider) sourceForgeTicketIssue(ctx context.Context, token string, repo RemoteRepository, number int) (Issue, error) {
 	if number < 1 || repo.TrackerMountPoint == "" {
 		return Issue{}, fmt.Errorf("%w: SourceForge Tracker and positive ticket number are required", domain.ErrInvalid)
@@ -1729,6 +2565,53 @@ func (p *Provider) CreateChange(ctx context.Context, token string, repo RemoteRe
 		return ChangeRequest{}, err
 	}
 	return ChangeRequest{ID: strconv.FormatInt(r.ID, 10), Number: r.IID, Title: r.Title, Body: r.Description, State: r.State, SourceBranch: r.Source, TargetBranch: r.Target, URL: r.URL, CreatedAt: r.Created, UpdatedAt: r.Updated}, nil
+}
+
+func (p *Provider) UpdateChange(ctx context.Context, token string, repo RemoteRepository, number int, title, body string) (ChangeRequest, error) {
+	if number < 1 || strings.TrimSpace(title) == "" {
+		return ChangeRequest{}, fmt.Errorf("%w: a positive change number and non-empty title are required", domain.ErrInvalid)
+	}
+	switch p.kind {
+	case domain.RepositoryProviderGitHub:
+		owner, name := splitFullPath(repo.FullPath)
+		var raw struct {
+			Number int `json:"number"`
+			Title string `json:"title"`
+			Body string `json:"body"`
+			State string `json:"state"`
+			HTML string `json:"html_url"`
+			Head struct { Ref string `json:"ref"` } `json:"head"`
+			Base struct { Ref string `json:"ref"` } `json:"base"`
+			Created time.Time `json:"created_at"`
+			Updated time.Time `json:"updated_at"`
+		}
+		endpoint := "repos/" + url.PathEscape(owner) + "/" + url.PathEscape(name) + "/pulls/" + strconv.Itoa(number)
+		if err := p.json(ctx, token, http.MethodPatch, endpoint, nil, map[string]string{"title": strings.TrimSpace(title), "body": body}, &raw); err != nil {
+			return ChangeRequest{}, err
+		}
+		return ChangeRequest{ID: strconv.Itoa(raw.Number), Number: raw.Number, Title: raw.Title, Body: raw.Body, State: raw.State, SourceBranch: raw.Head.Ref, TargetBranch: raw.Base.Ref, URL: raw.HTML, CreatedAt: raw.Created, UpdatedAt: raw.Updated}, nil
+
+	case domain.RepositoryProviderGitLab:
+		var raw struct {
+			IID int `json:"iid"`
+			ID int64 `json:"id"`
+			Title string `json:"title"`
+			Description string `json:"description"`
+			State string `json:"state"`
+			URL string `json:"web_url"`
+			Source string `json:"source_branch"`
+			Target string `json:"target_branch"`
+			Created time.Time `json:"created_at"`
+			Updated time.Time `json:"updated_at"`
+		}
+		endpoint := "projects/" + url.PathEscape(repo.ExternalID) + "/merge_requests/" + strconv.Itoa(number)
+		if err := p.json(ctx, token, http.MethodPut, endpoint, nil, map[string]string{"title": strings.TrimSpace(title), "description": body}, &raw); err != nil {
+			return ChangeRequest{}, err
+		}
+		return ChangeRequest{ID: strconv.FormatInt(raw.ID, 10), Number: raw.IID, Title: raw.Title, Body: raw.Description, State: raw.State, SourceBranch: raw.Source, TargetBranch: raw.Target, URL: raw.URL, CreatedAt: raw.Created, UpdatedAt: raw.Updated}, nil
+	default:
+		return ChangeRequest{}, fmt.Errorf("%w: %s does not support Change Request updates", domain.ErrUnsupported, p.kind)
+	}
 }
 
 func (p *Provider) CloseChange(ctx context.Context, token string, repo RemoteRepository, number int) error {

@@ -152,6 +152,15 @@ type RepositoryFile struct {
 	UpdatedInCompletionID string    `json:"updated_in_completion_id,omitempty"`
 }
 
+type RepositoryFileMetadata struct {
+	ID                    string    `json:"id"`
+	RepositoryID          string    `json:"repository_id"`
+	Path                  string    `json:"path"`
+	Size                  int64     `json:"size"`
+	UpdatedAt             time.Time `json:"updated_at"`
+	UpdatedInCompletionID string    `json:"updated_in_completion_id,omitempty"`
+}
+
 type RepositoryTag struct {
 	ID                 string    `json:"id"`
 	RepositoryID       string    `json:"repository_id"`

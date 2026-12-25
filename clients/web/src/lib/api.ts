@@ -16,9 +16,11 @@ import type {
   Project,
   ProjectRepository,
   Repository,
-  Branch, CompletionRecord, Concept, Label, Milestone, PullRequest, ProtocolCatalog, ProtocolOption, LogPayload, Quote, RepositorySetting, RepositoryFile, RepositoryTag, RepositoryTagComparison, ScheduledJob, WorkspacePin, UpdateCheck, UpdateStatus, FeatureCatalog, MonitoringSnapshot, ShelfState, ShelfBook, ShelfBookRelation, ShelfAsk, ShelfAnnotation, ShelfAnnotationRect, ShelfReadingSession,
+  Branch, CompletionRecord, Concept, Label, Milestone, PullRequest, ProtocolCatalog, ProtocolOption, LogPayload, Quote, RepositorySetting, RepositoryFile, RepositoryFileMetadata, RepositoryTag, RepositoryTagComparison, ScheduledJob, WorkspacePin, UpdateCheck, UpdateStatus, FeatureCatalog, MonitoringSnapshot, ShelfState, ShelfBook, ShelfBookRelation, ShelfAsk, ShelfAnnotation, ShelfAnnotationRect, ShelfReadingSession,
   HubStatus, HubConnection, HubRepository, HubCollection, HubRepositoryPreferences, HubRepositoryRelation,
-  HubDiscoveryResult, HubBranch, HubTreeEntry, HubFile, HubCommit, HubIssue, HubChangeRequest, HubProvider, HubProjectRepository,
+  LocalGitStatus, LocalGitBranch, LocalGitCommit, LocalGitTag,
+  HubDiscoveryResult, HubSyncOperation, HubRepositoryPreview, HubPublicExploreResult, HubDiscoveredRepository, HubBranch, HubTreePage, HubFile, HubCommit, HubIssue, HubChangeRequest, HubProvider, HubProjectRepository,
+  HubReleasePage, HubTagPage, HubTagComparison,
 } from '@/types/idios';
 import { redactLocalPaths } from '@/lib/privacy';
 
@@ -178,9 +180,19 @@ export type AIModelPerformance = { measured_at?: string; response_duration_ms?: 
 export type AIModel = { provider_id: string; id: string; name?: string; architecture?: string; family?: string; parameter_size?: string; quantization_level?: string; format?: string; size_bytes?: number; modified_at?: string; metadata?: Record<string, unknown>; capabilities?: Record<string, boolean>; reasoning?: boolean; supported_parameters?: string[]; context_size?: number; loaded?: boolean; discovered_at?: string; availability?: 'unknown' | 'available' | 'unavailable' | 'blocked' | string; availability_message?: string; probe_checked_at?: string; probe_latency_ms?: number; performance?: AIModelPerformance };
 export type AIStatus = { mode: AIExecutionMode; allow_local_fallback: boolean; allow_cloud_fallback: boolean; providers: AIProvider[]; models: AIModel[]; default_model?: string; running_tasks: number; queued_tasks: number; last_refresh?: string; resource_limits: AIRuntimeConfig };
 export type AIAgent = { id: string; name: string; description?: string; role: string; instructions: string; tasks?: string[]; preferred_model?: string; skill_ids?: string[]; skill_instructions?: string; output_format?: string; max_tokens?: number; enabled: boolean };
+export type AIAgentMemory = { id: string; agent_id: string; content: string; created_at: string; updated_at: string };
+export type AIAgentConversation = {
+  id: string;
+  agent_id: string;
+  title: string;
+  scope: 'workspace' | 'books' | 'repositories' | 'notes' | 'knowledge-graph' | 'projects';
+  messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; created_at: string }>;
+  created_at: string;
+  updated_at: string;
+};
 export type AIAPIError = { code: string; message: string };
 export type AIAgentContribution = { round?: number; agent_id: string; agent_name: string; provider_id?: string; model?: string; local: boolean; status: string; content?: string; source_ids?: string[]; warnings?: string[]; error?: AIAPIError };
-export type AITask = { id: string; kind: string; status: 'pending' | 'running' | 'completed' | 'partially_completed' | 'failed' | 'cancelled'; created_at: string; updated_at: string; provider_id?: string; model?: string; result?: { provider_id: string; model: string; content: string; duration_ms: number }; workflow?: { book_id: string; question: string; contributions: AIAgentContribution[]; synthesis?: string; disagreements?: string[]; warnings?: string[] }; error?: AIAPIError };
+export type AITask = { id: string; kind: string; agent_id?: string; status: 'pending' | 'running' | 'completed' | 'partially_completed' | 'failed' | 'cancelled'; created_at: string; updated_at: string; provider_id?: string; model?: string; result?: { provider_id: string; model: string; content: string; duration_ms: number }; workflow?: { book_id: string; question: string; contributions: AIAgentContribution[]; synthesis?: string; disagreements?: string[]; warnings?: string[] }; error?: AIAPIError };
 export type AIDiscussionRequest = { book_id: string; book_title: string; page_start?: number; page_end?: number; question: string; context: Array<{ id: string; book_id?: string; page?: number; start?: number; end?: number; text: string }>; agent_ids?: string[]; parallel?: boolean; rounds?: number; reasoning_effort?: 'low' | 'medium' | 'high'; skip_synthesis?: boolean; previous_contributions?: AIAgentContribution[] };
 
 async function runCommand<T>(command: string, input: Record<string, unknown> = {}): Promise<T> {
@@ -195,6 +207,19 @@ export const api = {
   installUpdate: () => request<{ status: string }>('/api/update/install', json('POST')),
   dashboard: () => request<DashboardData>('/api/dashboard'),
   repositories: () => request<Repository[]>('/api/repositories'),
+  localGitStatus: (ref: string) => request<LocalGitStatus>(`/api/repositories/${encodeURIComponent(ref)}/git/status`),
+  initializeLocalGit: (ref: string, body: { branch: string }) => request<{ initialized: boolean }>(`/api/repositories/${encodeURIComponent(ref)}/git/init`, json('POST', body)),
+  cloneLocalGit: (ref: string, body: { remote_url: string; branch?: string }) => request<{ cloned: boolean }>(`/api/repositories/${encodeURIComponent(ref)}/git/clone`, json('POST', body)),
+  localGitBranches: (ref: string) => request<LocalGitBranch[]>(`/api/repositories/${encodeURIComponent(ref)}/git/branches`),
+  createLocalGitBranch: (ref: string, body: { name: string; base?: string }) => request<{ created: boolean }>(`/api/repositories/${encodeURIComponent(ref)}/git/branches`, json('POST', body)),
+  switchLocalGitBranch: (ref: string, body: { name: string }) => request<{ switched: boolean }>(`/api/repositories/${encodeURIComponent(ref)}/git/checkout`, json('POST', body)),
+  stageLocalGit: (ref: string, body: { paths: string[] }) => request<{ staged: boolean }>(`/api/repositories/${encodeURIComponent(ref)}/git/stage`, json('POST', body)),
+  createLocalGitCommit: (ref: string, body: { message: string; author_name?: string; author_email?: string }) => request<LocalGitCommit>(`/api/repositories/${encodeURIComponent(ref)}/git/commits`, json('POST', body)),
+  localGitLog: (ref: string, limit = 25) => request<LocalGitCommit[]>(`/api/repositories/${encodeURIComponent(ref)}/git/log?${new URLSearchParams({ limit: String(limit) })}`),
+  localGitTags: (ref: string) => request<LocalGitTag[]>(`/api/repositories/${encodeURIComponent(ref)}/git/tags`),
+  createLocalGitTag: (ref: string, body: { name: string; message?: string }) => request<{ created: boolean }>(`/api/repositories/${encodeURIComponent(ref)}/git/tags`, json('POST', body)),
+  localGitDiff: (ref: string, staged = false) => request<{ diff: string }>(`/api/repositories/${encodeURIComponent(ref)}/git/diff?${new URLSearchParams({ staged: String(staged) })}`),
+
   hubStatus: () => request<HubStatus>('/api/hub/status'),
   hubConnections: () => request<HubConnection[]>('/api/hub/connections'),
   hubOAuthStart: (provider: HubProvider, host = '') => {
@@ -209,6 +234,38 @@ export const api = {
     if (q.trim()) params.set('q', q.trim());
     return request<HubDiscoveryResult>(`/api/hub/discover?${params}`);
   },
+  explorePublicHubRepositories: (provider: HubProvider, q: string, page = 1, host = '') => {
+    const params = new URLSearchParams({ provider, q: q.trim(), page: String(page) });
+    if (host.trim()) params.set('host', host.trim());
+    return request<HubPublicExploreResult>(`/api/hub/explore?${params}`);
+  },
+  previewPublicHubRepository: (provider: HubProvider, fullPath: string, host = '') => {
+    const params = new URLSearchParams({ provider, full_path: fullPath });
+    if (host.trim()) params.set('host', host.trim());
+    return request<HubRepositoryPreview>(`/api/hub/explore/preview?${params}`);
+  },
+  forkPublicHubRepository: (body: { connection_id: string; full_path: string }) =>
+    request<HubDiscoveredRepository>('/api/hub/explore/fork', json('POST', body)),
+  hubSyncOperations: (status = '', limit = 100) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (status) params.set('status', status);
+    return request<HubSyncOperation[]>(`/api/hub/sync?${params}`);
+  },
+  enqueueHubSyncBranch: (body: { hub_repository_id: string; connection_id?: string; local_repository_id: string; local_branch: string; remote_branch: string; idempotency_key: string }) =>
+    request<HubSyncOperation>('/api/hub/sync/branch', json('POST', body)),
+  enqueueHubSyncChange: (body: { hub_repository_id: string; connection_id?: string; local_repository_id: string; local_branch: string; remote_branch: string; target_branch: string; title: string; body: string; idempotency_key: string }) =>
+    request<HubSyncOperation>('/api/hub/sync/change', json('POST', body)),
+  enqueueHubSyncChangeUpdate: (body: { hub_repository_id: string; connection_id?: string; local_repository_id: string; change_number: number; title: string; body: string; idempotency_key: string }) =>
+    request<HubSyncOperation>('/api/hub/sync/change/update', json('POST', body)),
+  enqueueHubSyncTag: (body: { hub_repository_id: string; connection_id?: string; local_repository_id: string; tag_name: string; idempotency_key: string }) =>
+    request<HubSyncOperation>('/api/hub/sync/tag', json('POST', body)),
+  enqueueHubSyncRelease: (body: { hub_repository_id: string; connection_id?: string; local_repository_id: string; tag_name: string; release_name: string; release_notes: string; draft: boolean; prerelease: boolean; idempotency_key: string }) =>
+    request<HubSyncOperation>('/api/hub/sync/release', json('POST', body)),
+  runHubSync: (limit = 20) => request<{ processed: number }>(`/api/hub/sync/run?limit=${limit}`, json('POST', {})),
+  retryHubSyncOperation: (ref: string) => request<HubSyncOperation>(`/api/hub/sync/${encodeURIComponent(ref)}/retry`, json('POST', {})),
+  discardHubSyncOperation: (ref: string) => request<{ discarded: boolean }>(`/api/hub/sync/${encodeURIComponent(ref)}/discard`, json('POST', {})),
+  reassignHubSyncOperation: (ref: string, connectionID: string) => request<HubSyncOperation>(`/api/hub/sync/${encodeURIComponent(ref)}/reassign`, json('POST', { connection_id: connectionID })),
+  resolveHubSyncConflict: (ref: string, strategy: 'rebase' | 'merge') => request<HubSyncOperation>(`/api/hub/sync/${encodeURIComponent(ref)}/resolve`, json('POST', { strategy })),
   hubRepositories: (filters: { provider?: HubProvider; q?: string; collection_id?: string; pinned?: boolean } = {}) => {
     const params = new URLSearchParams();
     if (filters.provider) params.set('provider', filters.provider);
@@ -237,7 +294,24 @@ export const api = {
   createHubRepositoryRelation: (ref: string, body: { target_repository_id: string; relation_type: string; description?: string }) => request<HubRepositoryRelation>(`/api/hub/repositories/${encodeURIComponent(ref)}/relations`, json('POST', body)),
   deleteHubRepositoryRelation: (ref: string) => request<{ deleted: boolean }>(`/api/hub/relations/${encodeURIComponent(ref)}`, json('DELETE')),
   hubBranches: (ref: string) => request<HubBranch[]>(`/api/hub/repositories/${encodeURIComponent(ref)}/branches`),
-  hubTree: (ref: string, branch = '') => request<HubTreeEntry[]>(`/api/hub/repositories/${encodeURIComponent(ref)}/tree?${new URLSearchParams(branch ? { ref: branch } : {})}`),
+  hubReleases: (ref: string, page = 1, pageSize = 20) => request<HubReleasePage>(
+    `/api/hub/repositories/${encodeURIComponent(ref)}/releases?${new URLSearchParams({ page: String(page), page_size: String(pageSize) })}`,
+  ),
+  hubTags: (ref: string, page = 1, pageSize = 20, cursor = '') => {
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    if (cursor) params.set('cursor', cursor);
+    return request<HubTagPage>(`/api/hub/repositories/${encodeURIComponent(ref)}/tags?${params}`);
+  },
+  hubCompareTags: (ref: string, from: string, to: string) => request<HubTagComparison>(
+    `/api/hub/repositories/${encodeURIComponent(ref)}/tags/compare?${new URLSearchParams({ from, to })}`,
+  ),
+  hubTree: (ref: string, branch = '', path = '', treeSHA = '', page = 1) => {
+    const params = new URLSearchParams({ page: String(page) });
+    if (branch) params.set('ref', branch);
+    if (path) params.set('path', path);
+    if (treeSHA) params.set('tree_sha', treeSHA);
+    return request<HubTreePage>(`/api/hub/repositories/${encodeURIComponent(ref)}/tree?${params}`);
+  },
   hubFile: (ref: string, path: string, branch = '') => {
     const params = new URLSearchParams({ path }); if (branch) params.set('ref', branch);
     return request<HubFile>(`/api/hub/repositories/${encodeURIComponent(ref)}/file?${params}`);
@@ -246,6 +320,11 @@ export const api = {
   hubCommits: (ref: string, branch = '', page = 1) => {
     const params = new URLSearchParams({ page: String(page) }); if (branch) params.set('ref', branch);
     return request<HubCommit[]>(`/api/hub/repositories/${encodeURIComponent(ref)}/commits?${params}`);
+  },
+  hubCommit: (ref: string, sha: string, branch = '') => {
+    const params = new URLSearchParams();
+    if (branch) params.set('ref', branch);
+    return request<HubCommit>(`/api/hub/repositories/${encodeURIComponent(ref)}/commits/${encodeURIComponent(sha)}?${params}`);
   },
   hubIssues: (ref: string, state = 'open', page = 1) => request<HubIssue[]>(`/api/hub/repositories/${encodeURIComponent(ref)}/issues?${new URLSearchParams({ state, page: String(page) })}`),
   createHubIssue: (ref: string, body: {
@@ -301,6 +380,27 @@ export const api = {
   deletePlan: (ref: string) => request<void>(`/api/plans/${encodeURIComponent(ref)}`, json('DELETE')),
   addPlanTask: (ref: string, title: string) => request<PlanTask>(`/api/plans/${encodeURIComponent(ref)}/tasks`, json('POST', { title })),
   setPlanTaskDone: (ref: string, task: string, done: boolean) => request<PlanTask>(`/api/plans/${encodeURIComponent(ref)}/tasks/${encodeURIComponent(task)}`, json('PATCH', { done })),
+  importShelfPDF: async (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await fetch('/api/shelf/import', {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+      body: form,
+    });
+    if (!response.ok) {
+      let message = `Request failed (${response.status})`;
+      try {
+        const payload = await response.json() as { error?: string | { message?: string }; message?: string };
+        const detail = typeof payload.error === 'string' ? payload.error : payload.error?.message;
+        message = redactLocalPaths(detail || payload.message || message);
+      } catch {
+        // Keep the HTTP status when the server did not return JSON.
+      }
+      throw new APIError(message, response.status);
+    }
+    return await response.json() as ShelfBook;
+  },
   shelf: () => request<ShelfState>('/api/shelf'),
   scanShelf: () => request<ShelfState>('/api/shelf/scan', json('POST', {})),
   setShelfRoot: (root_path: string) => request<ShelfState>('/api/shelf/settings', json('PUT', { root_path })),
@@ -309,6 +409,7 @@ export const api = {
   createShelfReadingSession: (body: { id?: string; book_id: string; started_at: string; ended_at: string; start_page: number; end_page: number }) => request<ShelfReadingSession>('/api/shelf/reading-sessions', json('POST', body)),
   shelfBook: (ref: string) => request<ShelfBook>(`/api/shelf/books/${encodeURIComponent(ref)}`),
   shelfReadme: (ref: string) => request<{ content: string }>(`/api/shelf/books/${encodeURIComponent(ref)}/readme`),
+  saveShelfReadme: (ref: string, content: string) => request<{ content: string }>(`/api/shelf/books/${encodeURIComponent(ref)}/readme`, json('PUT', { content })),
   shelfPDFURL: (ref: string) => `/api/shelf/books/${encodeURIComponent(ref)}/pdf`,
   shelfAnnotations: (ref: string) => request<ShelfAnnotation[]>(`/api/shelf/books/${encodeURIComponent(ref)}/annotations`),
   createShelfAnnotation: (ref: string, body: { page: number; quote: string; note?: string; color: ShelfAnnotation['color']; rectangles: ShelfAnnotationRect[] }) => request<ShelfAnnotation>(`/api/shelf/books/${encodeURIComponent(ref)}/annotations`, json('POST', body)),
@@ -347,7 +448,16 @@ export const api = {
   aiAgents: () => request<AIAgent[]>('/api/ai/agents'),
   saveAIAgent: (agent: AIAgent) => agent.id ? request<AIAgent>(`/api/ai/agents/${encodeURIComponent(agent.id)}`, json('PUT', agent)) : request<AIAgent>('/api/ai/agents', json('POST', agent)),
   deleteAIAgent: (id: string) => request<{ deleted: boolean }>(`/api/ai/agents/${encodeURIComponent(id)}`, json('DELETE')),
+  aiAgentMemories: (agentID?: string) => request<AIAgentMemory[]>(`/api/ai/agent-memories${agentID ? `?agent_id=${encodeURIComponent(agentID)}` : ''}`),
+  createAIAgentMemory: (body: { agent_id: string; content: string }) => request<AIAgentMemory>('/api/ai/agent-memories', json('POST', body)),
+  updateAIAgentMemory: (id: string, content: string) => request<AIAgentMemory>(`/api/ai/agent-memories/${encodeURIComponent(id)}`, json('PUT', { content })),
+  deleteAIAgentMemory: (id: string) => request<{ deleted: boolean }>(`/api/ai/agent-memories/${encodeURIComponent(id)}`, json('DELETE')),
+  aiAgentConversations: (agentID: string) => request<AIAgentConversation[]>(`/api/ai/agent-conversations?agent_id=${encodeURIComponent(agentID)}`),
+  saveAIAgentConversation: (body: AIAgentConversation) => request<AIAgentConversation>('/api/ai/agent-conversations', json('PUT', body)),
+  deleteAIAgentConversation: (id: string, agentID: string) => request<{ deleted: boolean }>(`/api/ai/agent-conversations/${encodeURIComponent(id)}?agent_id=${encodeURIComponent(agentID)}`, json('DELETE')),
   startAIAgentRun: (body: AIDiscussionRequest) => request<AITask>('/api/ai/agents/runs', json('POST', body)),
+  aiAgentRuns: (agentID: string) => request<AITask[]>(`/api/ai/agents/runs?agent_id=${encodeURIComponent(agentID)}`),
+  startAIAgentChatRun: (body: { agent_id: string; request: { provider_id?: string; model?: string; task?: string; messages: Array<{ role: "system" | "user" | "assistant"; content: string }>; max_tokens?: number; reasoning_effort?: "low" | "medium" | "high" } }) => request<AITask>('/api/ai/agents/runs/chat', json('POST', body)),
   aiAgentRun: (id: string) => request<AITask>(`/api/ai/agents/runs/${encodeURIComponent(id)}`),
   cancelAIAgentRun: (id: string) => request<{ status: string }>(`/api/ai/agents/runs/${encodeURIComponent(id)}/cancel`, json('POST')),
   shelfAIModels: (body: { base_url: string; api_key?: string; probe?: boolean }) => request<{ data?: Array<{ id?: string; name?: string; availability?: 'available' | 'unavailable'; latency_ms?: number; error?: string; capabilities?: { reasoning?: boolean } }>; tested?: boolean }>('/api/shelf/ai/models', json('POST', body)),
@@ -358,6 +468,7 @@ export const api = {
   createNote: (body: { title: string; content: string; labels?: string[] }) => runCommand<Note>('note.create', { title: body.title, content: body.content, labels: (body.labels ?? []).join(', ') }),
   deleteNote: async (ref: string) => { await runCommand<{ deleted: boolean }>('note.delete', { id: ref }); },
   notifications: (limit = 50) => request<Notification[]>(`/api/notifications?limit=${Math.min(200, Math.max(1, limit))}`),
+  retryDesktopNotificationDelivery: (ref: string) => request<{ status: string }>(`/api/notifications/${encodeURIComponent(ref)}/desktop-delivery/retry`, json('POST', {})),
   markNotificationsRead: () => runCommand<{ read: boolean }>('notification.read_all'),
   activity: (filters: { type?: string; id?: string; limit?: number } = {}) => { const query = new URLSearchParams(); if (filters.type) query.set('type', filters.type); if (filters.id) query.set('id', filters.id); if (filters.limit) query.set('limit', String(filters.limit)); return request<ActivityEvent[]>(`/api/activity${query.size ? `?${query}` : ''}`); },
   activityDays: (from: string, to: string, timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC') => { const query = new URLSearchParams({ from, to, timezone }); return request<ActivityDayCount[]>(`/api/activity/days?${query}`); },
@@ -379,6 +490,8 @@ export const api = {
   repositoryBranches: (ref: string) => request<Branch[]>(`/api/repositories/${encodeURIComponent(ref)}/branches`),
   repositorySettings: (ref: string) => request<RepositorySetting[]>(`/api/repositories/${encodeURIComponent(ref)}/settings`),
   repositoryFiles: (ref: string) => request<RepositoryFile[]>(`/api/repositories/${encodeURIComponent(ref)}/files`),
+  repositoryFileMetadata: (ref: string) => request<RepositoryFileMetadata[]>(`/api/repositories/${encodeURIComponent(ref)}/files/metadata`),
+  repositoryFile: (ref: string, filePath: string) => request<RepositoryFile>(`/api/repositories/${encodeURIComponent(ref)}/file?path=${encodeURIComponent(filePath)}`),
   saveRepositoryFile: (ref: string, body: { path: string; content: string }) => request<RepositoryFile>(`/api/repositories/${encodeURIComponent(ref)}/files`, json('PUT', body)),
   deleteRepositoryFile: (ref: string, filePath: string) => request<{ deleted: boolean }>(`/api/repositories/${encodeURIComponent(ref)}/files?path=${encodeURIComponent(filePath)}`, json('DELETE')),
   repositoryTags: (ref: string) => request<RepositoryTag[]>(`/api/repositories/${encodeURIComponent(ref)}/tags`),

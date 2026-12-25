@@ -23,7 +23,7 @@ Browser sound requires the Web page to be open and the browser to allow audio pl
 
 ## Scheduled Jobs
 
-Scheduled Jobs run supported IDIOS actions once or on a recurring schedule. Open **Jobs** to create, pause, resume, edit, run, or remove a job. The local service processes due jobs; stopping the service pauses schedule processing until it starts again.
+Scheduled Jobs run supported IDIOS actions once or on a recurring schedule. Open **Jobs** to create, pause, resume, edit, run, or remove a job. The local service checks due schedules on startup and every 15 seconds, so reminders that became due while IDIOS was stopped are processed when the service starts again. Eligible reminders are written to the in-app inbox. When global notifications and the individual job's **Notify** option are enabled, the service also attempts an operating-system notification. A failed native notification does not remove the durable inbox entry: IDIOS records the failed OS delivery in a persistent retry queue and tries again on later scheduler ticks, including after a service restart. Inspect IDIOS diagnostics and your OS notification permissions if no banner appears. The local service must remain running; stopping it pauses schedule processing until it starts again.
 
 A schedule is not a promise that an external computer will run while your machine is off. Keep IDIOS running when you need local scheduled work to execute.
 

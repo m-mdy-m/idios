@@ -201,34 +201,78 @@ func sourceForgeBranches(ctx context.Context, token string, repo RemoteRepositor
 	return out, nil
 }
 
-func sourceForgeTree(ctx context.Context, token string, repo RemoteRepository, ref string) ([]TreeEntry, error) {
-	var out []TreeEntry
+func sourceForgeTreePage(ctx context.Context, token string, repo RemoteRepository, ref, path string, page int) (TreePage, error) {
+	if page < 1 {
+		page = 1
+	}
+	if page > 10000 {
+		return TreePage{}, fmt.Errorf("%w: tree page is out of range", domain.ErrInvalid)
+	}
+	var result TreePage
 	err := withSourceForgeClone(ctx, token, repo, ref, func(dir string) error {
-		raw, err := runGit(ctx, token, dir, "ls-tree", "-r", "-t", "--long", "--full-tree", "HEAD")
+		treeRef := "HEAD"
+		if path != "" {
+			if !safeGitPath(path) {
+				return fmt.Errorf("%w: safe repository directory path is required", domain.ErrInvalid)
+			}
+			resolved, err := runGit(ctx, token, dir, "rev-parse", "--verify", "HEAD:"+path)
+			if err != nil {
+				return fmt.Errorf("%w: SourceForge directory %q was not found", domain.ErrNotFound, path)
+			}
+			treeRef = strings.TrimSpace(string(resolved))
+		}
+		raw, err := runGit(ctx, token, dir, "ls-tree", "--long", "-z", treeRef)
 		if err != nil {
 			return err
 		}
-		for _, line := range strings.Split(string(raw), "\n") {
-			if line == "" {
-				continue
-			}
-			parts := strings.SplitN(line, "\t", 2)
-			if len(parts) != 2 {
-				continue
-			}
-			meta := strings.Fields(parts[0])
-			if len(meta) < 3 {
-				continue
-			}
-			size := int64(0)
-			if len(meta) >= 4 && meta[3] != "-" {
-				size, _ = strconv.ParseInt(meta[3], 10, 64)
-			}
-			out = append(out, TreeEntry{Path: parts[1], Name: lastPath(parts[1]), Type: meta[1], SHA: meta[2], Size: size})
+		entries := parseSourceForgeTreeOutput(raw, path)
+		const pageSize = 100
+		start := (page - 1) * pageSize
+		if start > len(entries) {
+			start = len(entries)
+		}
+		end := start + pageSize
+		if end > len(entries) {
+			end = len(entries)
+		}
+		result = TreePage{
+			Items: append([]TreeEntry(nil), entries[start:end]...),
+			Page:  page, HasMore: end < len(entries),
 		}
 		return nil
 	})
-	return out, err
+	return result, err
+}
+
+func parseSourceForgeTreeOutput(raw []byte, parent string) []TreeEntry {
+	out := make([]TreeEntry, 0)
+	for _, record := range strings.Split(string(raw), "\x00") {
+		if record == "" {
+			continue
+		}
+		parts := strings.SplitN(record, "\t", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		meta := strings.Fields(parts[0])
+		if len(meta) < 3 {
+			continue
+		}
+		size := int64(0)
+		if len(meta) >= 4 && meta[3] != "-" {
+			size, _ = strconv.ParseInt(meta[3], 10, 64)
+		}
+		typ := meta[1]
+		if typ != "tree" {
+			typ = "blob"
+		}
+		name := parts[1]
+		out = append(out, TreeEntry{
+			Path: joinTreePath(parent, name), Name: name,
+			Type: typ, SHA: meta[2], Size: size,
+		})
+	}
+	return out
 }
 
 func sourceForgeFile(ctx context.Context, token string, repo RemoteRepository, path, ref string) (File, error) {
@@ -274,7 +318,7 @@ func sourceForgeCommits(ctx context.Context, token string, repo RemoteRepository
 				return err
 			}
 		}
-		raw, err := runGit(ctx, token, dir, "log", "-n", strconv.Itoa(count), "--format=%H%x1f%an%x1f%ae%x1f%cI%x1f%s", "HEAD")
+		raw, err := runGit(ctx, token, dir, "log", "-n", strconv.Itoa(count), "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%ce%x1f%cI%x1f%s", "HEAD")
 		if err != nil {
 			return err
 		}
@@ -287,16 +331,159 @@ func sourceForgeCommits(ctx context.Context, token string, repo RemoteRepository
 			if len(out) >= 50 {
 				break
 			}
-			fields := strings.SplitN(line, "\x1f", 5)
-			if len(fields) != 5 {
+			fields := strings.SplitN(line, "\x1f", 8)
+			if len(fields) != 8 {
 				continue
 			}
-			committed, _ := time.Parse(time.RFC3339, fields[3])
-			out = append(out, Commit{SHA: fields[0], Author: fields[1], Email: fields[2], Committed: committed, Message: fields[4]})
+			authored, _ := time.Parse(time.RFC3339, fields[3])
+			committed, _ := time.Parse(time.RFC3339, fields[6])
+			out = append(out, Commit{
+				SHA: fields[0], Author: fields[1], Email: fields[2], AuthoredAt: optionalTime(authored),
+				Committer: fields[4], CommitterEmail: fields[5], Committed: committed, Message: fields[7],
+			})
 		}
 		return nil
 	})
 	return out, err
+}
+
+func sourceForgeCommit(ctx context.Context, token string, repo RemoteRepository, ref, sha string) (Commit, error) {
+	if !validCommitSHA(sha) {
+		return Commit{}, fmt.Errorf("%w: a full commit SHA is required", domain.ErrInvalid)
+	}
+	if ref == "" {
+		ref = repo.DefaultBranch
+	}
+	var result Commit
+	err := withSourceForgeClone(ctx, token, repo, ref, func(dir string) error {
+		if _, err := runGit(ctx, token, dir, "fetch", "--quiet", "--deepen=10000", "origin", ref); err != nil {
+			return err
+		}
+		raw, err := runGit(ctx, token, dir, "show", "-s", "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%ce%x1f%cI%x1f%B", sha)
+		if err != nil {
+			return fmt.Errorf("%w: SourceForge commit %q was not found in the selected branch history", domain.ErrNotFound, sha)
+		}
+		fields := strings.SplitN(strings.TrimSpace(string(raw)), "\x1f", 8)
+		if len(fields) != 8 {
+			return fmt.Errorf("%w: SourceForge returned incomplete commit metadata", domain.ErrUnavailable)
+		}
+		authored, _ := time.Parse(time.RFC3339, fields[3])
+		committed, _ := time.Parse(time.RFC3339, fields[6])
+		result = Commit{
+			SHA: fields[0], Message: strings.TrimSpace(fields[7]),
+			Author: fields[1], Email: fields[2], AuthoredAt: optionalTime(authored),
+			Committer: fields[4], CommitterEmail: fields[5], Committed: committed,
+			SignatureSource: "local", ChecksAvailable: false, ChecksState: "unavailable",
+		}
+
+		object, err := runGit(ctx, token, dir, "cat-file", "-p", sha)
+		if err != nil {
+			return err
+		}
+		signature := gitCommitSignature(object)
+		if signature == "" {
+			result.SignatureStatus = "unsigned"
+			result.SignatureReason = "No cryptographic signature is stored in this Git commit."
+		} else {
+			result.SignatureType = detectCommitSignatureType(signature)
+			verifyArgs := []string{"verify-commit", "--raw", sha}
+			if result.SignatureType == "SSH" {
+				if allowedSigners := strings.TrimSpace(os.Getenv("IDIOS_SOURCEFORGE_SSH_ALLOWED_SIGNERS_FILE")); allowedSigners != "" {
+					verifyArgs = append([]string{"-c", "gpg.ssh.allowedSignersFile=" + allowedSigners}, verifyArgs...)
+				}
+			}
+			if _, verifyErr := runGit(ctx, token, dir, verifyArgs...); verifyErr == nil {
+				result.SignatureStatus = "verified"
+				result.SignatureReason = "Local Git signature verification succeeded."
+			} else {
+				result.SignatureStatus = "unverified"
+				result.SignatureReason = "Local Git could not verify the commit signature with the configured keyring or SSH allowed-signers file."
+			}
+		}
+
+		numstat, err := runGit(ctx, token, dir, "show", "--numstat", "--format=", "--find-renames", sha)
+		if err != nil {
+			return err
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(numstat)), "\n") {
+			if line == "" {
+				continue
+			}
+			parts := strings.SplitN(line, "\t", 3)
+			if len(parts) != 3 {
+				continue
+			}
+			additions, _ := strconv.Atoi(parts[0])
+			deletions, _ := strconv.Atoi(parts[1])
+			result.Files = append(result.Files, CommitFile{
+				Path: parts[2], Status: "modified", Additions: additions, Deletions: deletions,
+			})
+			result.Stats.Additions += additions
+			result.Stats.Deletions += deletions
+		}
+		result.Stats.Total = result.Stats.Additions + result.Stats.Deletions
+
+		nameStatus, err := runGit(ctx, token, dir, "diff-tree", "--root", "--no-commit-id", "--name-status", "-r", "-M", sha)
+		if err == nil {
+			statuses := strings.Split(strings.TrimSpace(string(nameStatus)), "\n")
+			for index, line := range statuses {
+				fields := strings.SplitN(line, "\t", 3)
+				if len(fields) < 2 || index >= len(result.Files) {
+					continue
+				}
+				file := &result.Files[index]
+				switch {
+				case strings.HasPrefix(fields[0], "A"):
+					file.Status = "added"
+				case strings.HasPrefix(fields[0], "D"):
+					file.Status = "deleted"
+				case strings.HasPrefix(fields[0], "R") && len(fields) == 3:
+					file.Status = "renamed"
+					file.PreviousPath = fields[1]
+					file.Path = fields[2]
+				default:
+					file.Path = fields[len(fields)-1]
+				}
+			}
+		}
+
+		patch, patchErr := runGit(ctx, token, dir, "show", "--format=", "--find-renames", "--patch", sha)
+		if patchErr != nil {
+			result.DiffUnavailableReason = patchErr.Error()
+		} else if len(patch) > maxResponseBytes {
+			result.DiffUnavailableReason = "Commit diff exceeds the 8 MiB preview limit."
+		} else {
+			result.Diff = string(patch)
+			result.DiffAvailable = true
+		}
+		return nil
+	})
+	return result, err
+}
+
+func gitCommitSignature(object []byte) string {
+	var signature strings.Builder
+	lines := strings.Split(string(object), "\n")
+	inHeaders := true
+	inSignature := false
+	for _, line := range lines {
+		if inHeaders && line == "" {
+			break
+		}
+		if strings.HasPrefix(line, "gpgsig ") || strings.HasPrefix(line, "gpgsig-sha256 ") {
+			inSignature = true
+			signature.WriteString(strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(line, "gpgsig "), "gpgsig-sha256 ")))
+			signature.WriteByte('\n')
+			continue
+		}
+		if inSignature && strings.HasPrefix(line, " ") {
+			signature.WriteString(strings.TrimSpace(line))
+			signature.WriteByte('\n')
+			continue
+		}
+		inSignature = false
+	}
+	return signature.String()
 }
 
 func safeGitPath(path string) bool {
@@ -309,4 +496,302 @@ func safeGitPath(path string) bool {
 		}
 	}
 	return !filepath.IsAbs(path) && !strings.HasPrefix(path, "/")
+}
+
+func sourceForgeTags(ctx context.Context, token string, repo RemoteRepository, page, pageSize int) (TagPage, error) {
+	if page < 1 {
+		page = 1
+	}
+	if page > 200 {
+		return TagPage{}, fmt.Errorf("%w: SourceForge tag page is out of range", domain.ErrInvalid)
+	}
+	result := TagPage{
+		Items: make([]Tag, 0),
+		Page:  page,
+		Availability: FeatureAvailability{
+			Available: true,
+			State:     "available",
+		},
+	}
+	err := withSourceForgeClone(ctx, token, repo, repo.DefaultBranch, func(dir string) error {
+		if _, err := runGit(ctx, token, dir, "fetch", "--quiet", "--filter=blob:none", "--tags", "origin"); err != nil {
+			return err
+		}
+		limit := page*pageSize + 1
+		raw, err := runGit(
+			ctx, token, dir,
+			"for-each-ref", "--sort=-creatordate", "--count="+strconv.Itoa(limit),
+			"--format=%(refname:strip=2)%09%(objectname)%09%(objecttype)%09%(*objectname)%09%(creatordate:iso-strict)",
+			"refs/tags",
+		)
+		if err != nil {
+			return err
+		}
+		records := parseSourceForgeTagRefs(raw)
+		start := (page - 1) * pageSize
+		end := start + pageSize
+		result.HasMore = len(records) > end
+		if start >= len(records) {
+			return nil
+		}
+		if end > len(records) {
+			end = len(records)
+		}
+		for _, record := range records[start:end] {
+			if !validRemoteTagName(record.Name) {
+				continue
+			}
+			createdAt := parseSourceForgeTime(record.CreatedAt)
+			item := Tag{
+				Name:       record.Name,
+				ObjectSHA:  record.ObjectSHA,
+				ObjectType: record.ObjectType,
+				TargetSHA:  record.PeeledSHA,
+				URL:        providerDownloadURL(strings.TrimRight(repo.WebURL, "/") + "/tree/" + url.PathEscape(record.Name)),
+			}
+			if record.ObjectType == "tag" {
+				item.Kind = "annotated"
+				item.CreatedAt = createdAt
+				annotation, targetSHA, targetType, err := sourceForgeAnnotatedTag(ctx, token, dir, record.ObjectSHA)
+				if err != nil {
+					return err
+				}
+				item.Annotation = annotation
+				if targetSHA != "" {
+					item.TargetSHA = targetSHA
+				}
+				if targetType != "" {
+					item.ObjectType = targetType
+				}
+			} else {
+				item.Kind = "lightweight"
+				if item.TargetSHA == "" {
+					item.TargetSHA = record.ObjectSHA
+				}
+				item.CommitCreatedAt = createdAt
+			}
+			if item.TargetSHA != "" {
+				committed, err := runGit(ctx, token, dir, "show", "-s", "--format=%cI", item.TargetSHA)
+				if err == nil {
+					item.CommitCreatedAt = parseSourceForgeTime(strings.TrimSpace(string(committed)))
+				}
+			}
+			result.Items = append(result.Items, item)
+		}
+		return nil
+	})
+	return result, err
+}
+
+type sourceForgeTagRef struct {
+	Name       string
+	ObjectSHA  string
+	ObjectType string
+	PeeledSHA  string
+	CreatedAt  string
+}
+
+func parseSourceForgeTagRefs(raw []byte) []sourceForgeTagRef {
+	records := make([]sourceForgeTagRef, 0)
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		if line == "" {
+			continue
+		}
+		fields := strings.SplitN(line, "\t", 5)
+		if len(fields) < 4 || fields[0] == "" || fields[1] == "" {
+			continue
+		}
+		record := sourceForgeTagRef{
+			Name: fields[0], ObjectSHA: fields[1], ObjectType: fields[2], PeeledSHA: fields[3],
+		}
+		if len(fields) == 5 {
+			record.CreatedAt = fields[4]
+		}
+		records = append(records, record)
+	}
+	return records
+}
+
+func parseSourceForgeTime(value string) *time.Time {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return nil
+	}
+	return &parsed
+}
+
+func sourceForgeAnnotatedTag(ctx context.Context, token, dir, objectSHA string) (string, string, string, error) {
+	current := objectSHA
+	annotation := ""
+	targetSHA := ""
+	targetType := ""
+	for depth := 0; depth < 5; depth++ {
+		raw, err := runGit(ctx, token, dir, "cat-file", "-p", current)
+		if err != nil {
+			return "", "", "", err
+		}
+		header, body, found := strings.Cut(string(raw), "\n\n")
+		if !found {
+			return "", "", "", fmt.Errorf("%w: SourceForge returned an invalid annotated tag object", domain.ErrUnavailable)
+		}
+		var object, objectType string
+		for _, line := range strings.Split(header, "\n") {
+			if strings.HasPrefix(line, "object ") {
+				object = strings.TrimSpace(strings.TrimPrefix(line, "object "))
+			}
+			if strings.HasPrefix(line, "type ") {
+				objectType = strings.TrimSpace(strings.TrimPrefix(line, "type "))
+			}
+		}
+		if object == "" || objectType == "" {
+			return "", "", "", fmt.Errorf("%w: SourceForge annotated tag has incomplete target metadata", domain.ErrUnavailable)
+		}
+		if depth == 0 {
+			annotation = strings.TrimSpace(body)
+		}
+		if objectType != "tag" {
+			targetSHA, targetType = object, objectType
+			return annotation, targetSHA, targetType, nil
+		}
+		current = object
+	}
+	return "", "", "", fmt.Errorf("%w: SourceForge tag object nesting exceeds the supported limit", domain.ErrUnavailable)
+}
+
+func sourceForgeCompareTags(ctx context.Context, token string, repo RemoteRepository, from, to string) (TagComparison, error) {
+	var result TagComparison
+	err := withSourceForgeClone(ctx, token, repo, repo.DefaultBranch, func(dir string) error {
+		fromRef := "refs/tags/" + from
+		toRef := "refs/tags/" + to
+		for _, ref := range []string{fromRef, toRef} {
+			if _, err := runGit(ctx, token, dir, "check-ref-format", ref); err != nil {
+				return fmt.Errorf("%w: invalid SourceForge tag reference", domain.ErrInvalid)
+			}
+		}
+		if _, err := runGit(ctx, token, dir, "fetch", "--quiet", "--filter=blob:none", "--deepen=10000", "origin",
+			fromRef+":"+fromRef, toRef+":"+toRef); err != nil {
+			return err
+		}
+		fromCommit, err := runGit(ctx, token, dir, "rev-parse", "--verify", fromRef+"^{commit}")
+		if err != nil {
+			return fmt.Errorf("%w: SourceForge tag %q does not resolve to a commit", domain.ErrNotFound, from)
+		}
+		toCommit, err := runGit(ctx, token, dir, "rev-parse", "--verify", toRef+"^{commit}")
+		if err != nil {
+			return fmt.Errorf("%w: SourceForge tag %q does not resolve to a commit", domain.ErrNotFound, to)
+		}
+		baseSHA, err := runGit(ctx, token, dir, "merge-base", fromRef, toRef)
+		if err != nil {
+			return fmt.Errorf("%w: SourceForge tag histories do not have a known common ancestor; deepen the clone and retry", domain.ErrUnavailable)
+		}
+		aheadRaw, err := runGit(ctx, token, dir, "rev-list", "--count", fromRef+".."+toRef)
+		if err != nil {
+			return err
+		}
+		behindRaw, err := runGit(ctx, token, dir, "rev-list", "--count", toRef+".."+fromRef)
+		if err != nil {
+			return err
+		}
+		ahead, _ := strconv.Atoi(strings.TrimSpace(string(aheadRaw)))
+		behind, _ := strconv.Atoi(strings.TrimSpace(string(behindRaw)))
+		state := "diverged"
+		switch {
+		case ahead == 0 && behind == 0:
+			state = "identical"
+		case ahead > 0 && behind == 0:
+			state = "ahead"
+		case ahead == 0 && behind > 0:
+			state = "behind"
+		}
+		result = TagComparison{
+			From: from, To: to, State: state,
+			CountsAvailable: true,
+			MergeBaseSHA:    strings.TrimSpace(string(baseSHA)),
+			AheadBy:         ahead, BehindBy: behind, TotalCommits: ahead,
+			Commits:      make([]TagCompareCommit, 0),
+			Files:        make([]TagCompareFile, 0),
+			Availability: FeatureAvailability{Available: true, State: "available"},
+		}
+		log, err := runGit(ctx, token, dir, "log", "--max-count=100",
+			"--format=%H%x1f%s%x1f%an%x1f%cn%x1f%cI", fromRef+".."+toRef)
+		if err != nil {
+			return err
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(log)), "\n") {
+			if line == "" {
+				continue
+			}
+			fields := strings.SplitN(line, "\x1f", 5)
+			if len(fields) != 5 {
+				continue
+			}
+			result.Commits = append(result.Commits, TagCompareCommit{
+				SHA: fields[0], Title: fields[1], Author: fields[2], Committer: fields[3],
+				CommittedAt: parseSourceForgeTime(fields[4]),
+			})
+		}
+		result.CommitsTruncated = ahead > len(result.Commits)
+
+		names, err := runGit(ctx, token, dir, "diff", "--name-status", "-M", fromRef+"..."+toRef)
+		if err != nil {
+			return err
+		}
+		numstats, err := runGit(ctx, token, dir, "diff", "--numstat", "-M", fromRef+"..."+toRef)
+		if err != nil {
+			return err
+		}
+		statsByPath := make(map[string][2]int)
+		for _, line := range strings.Split(strings.TrimSpace(string(numstats)), "\n") {
+			if line == "" {
+				continue
+			}
+			fields := strings.SplitN(line, "\t", 3)
+			if len(fields) != 3 {
+				continue
+			}
+			additions, _ := strconv.Atoi(fields[0])
+			deletions, _ := strconv.Atoi(fields[1])
+			statsByPath[fields[2]] = [2]int{additions, deletions}
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(names)), "\n") {
+			if line == "" {
+				continue
+			}
+			fields := strings.SplitN(line, "\t", 3)
+			if len(fields) < 2 {
+				continue
+			}
+			status := "modified"
+			path := fields[len(fields)-1]
+			previous := ""
+			switch {
+			case strings.HasPrefix(fields[0], "A"):
+				status = "added"
+			case strings.HasPrefix(fields[0], "D"):
+				status = "deleted"
+			case strings.HasPrefix(fields[0], "R"):
+				status = "renamed"
+				if len(fields) == 3 {
+					previous = fields[1]
+				}
+			}
+			counts := statsByPath[path]
+			result.Files = append(result.Files, TagCompareFile{
+				Path: path, PreviousPath: previous, Status: status,
+				Additions: counts[0], Deletions: counts[1],
+			})
+		}
+		if len(result.Files) > 300 {
+			result.Files = result.Files[:300]
+			result.FilesTruncated = true
+		}
+		_ = fromCommit
+		_ = toCommit
+		return nil
+	})
+	return result, err
 }

@@ -7,6 +7,8 @@ export type TranslationBenchmarkFixture = {
   terminology: Array<{ source: string; preferred: string }>;
   requiredMeaningChecks: string[];
   requiredTargetMeaningChecks: string[];
+  /** Fixture-specific contamination markers that are known to be unrelated to this source. */
+  forbiddenTargetMeaningChecks?: string[];
 };
 
 /**
@@ -34,7 +36,17 @@ export const translationBenchmarkFixtures: TranslationBenchmarkFixture[] = [
       { source: 'merely applications', preferred: 'صرفاً کاربردی' },
     ],
     requiredMeaningChecks: ['methodological discussions', 'not mean', 'peripheral', 'merely applications', 'modify in turn'],
-    requiredTargetMeaningChecks: ['به این معنا نیست', 'حاشیه‌ای', 'صرفاً کاربردی', 'به نوبهٔ خود دیدگاه پیشنهادی را اصلاح می‌کنند'],
+    requiredTargetMeaningChecks: [
+      'به این معنا نیست',
+      'حاشیه‌ای',
+      'صرفاً کاربردی',
+      'به نوبهٔ خود دیدگاه پیشنهادی را اصلاح می‌کنند',
+      'بند ۹',
+      'بندهای ۴ و ۸۷',
+      'بند ۶۲',
+    ],
+    // These are specific known wrong-source/addition signals from the reported Rawls regression.
+    forbiddenTargetMeaningChecks: ['در ارائه نظریه عدالت', 'اینترنت'],
   },
   {
     id: 'technical-transaction-invariants',
@@ -71,34 +83,220 @@ export const translationBenchmarkRubric = [
   'Terminology consistency: use the same preferred equivalent when a book-specific term retains the same sense.',
   'Persian readability: natural syntax and idiom without flattening technical or philosophical distinctions.',
   'No additions: do not insert explanations, context or claims into the translated passage.',
+  'Ambiguity handling: preserve genuine source ambiguity instead of silently resolving it or inventing context.',
+  'Review record: record semantic fidelity, readability and ambiguity handling separately with a named reviewer and review date.',
+] as const;
+
+export type TranslationBenchmarkReviewOutcome = 'accepted' | 'revision-required' | 'rejected';
+
+export type TranslationBenchmarkReviewRecord =
+  | { fixtureID: string; status: 'pending' }
+  | {
+      fixtureID: string;
+      status: 'reviewed';
+      reviewer: string;
+      reviewedAt: string;
+      semanticFidelity: TranslationBenchmarkReviewOutcome;
+      readability: TranslationBenchmarkReviewOutcome;
+      ambiguityHandling: TranslationBenchmarkReviewOutcome;
+      notes: string;
+    };
+
+/**
+ * Human-review records are intentionally pending until a subject-aware person
+ * records their own assessment. Automated checks must never promote a fixture.
+ */
+export const translationBenchmarkReviewRecords: TranslationBenchmarkReviewRecord[] =
+  translationBenchmarkFixtures.map((fixture) => ({ fixtureID: fixture.id, status: 'pending' }));
+
+export const translationBenchmarkReviewDimensions = [
+  'semantic-fidelity',
+  'readability',
+  'ambiguity-handling',
 ] as const;
 
 export type TranslationBenchmarkReport = {
   fixtureCount: number;
   domainCounts: Record<TranslationBenchmarkFixture['domain'], number>;
-  deterministicChecks: 'structural-and-required-meaning-markers';
+  deterministicChecks: 'structure-markers-contamination-and-repetition';
   semanticReview: {
-    status: 'pending-maintainer-review';
-    reviewedFixtures: 0;
+    status: 'pending-maintainer-review' | 'review-recorded';
+    reviewedFixtures: number;
     pendingFixtureIDs: string[];
+    reviewRecords: TranslationBenchmarkReviewRecord[];
+    reviewDimensions: typeof translationBenchmarkReviewDimensions;
     noQualityScoreClaimed: true;
   };
 };
 
-/** A reproducible report which explicitly keeps automated checks separate from human review. */
+/** A reproducible report which keeps deterministic checks separate from human review. */
 export function createTranslationBenchmarkReport(): TranslationBenchmarkReport {
   const domainCounts = { philosophy: 0, technical: 0, general: 0 };
   for (const fixture of translationBenchmarkFixtures) domainCounts[fixture.domain] += 1;
+
+  const reviewRecords = translationBenchmarkReviewRecords.map((record) => ({ ...record }));
+  const pendingRecords = reviewRecords.filter((record) => record.status === 'pending');
+  const reviewedFixtures = reviewRecords.length - pendingRecords.length;
+
   return {
     fixtureCount: translationBenchmarkFixtures.length,
     domainCounts,
-    deterministicChecks: 'structural-and-required-meaning-markers',
+    deterministicChecks: 'structure-markers-contamination-and-repetition',
     semanticReview: {
-      status: 'pending-maintainer-review',
-      reviewedFixtures: 0,
-      pendingFixtureIDs: translationBenchmarkFixtures.map((fixture) => fixture.id),
+      status: pendingRecords.length > 0 ? 'pending-maintainer-review' : 'review-recorded',
+      reviewedFixtures,
+      pendingFixtureIDs: pendingRecords.map((record) => record.fixtureID),
+      reviewRecords,
+      reviewDimensions: translationBenchmarkReviewDimensions,
       noQualityScoreClaimed: true,
     },
   };
 }
 
+export type TranslationBenchmarkFinding = {
+  code:
+    | 'empty-output'
+    | 'paragraph-count'
+    | 'sentence-count'
+    | 'missing-meaning-marker'
+    | 'missing-terminology'
+    | 'forbidden-target-content'
+    | 'repeated-sentence'
+    | 'repeated-paragraph';
+  detail: string;
+};
+
+export type TranslationBenchmarkEvaluation = {
+  fixtureID: string;
+  passed: boolean;
+  findings: TranslationBenchmarkFinding[];
+  deterministicOnly: true;
+  semanticReviewRequired: true;
+};
+
+/** Normalize common Persian/Arabic spelling and spacing variants for marker checks. */
+function normalizeBenchmarkTargetText(value: string): string {
+  return value
+    .normalize('NFKC')
+    .replace(/[يى]/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/\u200C/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function findRepeatedSegments(value: string, separator: RegExp, minimumLength: number) {
+  const segments = new Map<string, { text: string; count: number }>();
+  for (const rawSegment of value.split(separator)) {
+    const text = rawSegment.trim();
+    const normalized = normalizeBenchmarkTargetText(text);
+    if ([...normalized].length < minimumLength) continue;
+    const existing = segments.get(normalized);
+    segments.set(normalized, { text: existing?.text ?? text, count: (existing?.count ?? 0) + 1 });
+  }
+  return [...segments.values()].filter((segment) => segment.count > 1);
+}
+
+function countBenchmarkSentences(value: string): number {
+  return value
+    .split(/(?<=[.!?؟۔])\s+/u)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean).length;
+}
+
+/**
+ * Apply deterministic checks to a candidate translation for a fixture.
+ *
+ * The gate catches known omissions, marker drift, fixture-specific contamination,
+ * and verbatim repetition. It is not a semantic-equivalence score: passing output
+ * still requires a subject-aware human review.
+ */
+export function evaluateTranslationBenchmarkCandidate(
+  fixture: TranslationBenchmarkFixture,
+  candidate: string,
+): TranslationBenchmarkEvaluation {
+  const output = candidate.trim();
+  const findings: TranslationBenchmarkFinding[] = [];
+  if (!output) {
+    return {
+      fixtureID: fixture.id,
+      passed: false,
+      findings: [{ code: 'empty-output', detail: 'The candidate translation is empty.' }],
+      deterministicOnly: true,
+      semanticReviewRequired: true,
+    };
+  }
+
+  const normalizedOutput = normalizeBenchmarkTargetText(output);
+  const expectedParagraphs = fixture.proposedPersianReference
+    .trim()
+    .split(/\n\s*\n/)
+    .filter(Boolean).length;
+  const actualParagraphs = output.split(/\n\s*\n/).filter(Boolean).length;
+  if (actualParagraphs !== expectedParagraphs) {
+    findings.push({
+      code: 'paragraph-count',
+      detail: `Expected ${expectedParagraphs} paragraphs, received ${actualParagraphs}.`,
+    });
+  }
+
+  const expectedSentences = countBenchmarkSentences(fixture.proposedPersianReference);
+  const actualSentences = countBenchmarkSentences(output);
+  if (actualSentences !== expectedSentences) {
+    findings.push({
+      code: 'sentence-count',
+      detail: `Expected ${expectedSentences} sentences, received ${actualSentences}.`,
+    });
+  }
+
+  for (const marker of fixture.requiredTargetMeaningChecks) {
+    if (!normalizedOutput.includes(normalizeBenchmarkTargetText(marker))) {
+      findings.push({
+        code: 'missing-meaning-marker',
+        detail: `Missing required target-language marker: ${marker}`,
+      });
+    }
+  }
+
+  for (const term of fixture.terminology) {
+    if (!normalizedOutput.includes(normalizeBenchmarkTargetText(term.preferred))) {
+      findings.push({
+        code: 'missing-terminology',
+        detail: `Missing preferred equivalent for "${term.source}": ${term.preferred}`,
+      });
+    }
+  }
+
+  for (const marker of fixture.forbiddenTargetMeaningChecks ?? []) {
+    if (normalizedOutput.includes(normalizeBenchmarkTargetText(marker))) {
+      findings.push({
+        code: 'forbidden-target-content',
+        detail: `Contains fixture-specific unrelated content marker: ${marker}`,
+      });
+    }
+  }
+
+  for (const repeated of findRepeatedSegments(output, /\n\s*\n/u, 40)) {
+    findings.push({
+      code: 'repeated-paragraph',
+      detail: `A paragraph is repeated ${repeated.count} times: ${repeated.text.slice(0, 120)}`,
+    });
+  }
+
+  for (const repeated of findRepeatedSegments(output, /(?<=[.!?؟۔])\s+/u, 24)) {
+    findings.push({
+      code: 'repeated-sentence',
+      detail: `A sentence is repeated ${repeated.count} times: ${repeated.text.slice(0, 120)}`,
+    });
+  }
+
+  return {
+    fixtureID: fixture.id,
+    passed: findings.length === 0,
+    findings,
+    deterministicOnly: true,
+    semanticReviewRequired: true,
+  };
+}

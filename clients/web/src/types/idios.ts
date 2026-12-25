@@ -58,6 +58,7 @@ export interface ShelfBook {
   directory_name: string
   readme_file?: string
   pdf_file?: string
+  managed?: boolean
   available: boolean
   reading_status: 'unread' | 'reading' | 'finished' | string
   current_page: number
@@ -149,6 +150,16 @@ export interface Note {
   updated_at: string
 }
 
+export interface NotificationDeliveryAttempt {
+  id: string
+  notification_id: string
+  attempt_number: number
+  outcome: 'started' | 'delivered' | 'failed' | 'interrupted' | string
+  error?: string
+  started_at: string
+  finished_at?: string
+}
+
 export interface Notification {
   id: string
   title: string
@@ -158,6 +169,14 @@ export interface Notification {
   related_entity_id?: string
   read_at?: string
   created_at: string
+  desktop_delivery_status: 'not_requested' | 'pending' | 'delivering' | 'delivered' | 'failed' | string
+  desktop_delivery_attempts: number
+  desktop_delivery_retry_count: number
+  desktop_delivery_next_attempt_at?: string
+  desktop_delivery_acknowledged_at?: string
+  desktop_delivery_error?: string
+  desktop_delivery_history?: NotificationDeliveryAttempt[]
+  desktop_delivered_at?: string
 }
 
 export interface PlanTask {
@@ -364,6 +383,7 @@ export interface ScheduledJob { id: string; name: string; description?: string; 
 export interface Branch { id: string; repository_id: string; name: string; is_default: boolean; base_branch_id?: string; created_at: string; updated_at: string }
 export interface CompletionRecord { id: string; repository_id: string; repository_name?: string; branch_id: string; branch_name?: string; issue_id: string; issue_number: number; pull_request_id: string; summary: string; sequence: number; created_at: string; commit_hash?: string }
 export interface RepositoryFile { id: string; repository_id: string; path: string; content: string; updated_at: string; updated_in_completion_id?: string }
+export interface RepositoryFileMetadata { id: string; repository_id: string; path: string; size: number; updated_at: string; updated_in_completion_id?: string }
 export interface RepositoryTag { id: string; repository_id: string; repository_name?: string; name: string; message: string; completion_sequence: number; completion_id?: string; previous_tag_id?: string; previous_tag_name?: string; created_at: string; file_count?: number }
 export interface TagFileChange { path: string; status: 'added' | 'modified' | 'deleted' | string; previous_content?: string; content?: string }
 export interface RepositoryTagComparison { tag: RepositoryTag; previous_tag: string; changes: TagFileChange[]; history: CompletionRecord[] }
@@ -402,6 +422,40 @@ export interface MonitoringSnapshot {
 
 
 
+export interface LocalGitStatus {
+  available: boolean;
+  path?: string;
+  initialized: boolean;
+  backend: string;
+  branch?: string;
+  clean: boolean;
+  staged: number;
+  unstaged: number;
+  untracked: number;
+  reason?: string;
+}
+export interface LocalGitBranch {
+  name: string;
+  commit_sha: string;
+  current: boolean;
+}
+export interface LocalGitTag {
+  name: string;
+  target_sha: string;
+  annotated: boolean;
+  message?: string;
+}
+export interface LocalGitCommit {
+  sha: string;
+  author: string;
+  author_email: string;
+  author_date: string;
+  committer: string;
+  commit_email: string;
+  commit_date: string;
+  message: string;
+}
+
 export type HubProvider = 'github' | 'gitlab' | 'sourceforge';
 export interface HubProviderDescriptor { id: HubProvider; label: string; oauth_available?: boolean; capabilities: string[] }
 export interface HubStatus {
@@ -423,6 +477,41 @@ export interface HubConnection {
   last_error?: string;
   connected_at: string;
   updated_at: string;
+}
+export type HubSyncOperationType = 'push_branch' | 'push_tag' | 'create_change_request' | 'update_change_request' | 'publish_release';
+export type HubSyncOperationStatus = 'queued' | 'running' | 'succeeded' | 'blocked' | 'failed' | 'discarded';
+export interface HubSyncOperation {
+  id: string;
+  idempotency_key: string;
+  type: HubSyncOperationType;
+  status: HubSyncOperationStatus;
+  local_repository_id: string;
+  hub_repository_id?: string;
+  connection_id: string;
+  provider: HubProvider;
+  host: string;
+  external_id: string;
+  full_path: string;
+  local_branch?: string;
+  remote_branch?: string;
+  target_branch?: string;
+  change_number?: number;
+  title?: string;
+  body?: string;
+  tag_name?: string;
+  release_name?: string;
+  release_notes?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+  depends_on_id?: string;
+  attempts: number;
+  last_error?: string;
+  result_number?: number;
+  result_url?: string;
+  created_at: string;
+  updated_at: string;
+  last_attempt_at?: string;
+  finished_at?: string;
 }
 export interface HubRepository {
   id: string;
@@ -516,12 +605,75 @@ export interface HubDiscoveredRepository {
   open_change_request_count: number;
   tracker_mount_point?: string;
   discussion_mount_point?: string;
+  stars?: number;
+  forks?: number;
+  fork_supported: boolean;
 }
 export interface HubDiscoveryResult { items: HubDiscoveredRepository[]; page: number }
+export interface HubPublicExploreResult { items: HubDiscoveredRepository[]; page: number; has_more: boolean }
+export interface HubRepositoryPreview {
+  repository: HubDiscoveredRepository;
+  tree: HubTreePage;
+  readme?: HubFile;
+  readme_truncated?: boolean;
+}
 export interface HubBranch { name: string; commit_sha: string; protected: boolean; default: boolean }
 export interface HubTreeEntry { path: string; name: string; type: 'tree' | 'blob' | string; size: number; sha?: string; url?: string }
+export interface HubTreePage { items: HubTreeEntry[]; page: number; has_more: boolean }
 export interface HubFile { path: string; content: string; sha?: string; last_commit_id?: string; size: number; encoding: string }
-export interface HubCommit { sha: string; message: string; author: string; email?: string; committed_at: string; url?: string }
+export interface HubCommitStats { additions: number; deletions: number; total: number }
+export interface HubCommitFile {
+  path: string; status: string; additions: number; deletions: number;
+  patch?: string; previous_path?: string;
+}
+export interface HubCommitCheck {
+  name: string; status: string; conclusion?: string; description?: string; url?: string;
+  started_at?: string; completed_at?: string;
+}
+export interface HubCommit {
+  sha: string; message: string; author: string; email?: string; authored_at?: string;
+  committer?: string; committer_email?: string; committed_at: string; url?: string;
+  signature_status?: 'verified' | 'unverified' | 'unsigned' | 'unknown' | 'unavailable' | string;
+  signature_reason?: string; signature_type?: string; signature_source?: string; signature_verified_at?: string;
+  checks_available: boolean; checks_state?: string; checks?: HubCommitCheck[];
+  stats?: HubCommitStats; files?: HubCommitFile[]; diff?: string; diff_available: boolean;
+  diff_unavailable_reason?: string;
+}
+export interface HubFeatureAvailability { available: boolean; state: string; reason?: string }
+export interface HubReleaseAsset {
+  id?: string; name: string; label?: string; platform?: string; platform_source?: string;
+  size?: number; content_type?: string; download_count?: number; digest?: string; url?: string;
+}
+export interface HubRelease {
+  id?: string; tag_name: string; name: string; target_commitish?: string; body?: string;
+  draft?: boolean; prerelease?: boolean; state: string; created_at?: string; published_at?: string;
+  url?: string; assets_available: boolean; assets: HubReleaseAsset[];
+}
+export interface HubReleasePage {
+  items: HubRelease[]; page: number; has_more: boolean; availability: HubFeatureAvailability;
+}
+export interface HubTag {
+  name: string; kind: 'lightweight' | 'annotated' | 'unknown' | string;
+  object_sha?: string; object_type?: string; target_sha?: string; annotation?: string;
+  created_at?: string; commit_created_at?: string; protected?: boolean;
+  release_name?: string; release_url?: string; url?: string;
+}
+export interface HubTagPage {
+  items: HubTag[]; page: number; has_more: boolean; next_cursor?: string; availability: HubFeatureAvailability;
+}
+export interface HubTagCompareCommit {
+  sha: string; title?: string; message?: string; author?: string; committer?: string;
+  committed_at?: string; url?: string;
+}
+export interface HubTagCompareFile {
+  path: string; previous_path?: string; status: string; additions: number; deletions: number; patch?: string;
+}
+export interface HubTagComparison {
+  from: string; to: string; state: string; merge_base_sha?: string;
+  ahead_by: number; behind_by: number; total_commits: number;
+  commits: HubTagCompareCommit[]; files: HubTagCompareFile[];
+  commits_truncated: boolean; files_truncated: boolean; counts_available: boolean; availability: HubFeatureAvailability;
+}
 export interface HubIssue {
   id: string; number: number; title: string; body: string; state: string;
   author?: string; assignee?: string; labels?: string[]; private?: boolean;

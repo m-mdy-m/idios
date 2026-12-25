@@ -15,6 +15,7 @@ import { extractPartialReaderTranslation, extractReaderPDFText, normalizeReaderS
 import { ShelfTranslationPanel, type ShelfTranslationTab } from './ShelfTranslationPanel';
 import { translationJobs, type TranslationJobSnapshot } from '../model/translation';
 import { ShelfAgentDiscussion } from './ShelfAgentDiscussion';
+import { getPDFRenderOutputScale } from '../model/pdf-render-quality';
 import './ShelfPDFReader.css';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -153,9 +154,9 @@ function acquirePDFBytes(url: string): { promise: Promise<Uint8Array>; release: 
 
 type RenderedPage = { canvas: HTMLCanvasElement; page: PDFPageProxy; viewport: PageViewport; parseMs: number; drawMs: number };
 type PageRender = { promise: Promise<RenderedPage>; cancel: () => void; readonly ready: boolean };
-// Very large scanned pages are drawn at a capped pixel count; the page is still shown at its
-// normal CSS size, so only the invisible oversampling is reduced.
-const maxCanvasPixels = 8_000_000;
+// The renderer supersamples PDF text even on standard-DPI screens, while keeping large pages
+// within a bounded raster budget. See model/pdf-render-quality.ts for the tested policy.
+const maxCanvasPixels = 12_000_000;
 
 // Renders one page into an off-screen canvas. Results are cached and neighbouring pages are
 // rendered ahead of time, so slow pages (large scans, JBIG2/JPEG 2000) are ready when the
@@ -170,9 +171,7 @@ function startPageRender(doc: PDFDocumentProxy, pageNumber: number, scale: numbe
     const parsed = performance.now();
     if (cancelled) throw new Error('Page render cancelled.');
     const viewport = page.getViewport({ scale });
-    let ratio = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
-    const pixels = viewport.width * viewport.height * ratio * ratio;
-    if (pixels > maxCanvasPixels) ratio = Math.sqrt(maxCanvasPixels / (viewport.width * viewport.height));
+    const ratio = getPDFRenderOutputScale(viewport.width, viewport.height, window.devicePixelRatio, maxCanvasPixels);
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.ceil(viewport.width * ratio));
     canvas.height = Math.max(1, Math.ceil(viewport.height * ratio));
@@ -188,7 +187,7 @@ function startPageRender(doc: PDFDocumentProxy, pageNumber: number, scale: numbe
 }
 
 export function ShelfPDFReader({ bookID, bookTitle, initialPage, pdfURL, onClose, onProgress, focusMode = false, focusElapsedSeconds = 0, focusBusy = false, onToggleFocus, onOpenFocusTool, onTranslateText, translationModel, translationModelOptions, translationModelsLoading, translationModelError, lastUsedTranslationModel, onTranslationModelChange }: {
-  bookID: string; bookTitle: string; initialPage: number; pdfURL: string; onClose: () => void; onProgress: (page: number, total: number) => void; focusMode?: boolean; focusElapsedSeconds?: number; focusBusy?: boolean; onToggleFocus: () => void; onOpenFocusTool: (tool: 'search', initialText?: string) => void;
+  bookID: string; bookTitle: string; initialPage: number; pdfURL: string; onClose: () => void; onProgress: (page: number, total: number) => void; focusMode?: boolean; focusElapsedSeconds?: number; focusBusy?: boolean; onToggleFocus: () => void; onOpenFocusTool: (tool: 'search' | 'translate', initialText?: string) => void;
   onTranslateText: (request: ReaderTranslationRequest) => Promise<ReaderTranslationCompletion>;
   translationModel: string; translationModelOptions: ReaderTranslationModelOption[]; translationModelsLoading: boolean; translationModelError: string; lastUsedTranslationModel: string; onTranslationModelChange: (model: string) => void;
 }) {
@@ -1459,7 +1458,7 @@ export function ShelfPDFReader({ bookID, bookTitle, initialPage, pdfURL, onClose
             {notePopup && popupAnnotation && <aside data-shelf-note-popup role="dialog" aria-label={`${popupAnnotation.note?.trim() ? 'Saved note' : 'Saved highlight'} on page ${popupAnnotation.page}`} className={`shelf-pdf-reader__note-bubble shelf-pdf-reader__note-bubble--${popupAnnotation.color} ${notePopupAbove ? 'is-above' : 'is-below'}`} style={{ left: notePopupLeft, top: notePopupTop }}><div className="shelf-pdf-reader__note-bubble-head"><span className="shelf-pdf-reader__note-bubble-label">{popupAnnotation.note?.trim() ? <StickyNote size={11} /> : <Highlighter size={11} />} {popupAnnotation.note?.trim() ? 'NOTE' : 'HIGHLIGHT'} · PAGE {popupAnnotation.page}</span><button type="button" onClick={() => setNotePopup(null)} aria-label="Close note" title="Close note"><X size={13} /></button></div><p>{popupAnnotation.note?.trim() || 'No note saved for this highlight yet. Ask Tutor to explain this passage or add a note.'}</p><small>{popupAnnotation.quote}</small><button type="button" className="shelf-pdf-reader__note-bubble-action" onClick={() => { const annotation = popupAnnotation; if (!annotation) return; setNotePopup(null); openAIChat(`Help me understand this saved highlight on page ${annotation.page}: “${annotation.quote}”. ${annotation.note?.trim() ? `My saved note says: ${annotation.note}. ` : ''}Explain it simply using the current page and our reading context. I may also want to add or improve a note on this highlight.`); }}><MessageCircle size={12} /> Discuss with Tutor</button></aside>}
           </div>
           <div className="shelf-pdf-reader__page-footer"><span>Page {visiblePageLabel}{renderInfo ? ` · ${renderInfo}` : ''}{textLayerLoading ? ' · preparing selectable text…' : ''}</span><span>Select text to highlight it. Click any saved highlight or note to open it; close it or click outside to dismiss.</span><span>{pageTextWarning || progressMessage || (loadingAnnotations ? 'Loading highlights…' : `${annotations.length} saved highlights`)}</span></div>
-          {pending && <div className="shelf-pdf-reader__selection-card"><div className="shelf-pdf-reader__selection-title"><Highlighter size={15} /><strong>Highlight or add a note</strong><button type="button" onClick={() => setPending(null)} aria-label="Discard selection"><X size={14} /></button></div><blockquote>{pending.quote}</blockquote><div className="shelf-pdf-reader__color-row" aria-label="Mark color">{highlightColors.map((color) => <button key={color.value} type="button" className={`shelf-pdf-reader__color-dot shelf-pdf-reader__color-dot--${color.value} ${pendingColor === color.value ? 'is-selected' : ''}`} onClick={() => setPendingColor(color.value)} aria-label={`${color.label} highlight`} title={color.label} />)}</div><label className="shelf-pdf-reader__note-field"><StickyNote size={14} /><input value={pendingNote} onChange={(event) => setPendingNote(event.target.value)} placeholder="Write a note — this text will be underlined with a hover bubble…" maxLength={20000} /></label><div className="shelf-pdf-reader__selection-actions"><span>{pending.quote.length} characters selected</span><button type="button" className="button button--ai" onClick={() => { setSidePanelOpen(false); openAIChat(pending.quote ? `Help me understand this highlighted passage in the context of the book: “${pending.quote}”` : undefined); }}><Sparkles size={13} /> Ask AI</button><button type="button" className="button button--primary" onClick={() => void saveHighlight()} disabled={savingAnnotation}>{savingAnnotation ? <LoaderCircle size={14} className="spin" /> : <Check size={14} />} {pendingNote.trim() ? 'Save note' : 'Save highlight'}</button></div></div>}
+          {pending && <div className="shelf-pdf-reader__selection-card"><div className="shelf-pdf-reader__selection-title"><Highlighter size={15} /><strong>Highlight or add a note</strong><button type="button" onClick={() => setPending(null)} aria-label="Discard selection"><X size={14} /></button></div><blockquote>{pending.quote}</blockquote><div className="shelf-pdf-reader__color-row" aria-label="Mark color">{highlightColors.map((color) => <button key={color.value} type="button" className={`shelf-pdf-reader__color-dot shelf-pdf-reader__color-dot--${color.value} ${pendingColor === color.value ? 'is-selected' : ''}`} onClick={() => setPendingColor(color.value)} aria-label={`${color.label} highlight`} title={color.label} />)}</div><label className="shelf-pdf-reader__note-field"><StickyNote size={14} /><input value={pendingNote} onChange={(event) => setPendingNote(event.target.value)} placeholder="Write a note — this text will be underlined with a hover bubble…" maxLength={20000} /></label><div className="shelf-pdf-reader__selection-actions"><span>{pending.quote.length} characters selected</span><button type="button" className="button button--ai" onClick={() => { setSidePanelOpen(false); openAIChat(pending.quote ? `Help me understand this highlighted passage in the context of the book: “${pending.quote}”` : undefined); }}><Sparkles size={13} /> Ask AI</button>{focusMode && <button type="button" className="button button--ai" onClick={() => onOpenFocusTool('translate', pending.quote)} aria-label="Translate selected passage"><Languages size={13} /> Translate</button>}<button type="button" className="button button--primary" onClick={() => void saveHighlight()} disabled={savingAnnotation}>{savingAnnotation ? <LoaderCircle size={14} className="spin" /> : <Check size={14} />} {pendingNote.trim() ? 'Save note' : 'Save highlight'}</button></div></div>}
         </>}
       </section>
 

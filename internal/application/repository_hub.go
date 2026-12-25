@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"idios/internal/domain"
 	"idios/internal/ports"
@@ -627,6 +628,155 @@ func (s *RepositoryHubService) DiscoverProviderRepositories(ctx context.Context,
 	return client.ListRepositories(ctx, string(token), search, page)
 }
 
+
+const maxPublicReadmePreviewBytes = 128 * 1024
+
+func validatePublicExploreHost(provider domain.RepositoryProvider, host string) error {
+	host = strings.TrimSpace(host)
+	switch provider {
+	case domain.RepositoryProviderGitHub:
+		if host != "https://github.com" && host != "github.com" {
+			return fmt.Errorf("%w: public GitHub Explore only supports github.com", domain.ErrInvalid)
+		}
+	case domain.RepositoryProviderGitLab:
+		// New() enforces this too; keeping the boundary explicit here prevents
+		// untrusted request hosts from reaching any provider network request.
+		if !repositoryhub.GitLabHostAllowed(host) {
+			return fmt.Errorf("%w: GitLab Explore host is not approved by the IDIOS server", domain.ErrInvalid)
+		}
+	case domain.RepositoryProviderSourceForge:
+		if host != "https://sourceforge.net" && host != "sourceforge.net" {
+			return fmt.Errorf("%w: SourceForge Explore only supports sourceforge.net", domain.ErrInvalid)
+		}
+	default:
+		return fmt.Errorf("%w: unsupported Explore provider %q", domain.ErrUnsupported, provider)
+	}
+	return nil
+}
+
+func normalizePublicExploreHost(host string) string {
+	host = strings.TrimRight(strings.TrimSpace(host), "/")
+	if !strings.Contains(host, "://") {
+		return "https://" + host
+	}
+	return host
+}
+
+func truncateUTF8Bytes(value string, maxBytes int) (string, bool) {
+	if maxBytes <= 0 {
+		return "", len(value) > 0
+	}
+	if len(value) <= maxBytes {
+		return value, false
+	}
+	end := maxBytes
+	for end > 0 && !utf8.RuneStart(value[end]) {
+		end--
+	}
+	return value[:end], true
+}
+
+// ExplorePublicRepositories searches a provider's public catalogue without requiring
+// or reading a saved account connection.
+func (s *RepositoryHubService) ExplorePublicRepositories(ctx context.Context, provider domain.RepositoryProvider, host, query string, page int) (repositoryhub.PublicRepositorySearchPage, error) {
+	if strings.TrimSpace(host) == "" {
+		switch provider {
+		case domain.RepositoryProviderGitHub:
+			host = "https://github.com"
+		case domain.RepositoryProviderGitLab:
+			host = "https://gitlab.com"
+		case domain.RepositoryProviderSourceForge:
+			host = "https://sourceforge.net"
+		}
+	}
+	if err := validatePublicExploreHost(provider, host); err != nil {
+		return repositoryhub.PublicRepositorySearchPage{}, err
+	}
+	host = normalizePublicExploreHost(host)
+	client, err := repositoryhub.New(provider, host)
+	if err != nil {
+		return repositoryhub.PublicRepositorySearchPage{}, err
+	}
+	return client.SearchPublicRepositories(ctx, query, page)
+}
+
+// PreviewPublicRepository reads a public repository's root tree and README without
+// importing it into the user's linked-repository collection.
+func (s *RepositoryHubService) PreviewPublicRepository(ctx context.Context, provider domain.RepositoryProvider, host, fullPath string) (repositoryhub.RepositoryPreview, error) {
+	if strings.TrimSpace(host) == "" {
+		switch provider {
+		case domain.RepositoryProviderGitHub:
+			host = "https://github.com"
+		case domain.RepositoryProviderGitLab:
+			host = "https://gitlab.com"
+		case domain.RepositoryProviderSourceForge:
+			host = "https://sourceforge.net"
+		}
+	}
+	if err := validatePublicExploreHost(provider, host); err != nil {
+		return repositoryhub.RepositoryPreview{}, err
+	}
+	host = normalizePublicExploreHost(host)
+	client, err := repositoryhub.New(provider, host)
+	if err != nil {
+		return repositoryhub.RepositoryPreview{}, err
+	}
+	repository, err := client.GetRepository(ctx, "", "", strings.TrimSpace(fullPath))
+	if err != nil {
+		return repositoryhub.RepositoryPreview{}, err
+	}
+	if strings.EqualFold(repository.Visibility, "private") {
+		return repositoryhub.RepositoryPreview{}, fmt.Errorf("%w: Explore preview is limited to public repositories", domain.ErrPermission)
+	}
+	tree, err := client.ListTree(ctx, "", repository, repository.DefaultBranch, "", "", 1)
+	if err != nil {
+		return repositoryhub.RepositoryPreview{}, err
+	}
+	preview := repositoryhub.RepositoryPreview{Repository: repository, Tree: tree}
+	for _, entry := range tree.Items {
+		if entry.Type != "blob" || strings.Contains(entry.Path, "/") {
+			continue
+		}
+		name := strings.ToUpper(entry.Name)
+		if name != "README" && !strings.HasPrefix(name, "README.") {
+			continue
+		}
+		readme, readErr := client.ReadFile(ctx, "", repository, entry.Path, repository.DefaultBranch)
+		if readErr != nil {
+			continue
+		}
+		readme.Content, preview.ReadmeTruncated = truncateUTF8Bytes(readme.Content, maxPublicReadmePreviewBytes)
+		preview.Readme = &readme
+		break
+	}
+	return preview, nil
+}
+
+// ForkPublicRepository forks a public repository through the explicitly selected,
+// authenticated provider connection. Source repositories are never modified.
+func (s *RepositoryHubService) ForkPublicRepository(ctx context.Context, connectionID, fullPath string) (repositoryhub.RemoteRepository, error) {
+	token, connection, err := s.ProviderCredential(ctx, connectionID)
+	if err != nil {
+		return repositoryhub.RemoteRepository{}, err
+	}
+	defer zeroBytes(token)
+	client, err := repositoryhub.New(connection.Provider, connection.Host)
+	if err != nil {
+		return repositoryhub.RemoteRepository{}, err
+	}
+	source, err := client.GetRepository(ctx, string(token), "", strings.TrimSpace(fullPath))
+	if err != nil {
+		return repositoryhub.RemoteRepository{}, err
+	}
+	if strings.EqualFold(source.Visibility, "private") {
+		return repositoryhub.RemoteRepository{}, fmt.Errorf("%w: fork action is restricted to public Explore results", domain.ErrPermission)
+	}
+	if !source.ForkSupported {
+		return repositoryhub.RemoteRepository{}, fmt.Errorf("%w: the provider does not advertise forking for this repository", domain.ErrUnsupported)
+	}
+	return client.ForkRepository(ctx, string(token), source)
+}
+
 func (s *RepositoryHubService) ImportSelectedProviderRepository(ctx context.Context, connectionID, externalID, fullPath string) (domain.HubRepository, error) {
 	token, connection, err := s.ProviderCredential(ctx, connectionID)
 	if err != nil {
@@ -720,13 +870,41 @@ func (s *RepositoryHubService) RemoteBranches(ctx context.Context, repositoryID 
 	defer zeroBytes(token)
 	return client.ListBranches(ctx, string(token), repo)
 }
-func (s *RepositoryHubService) RemoteTree(ctx context.Context, repositoryID, ref string) ([]repositoryhub.TreeEntry, error) {
+
+func (s *RepositoryHubService) RemoteReleases(ctx context.Context, repositoryID string, page, pageSize int) (repositoryhub.ReleasePage, error) {
 	repo, client, token, err := s.remoteContext(ctx, repositoryID)
 	if err != nil {
-		return nil, err
+		return repositoryhub.ReleasePage{}, err
 	}
 	defer zeroBytes(token)
-	return client.ListTree(ctx, string(token), repo, ref)
+	return client.ListReleases(ctx, string(token), repo, page, pageSize)
+}
+
+func (s *RepositoryHubService) RemoteTags(ctx context.Context, repositoryID string, page, pageSize int, cursor string) (repositoryhub.TagPage, error) {
+	repo, client, token, err := s.remoteContext(ctx, repositoryID)
+	if err != nil {
+		return repositoryhub.TagPage{}, err
+	}
+	defer zeroBytes(token)
+	return client.ListTags(ctx, string(token), repo, page, pageSize, cursor)
+}
+
+func (s *RepositoryHubService) CompareRemoteTags(ctx context.Context, repositoryID, from, to string) (repositoryhub.TagComparison, error) {
+	repo, client, token, err := s.remoteContext(ctx, repositoryID)
+	if err != nil {
+		return repositoryhub.TagComparison{}, err
+	}
+	defer zeroBytes(token)
+	return client.CompareTags(ctx, string(token), repo, from, to)
+}
+
+func (s *RepositoryHubService) RemoteTree(ctx context.Context, repositoryID, ref, path, treeSHA string, page int) (repositoryhub.TreePage, error) {
+	repo, client, token, err := s.remoteContext(ctx, repositoryID)
+	if err != nil {
+		return repositoryhub.TreePage{}, err
+	}
+	defer zeroBytes(token)
+	return client.ListTree(ctx, string(token), repo, ref, path, treeSHA, page)
 }
 func (s *RepositoryHubService) RemoteFile(ctx context.Context, repositoryID, path, ref string) (repositoryhub.File, error) {
 	repo, client, token, err := s.remoteContext(ctx, repositoryID)
@@ -743,6 +921,14 @@ func (s *RepositoryHubService) RemoteCommits(ctx context.Context, repositoryID, 
 	}
 	defer zeroBytes(token)
 	return client.ListCommits(ctx, string(token), repo, ref, page)
+}
+func (s *RepositoryHubService) RemoteCommit(ctx context.Context, repositoryID, ref, sha string) (repositoryhub.Commit, error) {
+	repo, client, token, err := s.remoteContext(ctx, repositoryID)
+	if err != nil {
+		return repositoryhub.Commit{}, err
+	}
+	defer zeroBytes(token)
+	return client.GetCommit(ctx, string(token), repo, ref, sha)
 }
 func (s *RepositoryHubService) RemoteIssues(ctx context.Context, repositoryID, state string, page int) ([]repositoryhub.Issue, error) {
 	repo, client, token, err := s.remoteContext(ctx, repositoryID)

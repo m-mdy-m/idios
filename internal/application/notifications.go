@@ -2,10 +2,12 @@ package application
 
 import (
 	"context"
+	"strings"
+	"time"
+
 	"idios/internal/domain"
 	"idios/internal/ports"
 	"idios/internal/validation"
-	"strings"
 )
 
 type NotificationsService struct{ store ports.NotificationStore }
@@ -28,6 +30,63 @@ func (s *NotificationsService) CreateNotification(ctx context.Context, title, bo
 		return domain.Notification{}, err
 	}
 	return s.store.CreateNotification(ctx, strings.TrimSpace(title), body, strings.TrimSpace(level))
+}
+
+func (s *NotificationsService) QueueDesktopNotification(ctx context.Context, id, actionURL string) error {
+	if err := invalidInput(validation.Text("notification reference", id, true, 256)); err != nil {
+		return err
+	}
+	if err := invalidInput(validation.Text("notification action URL", actionURL, false, 2048)); err != nil {
+		return err
+	}
+	if actionURL != "" && !strings.HasPrefix(actionURL, "http://127.0.0.1:") {
+		return invalidInput(validation.OneOf("notification action URL", "external", "loopback-only"))
+	}
+	return s.store.QueueDesktopNotification(ctx, strings.TrimSpace(id), strings.TrimSpace(actionURL))
+}
+
+func (s *NotificationsService) ListDesktopNotificationsPending(ctx context.Context, limit int) ([]domain.Notification, error) {
+	return s.store.ListDesktopNotificationsPending(ctx, limit)
+}
+
+func (s *NotificationsService) BeginDesktopNotificationDelivery(ctx context.Context, id string, at time.Time) error {
+	if err := invalidInput(validation.Text("notification reference", id, true, 256)); err != nil {
+		return err
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	return s.store.BeginDesktopNotificationDelivery(ctx, strings.TrimSpace(id), at)
+}
+
+func (s *NotificationsService) CompleteDesktopNotificationDelivery(ctx context.Context, id string, at time.Time) error {
+	if err := invalidInput(validation.Text("notification reference", id, true, 256)); err != nil {
+		return err
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	return s.store.CompleteDesktopNotificationDelivery(ctx, strings.TrimSpace(id), at)
+}
+
+func (s *NotificationsService) FailDesktopNotificationDelivery(ctx context.Context, id, message string, at time.Time) error {
+	if err := invalidInput(validation.Text("notification reference", id, true, 256)); err != nil {
+		return err
+	}
+	if err := invalidInput(validation.Text("notification delivery error", message, false, 500)); err != nil {
+		return err
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	return s.store.FailDesktopNotificationDelivery(ctx, strings.TrimSpace(id), strings.TrimSpace(message), at)
+}
+
+func (s *NotificationsService) RetryDesktopNotificationDelivery(ctx context.Context, id string) error {
+	if err := invalidInput(validation.Text("notification reference", id, true, 256)); err != nil {
+		return err
+	}
+	return s.store.RetryDesktopNotificationDelivery(ctx, strings.TrimSpace(id), time.Now().UTC())
 }
 
 func (s *NotificationsService) DeleteNotification(ctx context.Context, id string) error {

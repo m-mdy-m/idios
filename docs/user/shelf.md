@@ -60,3 +60,11 @@ For model setup and privacy behavior, read the [AI guide](ai.md).
 - **PDF is blank:** update to the current IDIOS release; PDF.js worker assets are bundled with the Web build.
 - **Highlight does not appear after reopening:** confirm that IDIOS reported the annotation as saved and that you reopened the same book record.
 - **Reader cannot find the source file:** keep the original folder in place and reconnect the library if the path changed.
+
+## Import a PDF directly
+
+Choose **Import PDF** in Shelf and select a local `.pdf` file. IDIOS validates the PDF header, copies the file into private IDIOS-managed storage, and creates a book record using the filename as its initial title. You do not need to create a book folder or a README first.
+
+Imported PDFs are stored separately from any connected library folder, so rescanning or disconnecting that folder does not remove imported books. Re-importing the same PDF content reuses the existing book record. Open the book to read it, track progress, add notes and highlights, or choose **Add README** in the Overview tab to create or edit optional Markdown context later.
+
+Uploads are limited to 256 MB. Connected library folders remain read-only through the import and README editor workflows.

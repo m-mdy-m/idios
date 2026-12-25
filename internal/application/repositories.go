@@ -121,6 +121,23 @@ func (s *RepositoryService) ListRepositoryFiles(ctx context.Context, repo string
 	return s.store.ListRepositoryFiles(ctx, repo)
 }
 
+func (s *RepositoryService) ListRepositoryFileMetadata(ctx context.Context, repo string) ([]domain.RepositoryFileMetadata, error) {
+	if err := invalidInput(validation.Text("repository reference", repo, true, 256)); err != nil {
+		return nil, err
+	}
+	return s.store.ListRepositoryFileMetadata(ctx, strings.TrimSpace(repo))
+}
+
+func (s *RepositoryService) GetRepositoryFile(ctx context.Context, repo, path string) (domain.RepositoryFile, error) {
+	if err := invalidInput(validation.Text("repository reference", repo, true, 256)); err != nil {
+		return domain.RepositoryFile{}, err
+	}
+	if err := invalidInput(validation.Text("file path", path, true, 512)); err != nil {
+		return domain.RepositoryFile{}, err
+	}
+	return s.store.GetRepositoryFile(ctx, strings.TrimSpace(repo), strings.TrimSpace(path))
+}
+
 func (s *RepositoryService) SaveRepositoryFile(ctx context.Context, repo, path, content string) (domain.RepositoryFile, error) {
 	if err := invalidInput(validation.Text("repository reference", repo, true, 256)); err != nil {
 		return domain.RepositoryFile{}, err

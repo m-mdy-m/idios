@@ -205,6 +205,7 @@ Read [Adding a feature](adding-a-feature.md) before introducing a new module or 
 
 - [Build and run](build-and-run.md) — compile and start the application.
 - [Testing](testing.md) — run checks and understand what they verify.
+- [Shelf Reader validation](shelf-reader-validation.md) — run the browser checklist for translation jobs, Stop, RTL, PDF selection and rendering.
 - [Adding a feature](adding-a-feature.md) — make a small, isolated change.
 - [Backend development](backend.md) — work with Go services and HTTP handlers.
 - [Web development](web.md) — work with React, TypeScript, and styles.

@@ -35,6 +35,41 @@ func TestRepositoryHubConnectDiscoverImportAndReadRemoteBranch(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":42,"name":"idios","path_with_namespace":"m-mdy-m/idios","description":"IDIOS","web_url":"https://gitlab.example/m-mdy-m/idios","http_url_to_repo":"https://gitlab.example/m-mdy-m/idios.git","ssh_url_to_repo":"git@gitlab.example:m-mdy-m/idios.git","default_branch":"main","visibility":"private","open_issues_count":2,"namespace":{"full_path":"m-mdy-m"},"permissions":{"project_access":{"access_level":40}}}`))
 		case "GET /api/v4/projects/42/repository/branches":
 			_, _ = w.Write([]byte(`[{"name":"main","default":true,"protected":true,"commit":{"id":"commit-main"}}]`))
+		case "GET /api/v4/projects/42/releases":
+			if r.URL.Query().Get("order_by") != "released_at" || r.URL.Query().Get("sort") != "desc" {
+				t.Errorf("unexpected GitLab release ordering: %v", r.URL.Query())
+			}
+			_, _ = w.Write([]byte(`[{"tag_name":"v1.0","name":"Version 1","description":"Release notes","released_at":"2026-10-01T10:00:00Z","assets":{"links":[{"id":7,"name":"idios-linux-amd64.tar.gz","url":"https://gitlab.example/group/app/-/releases/v1.0/downloads/idios.tar.gz","link_type":"package"}]}}]`))
+		case "GET /api/v4/projects/42/repository/tags":
+			if r.URL.Query().Get("order_by") != "updated" || r.URL.Query().Get("sort") != "desc" {
+				t.Errorf("unexpected GitLab tag ordering: %v", r.URL.Query())
+			}
+			_, _ = w.Write([]byte(`[{"name":"v1.0","message":"annotated tag","target":"tag-object","created_at":"2026-10-01T09:00:00Z","protected":true,"commit":{"id":"commit-v1","created_at":"2026-10-01T08:00:00Z"},"release":{"tag_name":"v1.0"}}]`))
+		case "GET /api/v4/projects/42/repository/compare":
+			if r.URL.Query().Get("from") != "v1.0" || r.URL.Query().Get("to") != "v2.0" {
+				t.Errorf("unexpected GitLab tag comparison: %v", r.URL.Query())
+			}
+			_, _ = w.Write([]byte(`{"compare_same_ref":false,"compare_timeout":false,"commits":[{"id":"commit-v2","title":"next release","message":"next release","author_name":"Alice","committer_name":"Bob","committed_date":"2026-10-02T08:00:00Z","web_url":"https://gitlab.example/group/app/-/commit/commit-v2"}],"diffs":[{"old_path":"old.go","new_path":"new.go","renamed_file":true,"diff":"@@ -1 +1 @@\n-old\n+new"}]}`))
+		case "GET /api/v4/projects/42/repository/tree":
+			if r.URL.Query().Get("ref") != "main" || r.URL.Query().Get("per_page") != "100" {
+				t.Errorf("unexpected GitLab tree request: %v", r.URL.Query())
+			}
+			switch r.URL.Query().Get("path") {
+			case "":
+				_, _ = w.Write([]byte(`[{"id":"tree-src","name":"src","path":"src","type":"tree"}]`))
+			case "src":
+				_, _ = w.Write([]byte(`[{"id":"blob-main","name":"main.go","path":"src/main.go","type":"blob","size":42}]`))
+			default:
+				http.NotFound(w, r)
+			}
+		case "GET /api/v4/projects/42/repository/commits/0123456789012345678901234567890123456789":
+			_, _ = w.Write([]byte(`{"id":"0123456789012345678901234567890123456789","title":"verified change","message":"verified change","web_url":"https://gitlab.example/m-mdy-m/idios/-/commit/0123456789012345678901234567890123456789","author_name":"Alice","author_email":"alice@example.test","authored_date":"2026-10-30T09:00:00Z","committer_name":"Bob","committer_email":"bob@example.test","committed_date":"2026-10-30T09:30:00Z","stats":{"additions":2,"deletions":1,"total":3},"last_pipeline":{"id":5,"status":"success","web_url":"https://gitlab.example/pipelines/5"}}`))
+		case "GET /api/v4/projects/42/repository/commits/0123456789012345678901234567890123456789/signature":
+			_, _ = w.Write([]byte(`{"signature_type":"SSH","verification_status":"verified"}`))
+		case "GET /api/v4/projects/42/repository/commits/0123456789012345678901234567890123456789/statuses":
+			_, _ = w.Write([]byte(`[{"name":"unit","status":"success","description":"Tests passed","target_url":"https://gitlab.example/jobs/5"}]`))
+		case "GET /api/v4/projects/42/repository/commits/0123456789012345678901234567890123456789/diff":
+			_, _ = w.Write([]byte(`[{"old_path":"old.go","new_path":"new.go","renamed_file":true,"diff":"@@ -1 +1 @@\n-old\n+new"}]`))
 		case "POST /api/v4/projects/42/issues":
 			var payload map[string]any
 			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -156,6 +191,144 @@ func TestRepositoryHubConnectDiscoverImportAndReadRemoteBranch(t *testing.T) {
 	}
 	if len(branches) != 1 || branches[0].Name != "main" || !branches[0].Default || branches[0].CommitSHA != "commit-main" {
 		t.Fatalf("unexpected remote branches: %#v", branches)
+	}
+
+	releaseReq := httptest.NewRequest(http.MethodGet, "/api/hub/repositories/"+imported.ID+"/releases?page=1&page_size=20", nil)
+	releaseRec := httptest.NewRecorder()
+	handler.ServeHTTP(releaseRec, releaseReq)
+	var releasePage struct {
+		Items []struct {
+			TagName     string `json:"tag_name"`
+			Name        string `json:"name"`
+			State       string `json:"state"`
+			PublishedAt string `json:"published_at"`
+			Assets      []struct {
+				Name     string `json:"name"`
+				Platform string `json:"platform"`
+				URL      string `json:"url"`
+			} `json:"assets"`
+		} `json:"items"`
+		Availability struct {
+			Available bool `json:"available"`
+		} `json:"availability"`
+	}
+	if releaseRec.Code != http.StatusOK || json.Unmarshal(releaseRec.Body.Bytes(), &releasePage) != nil ||
+		!releasePage.Availability.Available || len(releasePage.Items) != 1 ||
+		releasePage.Items[0].TagName != "v1.0" || releasePage.Items[0].State != "published" ||
+		len(releasePage.Items[0].Assets) != 1 || releasePage.Items[0].Assets[0].Platform != "Linux x86_64" {
+		t.Fatalf("remote releases endpoint returned unexpected data: status=%d body=%s decoded=%#v", releaseRec.Code, releaseRec.Body.String(), releasePage)
+	}
+
+	tagReq := httptest.NewRequest(http.MethodGet, "/api/hub/repositories/"+imported.ID+"/tags?page=1&page_size=20", nil)
+	tagRec := httptest.NewRecorder()
+	handler.ServeHTTP(tagRec, tagReq)
+	var tagPage struct {
+		Items []struct {
+			Name        string `json:"name"`
+			Kind        string `json:"kind"`
+			TargetSHA   string `json:"target_sha"`
+			Annotation  string `json:"annotation"`
+			ReleaseName string `json:"release_name"`
+		} `json:"items"`
+	}
+	if tagRec.Code != http.StatusOK || json.Unmarshal(tagRec.Body.Bytes(), &tagPage) != nil ||
+		len(tagPage.Items) != 1 || tagPage.Items[0].Name != "v1.0" ||
+		tagPage.Items[0].Kind != "annotated" || tagPage.Items[0].TargetSHA != "commit-v1" ||
+		tagPage.Items[0].Annotation != "annotated tag" || tagPage.Items[0].ReleaseName != "v1.0" {
+		t.Fatalf("remote tags endpoint returned unexpected data: status=%d body=%s decoded=%#v", tagRec.Code, tagRec.Body.String(), tagPage)
+	}
+
+	compareReq := httptest.NewRequest(http.MethodGet, "/api/hub/repositories/"+imported.ID+"/tags/compare?from=v1.0&to=v2.0", nil)
+	compareRec := httptest.NewRecorder()
+	handler.ServeHTTP(compareRec, compareReq)
+	var comparison struct {
+		From            string `json:"from"`
+		To              string `json:"to"`
+		CountsAvailable bool   `json:"counts_available"`
+		Commits         []struct {
+			SHA       string `json:"sha"`
+			Committer string `json:"committer"`
+		} `json:"commits"`
+		Files []struct {
+			Path         string `json:"path"`
+			PreviousPath string `json:"previous_path"`
+			Status       string `json:"status"`
+		} `json:"files"`
+	}
+	if compareRec.Code != http.StatusOK || json.Unmarshal(compareRec.Body.Bytes(), &comparison) != nil ||
+		comparison.From != "v1.0" || comparison.To != "v2.0" || comparison.CountsAvailable ||
+		len(comparison.Commits) != 1 || comparison.Commits[0].SHA != "commit-v2" ||
+		len(comparison.Files) != 1 || comparison.Files[0].Status != "renamed" ||
+		comparison.Files[0].PreviousPath != "old.go" || comparison.Files[0].Path != "new.go" {
+		t.Fatalf("remote tag comparison endpoint returned unexpected data: status=%d body=%s decoded=%#v", compareRec.Code, compareRec.Body.String(), comparison)
+	}
+
+	treeReq := httptest.NewRequest(http.MethodGet, "/api/hub/repositories/"+imported.ID+"/tree?ref=main&page=1", nil)
+	treeRec := httptest.NewRecorder()
+	handler.ServeHTTP(treeRec, treeReq)
+	var rootPage struct {
+		Items []struct {
+			Path string `json:"path"`
+			Type string `json:"type"`
+			SHA  string `json:"sha"`
+		} `json:"items"`
+		Page    int  `json:"page"`
+		HasMore bool `json:"has_more"`
+	}
+	if treeRec.Code != http.StatusOK || json.Unmarshal(treeRec.Body.Bytes(), &rootPage) != nil ||
+		len(rootPage.Items) != 1 || rootPage.Items[0].Path != "src" || rootPage.Items[0].Type != "tree" ||
+		rootPage.Items[0].SHA != "tree-src" || rootPage.Page != 1 || rootPage.HasMore {
+		t.Fatalf("remote root tree endpoint returned an unexpected page: status=%d body=%s decoded=%#v", treeRec.Code, treeRec.Body.String(), rootPage)
+	}
+	childReq := httptest.NewRequest(http.MethodGet, "/api/hub/repositories/"+imported.ID+"/tree?ref=main&path=src&page=1", nil)
+	childRec := httptest.NewRecorder()
+	handler.ServeHTTP(childRec, childReq)
+	var childPage struct {
+		Items []struct {
+			Path string `json:"path"`
+			Type string `json:"type"`
+			Size int64  `json:"size"`
+		} `json:"items"`
+		Page    int  `json:"page"`
+		HasMore bool `json:"has_more"`
+	}
+	if childRec.Code != http.StatusOK || json.Unmarshal(childRec.Body.Bytes(), &childPage) != nil ||
+		len(childPage.Items) != 1 || childPage.Items[0].Path != "src/main.go" ||
+		childPage.Items[0].Type != "blob" || childPage.Items[0].Size != 42 {
+		t.Fatalf("remote child tree endpoint returned an unexpected page: status=%d body=%s decoded=%#v", childRec.Code, childRec.Body.String(), childPage)
+	}
+
+	commitReq := httptest.NewRequest(http.MethodGet, "/api/hub/repositories/"+imported.ID+"/commits/0123456789012345678901234567890123456789?ref=main", nil)
+	commitRec := httptest.NewRecorder()
+	handler.ServeHTTP(commitRec, commitReq)
+	var commit struct {
+		SHA             string `json:"sha"`
+		Author          string `json:"author"`
+		Email           string `json:"email"`
+		Committer       string `json:"committer"`
+		CommitterEmail  string `json:"committer_email"`
+		SignatureStatus string `json:"signature_status"`
+		SignatureType   string `json:"signature_type"`
+		ChecksAvailable bool   `json:"checks_available"`
+		Checks          []struct {
+			Name   string `json:"name"`
+			Status string `json:"status"`
+		} `json:"checks"`
+		Files []struct {
+			Path   string `json:"path"`
+			Status string `json:"status"`
+		} `json:"files"`
+	}
+	if commitRec.Code != http.StatusOK || json.Unmarshal(commitRec.Body.Bytes(), &commit) != nil {
+		t.Fatalf("commit detail endpoint status=%d body=%s", commitRec.Code, commitRec.Body.String())
+	}
+	if commit.SHA != "0123456789012345678901234567890123456789" || commit.Author != "Alice" ||
+		commit.Email != "alice@example.test" || commit.Committer != "Bob" || commit.CommitterEmail != "bob@example.test" {
+		t.Fatalf("commit provenance endpoint did not preserve separate identities: %#v", commit)
+	}
+	if commit.SignatureStatus != "verified" || commit.SignatureType != "SSH" || !commit.ChecksAvailable ||
+		len(commit.Checks) != 2 || len(commit.Files) != 1 || commit.Files[0].Status != "renamed" {
+		t.Fatalf("commit verification, checks, and diff data were not exposed: %#v", commit)
 	}
 
 	noteBody, _ := json.Marshal(map[string]any{

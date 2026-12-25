@@ -101,6 +101,8 @@ SourceForge capabilities differ from GitHub and GitLab:
 | Branches, tree, file and commit reads | HTTPS Git transport when Git is installed and a clone URL is available |
 | Remote file writes / push | Not advertised through the Allura REST API |
 
+Remote repository trees are loaded directory by directory. Expanding a folder requests only its immediate entries; GitLab directory results are paginated, and the root directory exposes an explicit Load more action. Search operates on paths already loaded in the browser. SourceForge uses a temporary Git clone and `git ls-tree` to list only the requested directory rather than returning a recursive tree to the UI.
+
 SourceForge code browsing needs the `git` executable on the machine running IDIOS. By default, IDIOS uses the anonymous HTTPS clone URL returned by Allura. This is suitable for public repositories only. The Allura Bearer token is used for Tracker/REST calls and is deliberately not forwarded to Git transport.
 
 For private SourceForge repositories, configure SSH transport in the environment of the IDIOS server before starting it:
@@ -121,6 +123,22 @@ Load the SourceForge-authorized private key into the user's OpenSSH agent (`ssh-
 
 The UI checks the capability list returned for each linked repository. Unsupported actions are not shown as supported. A provider can still reject a request due to branch protection, project-level permission, policy, rate limits, or repository state; IDIOS surfaces that response rather than bypassing it.
 
+## Explore public repositories
+
+Open **Explore public repositories** to search public GitHub or GitLab projects before connecting an account. Search results are separate from the linked Repository Hub; IDIOS does not import them automatically. Select **Preview** to inspect the root README and file/folder list before deciding what to do.
+
+Available actions depend on provider capabilities and the selected account:
+
+- **Clone** creates a new local IDIOS repository and asks the Local Git engine to create a real working copy from the provider's clone URL. It requires a working Git backend and network access.
+- **Link** imports only a reference to the selected upstream repository. It does not clone files.
+- **Fork** asks GitHub or GitLab to create a fork under the selected connected account. The action is shown only when the provider exposes a fork capability; provider permissions and repository policy are still authoritative.
+
+Public search does not require an account connection. Link and Fork do. GitLab self-managed hosts must be configured in the IDIOS server's `IDIOS_GITLAB_ALLOWED_HOSTS` allowlist. GitHub public search uses anonymous API access and is subject to provider rate limits.
+
+SourceForge's documented Allura REST API is project-scoped and does not provide a global public repository-search endpoint. The Explore panel therefore links to the official SourceForge Directory search rather than inventing API results. SourceForge repositories can still be connected and discovered through the account-specific Allura tool discovery described above.
+
+Provider metadata that is absent from an unauthenticated response is shown as unavailable. In particular, a missing star/fork count is not interpreted as zero, and Fork remains disabled unless the provider explicitly reports the capability.
+
 ## Using the Hub
 
 1. Open **Repositories → Connected repositories**.
@@ -135,6 +153,30 @@ The UI checks the capability list returned for each linked repository. Unsupport
 1. Add typed relations between linked repositories where useful.
 
 Collections, pins, aliases, and repository relations are local IDIOS metadata. Unlinking a repository removes the IDIOS link and its local preferences; it does not delete the remote repository or revoke the provider account connection. Disconnecting a provider removes the connection and all Hub links belonging to it.
+
+## Inspecting commit history
+
+Open **Commits** on a linked repository to browse its paginated history. The list shows the author and committer as separate identities, including their emails and timestamps when the provider returns them. Open **Details** on a commit to inspect its full SHA, signature verification, status checks, changed files, line counts and diff.
+
+Signature status is not inferred from an email address, avatar, or CI result. GitHub verification is shown from the provider's verification response; GitLab uses its commit-signature verification endpoint; SourceForge is checked locally with `git verify-commit` against the IDIOS server's configured Git keyring. A local verification result describes only that server's keyring and trust configuration.
+
+The UI distinguishes **Verified**, **Unverified**, **Unsigned**, **Unknown** and **Unavailable**. Status checks and pipelines are displayed separately from cryptographic signatures. Providers that do not expose a check or verification endpoint are reported as unavailable rather than as a passing or failing result. SourceForge does not expose provider-hosted CI checks through the current Allura integration. For SourceForge SSH-signed commits, set `IDIOS_SOURCEFORGE_SSH_ALLOWED_SIGNERS_FILE` to the absolute path of a trusted OpenSSH allowed-signers file in the IDIOS server environment. The file is read locally and is never sent to SourceForge. GPG verification uses the local GPG keyring available to the IDIOS server process.
+
+## Releases, tags and comparisons
+
+Open **Releases** to view provider releases in bounded pages, starting with the newest entries. Each release shows its version/tag, publication date, notes, draft or prerelease state when the provider reports it, and downloadable assets. Asset size, content type, download count and checksum/digest are shown only when supplied by the provider; missing values are not treated as zero or inferred from the URL. Platform labels are filename hints, not a verified compatibility statement.
+
+Open **Tags** to browse Git tags separately from Releases. Lightweight tags point directly to a commit; annotated tags retain their tag object and annotation when the provider exposes them. The tag view shows the target commit and the relationship to a release when that relationship is available. Older tags are fetched only when requested.
+
+**Compare tags** compares two loaded tag names and reports the commit interval and changed files where the provider supports that operation. Some providers do not report ahead/behind counts or complete diff patches; IDIOS marks unavailable or truncated fields instead of inventing them.
+
+Provider differences are intentional:
+
+- GitHub exposes release assets with size, content type, download count and digest when present, and exposes annotated tag objects through its Git database API.
+- GitLab exposes release links and repository tags, including annotated tag messages and release relations, but its release links do not provide all GitHub-style asset metadata.
+- SourceForge Allura has no provider-backed Releases API in this integration. Git tags and comparisons are read from the temporary Git clone; provider-hosted release assets are therefore unavailable.
+
+Remote Hub Releases and Tags are not the local IDIOS simulated release/tag records. They remain separate provider-backed data and do not create or modify local tags.
 
 ## Data and security boundary
 
@@ -158,3 +200,17 @@ Collections, pins, aliases, and repository relations are local IDIOS metadata. U
 - **Too many requests:** wait for the provider's rate limit to reset and retry.
 - **SourceForge code browser is unavailable:** install Git on the IDIOS host and make sure the linked tool returned an HTTPS clone URL.
 - **SourceForge cannot create a change request:** Allura Tracker/Discussion is not a Pull/Merge Request API; IDIOS reports this as unsupported.
+
+## Offline Sync Center
+
+Local Git work remains available offline. Provider operations are queued in a durable outbox and remain visible across application restarts, provider disconnects and repository unlinking. When connectivity is available again, choose **Sync** to process eligible queued work; the application does not silently publish just because a connection becomes available.
+
+The queued operations include branch pushes, tag publication, Change Request creation or updates, and release publication. A Change Request or Release can depend on a preceding branch or tag push, so it is not attempted out of order. Every enqueue request includes an idempotency key: repeating the same intent returns the original entry, while reusing the key for different intent is rejected.
+
+The Sync Center distinguishes **Queued**, **Running**, **Succeeded**, **Blocked**, **Failed**, and **Discarded**. Retry returns an eligible failed or blocked operation to the queue. Reassign allows a blocked or failed item to use another connected account on the same provider host. Discard marks the publishing intent as discarded; it does not delete local branches, commits or tags.
+
+A non-fast-forward push is never forced. It becomes a conflict that requires review. Ensure the working tree is clean, then choose **Rebase** or **Merge**. IDIOS fetches the remote branch first and applies the selected local Git operation. The push is queued again only after conflict resolution succeeds.
+
+Provider access tokens are obtained only when a queued operation executes. HTTPS authentication is supplied to the Git process transiently and is not written into the working copy's Git configuration. SSH remotes use the local SSH agent/key configuration. Pushes are allowed only when the working copy's origin points to the same host and repository as the linked remote reference.
+
+GitHub and GitLab support the provider-backed branch/tag publishing, Change Request and Release actions. SourceForge remains browseable and linkable, but its Allura account token is not a Git transport credential and publishing through this outbox is not supported there. Unsupported actions are rejected rather than simulated.

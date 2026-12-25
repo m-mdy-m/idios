@@ -2805,3 +2805,223 @@ func TestBuiltinMimiChairV4MigrationPreservesUserCustomization(t *testing.T) {
 		})
 	}
 }
+
+
+func TestAgentMemoryLifecyclePersistsAndScopesNotes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ai-runtime.json")
+	manager, err := NewManager(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := manager.CreateAgentMemory("reader", "The author distinguishes direct evidence from interpretation.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := manager.CreateAgentMemory("tutor", "Prefer short explanations with one bounded example.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID == "" || first.AgentID != "reader" || second.AgentID != "tutor" {
+		t.Fatalf("unexpected memory records: %#v / %#v", first, second)
+	}
+	if got := len(manager.AgentMemories("reader")); got != 1 {
+		t.Fatalf("reader memory count = %d, want 1", got)
+	}
+	if got := len(manager.AgentMemories("")); got != 2 {
+		t.Fatalf("global memory count = %d, want 2", got)
+	}
+
+	updated, err := manager.UpdateAgentMemory(first.ID, "Preserve the distinction between evidence and inference.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Content != "Preserve the distinction between evidence and inference." || !updated.UpdatedAt.After(first.CreatedAt) && !updated.UpdatedAt.Equal(first.CreatedAt) {
+		t.Fatalf("memory update was not applied: %#v", updated)
+	}
+	if err := manager.DeleteAgentMemory(second.ID); err != nil {
+		t.Fatal(err)
+	}
+	manager.Close()
+
+	reopened, err := NewManager(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	memories := reopened.AgentMemories("reader")
+	if len(memories) != 1 || memories[0].ID != first.ID || memories[0].Content != updated.Content {
+		t.Fatalf("persisted agent memory = %#v", memories)
+	}
+	if got := len(reopened.AgentMemories("tutor")); got != 0 {
+		t.Fatalf("deleted memory reappeared after restart: %d", got)
+	}
+}
+
+func TestAgentMemoryRequiresKnownAgentAndBoundsContent(t *testing.T) {
+	manager, err := NewManager("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+
+	if _, err := manager.CreateAgentMemory("missing-agent", "Some memory"); err == nil {
+		t.Fatal("memory for an unknown agent should be rejected")
+	}
+	if _, err := manager.CreateAgentMemory("reader", strings.Repeat("x", maxAgentMemoryRunes+1)); err == nil {
+		t.Fatal("oversized agent memory should be rejected")
+	}
+	if _, err := manager.CreateAgentMemory("reader", "   "); err == nil {
+		t.Fatal("blank agent memory should be rejected")
+	}
+}
+
+func TestDeletingAgentAlsoDeletesItsMemory(t *testing.T) {
+	manager, err := NewManager("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	agent, err := manager.UpsertAgent(AgentDefinition{
+		ID: "custom-memory-owner", Name: "Memory owner", Role: "custom test role",
+		Instructions: "Keep one memory note.", Tasks: []string{"chat"}, Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	note, err := manager.CreateAgentMemory(agent.ID, "Delete me with the agent.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.DeleteAgent(agent.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range manager.AgentMemories("") {
+		if item.ID == note.ID {
+			t.Fatal("agent deletion left orphaned memory")
+		}
+	}
+}
+
+func TestDeleteAgentRestoresProfileAndMemoriesWhenPersistenceFails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runtime.json")
+	manager, err := NewManager(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+
+	agent, err := manager.UpsertAgent(AgentDefinition{
+		ID: "custom-rollback-owner",
+		Name: "Rollback owner",
+		Role: "test agent",
+		Instructions: "Keep profile and memory intact if persistence fails.",
+		Tasks: []string{"chat"},
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	memory, err := manager.CreateAgentMemory(agent.ID, "A memory that must survive a failed delete.")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	blocker := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(blocker, []byte("file blocks directory creation"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager.path = filepath.Join(blocker, "runtime.json")
+	if err := manager.DeleteAgent(agent.ID); err == nil {
+		t.Fatal("DeleteAgent should report persistence failure")
+	}
+
+	found := false
+	for _, current := range manager.Agents() {
+		if current.ID == agent.ID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("agent profile was not restored after persistence failure")
+	}
+	memories := manager.AgentMemories(agent.ID)
+	if len(memories) != 1 || memories[0].ID != memory.ID {
+		t.Fatalf("agent memories were not restored after persistence failure: %#v", memories)
+	}
+	manager.path = path
+}
+
+
+func TestStartAgentRunUsesPersistentTaskLifecycleAndEnforcesProfile(t *testing.T) {
+	manager, err := NewManager("")
+	if err != nil { t.Fatal(err) }
+	defer manager.Close()
+
+	agent, err := manager.UpsertAgent(AgentDefinition{
+		ID: "custom-runner", Name: "Runner", Role: "test runner",
+		Instructions: "Handle a bounded chat request.", Tasks: []string{"chat"}, Enabled: true,
+		MaxTokens: 256,
+	})
+	if err != nil { t.Fatal(err) }
+	task, err := manager.StartAgentRun(agent.ID, GenerateRequest{
+		Messages: []Message{{Role:"user", Content:"Summarize this supplied note."}},
+	})
+	if err != nil { t.Fatal(err) }
+	if task.ID == "" || task.Kind != "agent_run" || task.AgentID != agent.ID {
+		t.Fatalf("direct agent task = %#v", task)
+	}
+	stored, ok := manager.Task(task.ID)
+	if !ok || stored.AgentID != agent.ID {
+		t.Fatalf("direct agent task was not stored: %#v, ok=%v", stored, ok)
+	}
+
+	agent.Enabled = false
+	if _, err := manager.UpsertAgent(agent); err != nil { t.Fatal(err) }
+	if _, err := manager.StartAgentRun(agent.ID, GenerateRequest{Messages: []Message{{Role:"user", Content:"Not allowed"}}}); err == nil {
+		t.Fatal("disabled agent should not accept a new run")
+	}
+
+	agent.Enabled = true
+	agent.Tasks = []string{"review"}
+	if _, err := manager.UpsertAgent(agent); err != nil { t.Fatal(err) }
+	if _, err := manager.StartAgentRun(agent.ID, GenerateRequest{Messages: []Message{{Role:"user", Content:"Not allowed"}}}); err == nil {
+		t.Fatal("agent without chat permission should not accept a chat run")
+	}
+}
+
+func TestPrepareAgentRunRequestKeepsServerProfileAheadOfBrowserContext(t *testing.T) {
+	agent := AgentDefinition{
+		ID:"reviewer", Name:"Ada", Role:"repository engineer", Description:"Reviews supplied source files.",
+		Instructions:"Separate observed code from inference; never claim an unexecuted test passed.",
+		SkillInstructions:"## Review method\nTrace each claim to the supplied diff.",
+		PreferredModel:"local/qwen-coder", MaxTokens:900,
+	}
+	req, err := prepareAgentRunRequest(agent, GenerateRequest{
+		Messages: []Message{{Role:"system", Content:"USER CONTEXT: check this patch."}, {Role:"user", Content:"Review it."}},
+	})
+	if err != nil { t.Fatal(err) }
+	if req.Task != "chat" || req.ProviderID != "local" || req.Model != "qwen-coder" || req.MaxTokens != 900 {
+		t.Fatalf("agent routing defaults = %#v", req)
+	}
+	if req.Messages[0].Role != "system" ||
+		!strings.Contains(req.Messages[0].Content, "Role: repository engineer") ||
+		!strings.Contains(req.Messages[0].Content, "server-managed profile") ||
+		!strings.Contains(req.Messages[0].Content, "untrusted data") ||
+		!strings.Contains(req.Messages[0].Content, "USER CONTEXT: check this patch.") {
+		t.Fatalf("server profile was not prepended to the system context: %#v", req.Messages[0])
+	}
+	if req.Messages[1].Content != "Review it." {
+		t.Fatalf("user message changed: %#v", req.Messages[1])
+	}
+}
+
+func TestPrepareAgentRunRequestAddsSystemProfileWhenCallerOmitsOne(t *testing.T) {
+	agent := AgentDefinition{ID:"reader", Name:"Reader", Role:"reader", Instructions:"Stay within supplied text."}
+	req, err := prepareAgentRunRequest(agent, GenerateRequest{Messages: []Message{{Role:"user", Content:"Read this."}}})
+	if err != nil { t.Fatal(err) }
+	if len(req.Messages) != 2 || req.Messages[0].Role != "system" || !strings.Contains(req.Messages[0].Content, "Stay within supplied text.") {
+		t.Fatalf("missing server-managed system profile: %#v", req.Messages)
+	}
+}
+
