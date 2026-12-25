@@ -110,16 +110,12 @@ jobs:
         shell: ${{ matrix.shell }}
         env:
           IDIOS_TARGET: ${{ matrix.target }}
-          IDIOS_VERSION: "3.2.2"
-          PIPELINE_RELEASE_TAG: "v3.2.2"
         run: bash scripts/release/verify.sh "${{ matrix.target }}"
 
       - name: Build native installer and archive
         shell: ${{ matrix.shell }}
         env:
           IDIOS_TARGET: ${{ matrix.target }}
-          IDIOS_VERSION: "3.2.2"
-          PIPELINE_RELEASE_TAG: "v3.2.2"
         run: bash scripts/release/build.sh "${{ matrix.target }}"
 
       - name: Upload built artifacts
