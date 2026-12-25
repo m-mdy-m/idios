@@ -11,7 +11,6 @@ type MimiMessage = {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-  reasoning?: string;
   created_at: string;
 };
 
@@ -20,12 +19,6 @@ const MAX_MESSAGES = 40;
 const MAX_MESSAGE_LENGTH = 12000;
 const MAX_ATTACHED_CONTEXTS = 6;
 const MAX_ATTACHED_CONTEXT_CHARACTERS = 32000;
-const MODEL_PROTOCOL_MARKERS = /<\|[^>\r\n]{1,80}\|>|<\/?(?:function|param|think|analysis|assistant|tool_call|tool_response)\b|\[(?:TOOL_CALLS|tool_call)\]/i;
-
-function reasoningForDisplay(value: string): string {
-  return MODEL_PROTOCOL_MARKERS.test(value) ? '' : value.slice(0, MAX_MESSAGE_LENGTH);
-}
-
 type AttachedContext = { id: string; label: string; content: string; attached_at: string };
 type MimiModelPreferences = {
   provider_id: string;
@@ -38,6 +31,11 @@ const MIMI_SETTINGS_KEY = 'idios.mimi.global-settings.v1';
 const MIMI_SKILLS_KEY = 'idios.mimi.global-skills.v1'; // gitleaks:allow — localStorage namespace, not a credential.
 const MIMI_MANDATORY_SKILL_IDS = ['core-reliability'];
 const MAX_MIMI_SKILL_CONTEXT_CHARACTERS = 14000;
+const MODEL_PROTOCOL_MARKERS = /<\|[^>\r\n]{1,80}\|>|<\/?(?:function|param|think|analysis|assistant|tool_call|tool_response)\b|\[(?:TOOL_CALLS|tool_call)\]/i;
+
+function safeProgressSummary(value: string): string {
+  return MODEL_PROTOCOL_MARKERS.test(value) ? '' : value.slice(0, 1000);
+}
 
 function readMimiSkillIDs(): string[] {
   try {
@@ -155,7 +153,14 @@ function readMessages(): MimiMessage[] {
     if (!raw) return [];
     const value: unknown = JSON.parse(raw);
     if (!Array.isArray(value)) return [];
-    return value
+
+    // Older builds briefly persisted private reasoning beside chat content.
+    // Always reconstruct the public message shape; migrate stored objects
+    // immediately when any legacy private field is found.
+    const privateFields = ['reasoning', 'thinking', 'reasoning_content', 'reasoning_details', 'reasoning_summary'];
+    const hasLegacyPrivateState = value.some((item) => Boolean(item && typeof item === 'object'
+      && privateFields.some((field) => Object.prototype.hasOwnProperty.call(item, field))));
+    const messages = value
       .filter((item): item is MimiMessage => Boolean(item && typeof item === 'object'
         && ((item as MimiMessage).role === 'user' || (item as MimiMessage).role === 'assistant')
         && typeof (item as MimiMessage).content === 'string'))
@@ -164,9 +169,16 @@ function readMessages(): MimiMessage[] {
         id: typeof item.id === 'string' ? item.id : `message-${Math.random().toString(36).slice(2)}`,
         role: item.role,
         content: item.content.slice(0, MAX_MESSAGE_LENGTH),
-        ...(typeof item.reasoning === 'string' && reasoningForDisplay(item.reasoning) ? { reasoning: reasoningForDisplay(item.reasoning) } : {}),
         created_at: typeof item.created_at === 'string' ? item.created_at : new Date().toISOString(),
       }));
+    if (hasLegacyPrivateState) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
+      } catch {
+        // The in-memory chat is still sanitized if browser storage is unavailable.
+      }
+    }
+    return messages;
   } catch {
     return [];
   }
@@ -332,6 +344,7 @@ export function GlobalMimi() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
   const [streamingMessageID, setStreamingMessageID] = useState('');
+  const [streamingSummary, setStreamingSummary] = useState('');
   const [mimiSettings, setMimiSettings] = useState<MimiModelPreferences>(readMimiSettings);
   const [maxTokensDraft, setMaxTokensDraft] = useState(() => String(mimiSettings.max_tokens));
   const [runtimeSettingsOpen, setRuntimeSettingsOpen] = useState(false);
@@ -570,7 +583,8 @@ export function GlobalMimi() {
     const controller = new AbortController();
     streamAbortRef.current = controller;
     let streamedContent = '';
-    let streamedReasoning = '';
+    let streamedSummary = '';
+    setStreamingSummary('');
 
     try {
       // Resolve an exact, currently catalogued local model instead of relying on a stale global default.
@@ -590,34 +604,38 @@ export function GlobalMimi() {
           ...historyMessages.slice(-16).map(({ role, content }) => ({ role, content })),
         ],
       }, (streamEvent) => {
-        if (streamEvent.type === 'reasoning' && streamEvent.text) {
-          streamedReasoning = (streamedReasoning + streamEvent.text).slice(0, MAX_MESSAGE_LENGTH);
+        if (streamEvent.type === 'reasoning_summary' && streamEvent.text) {
+          streamedSummary = (streamedSummary + streamEvent.text).slice(0, 1000);
+          setStreamingSummary(safeProgressSummary(streamedSummary));
         } else if (streamEvent.type === 'delta' && streamEvent.text) {
           streamedContent = (streamedContent + streamEvent.text).slice(0, MAX_MESSAGE_LENGTH);
         } else {
           return;
         }
         setMessages((current) => current.map((message) => message.id === assistantMessage.id
-          ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH), reasoning: reasoningForDisplay(streamedReasoning) }
+          ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH) }
           : message));
       }, controller.signal);
 
       if (!streamedContent.trim()) {
-        throw new Error(reasoningForDisplay(streamedReasoning).trim()
-          ? 'Mimi completed its reasoning stream but returned no final answer.'
-          : 'Mimi returned an empty response. Please try again.');
+        throw new Error('Mimi returned an empty response. Please try again.');
       }
     } catch (cause) {
       const wasCancelled = controller.signal.aborted || (cause instanceof Error && cause.name === 'AbortError');
+      const safeSummary = safeProgressSummary(streamedSummary).trim();
+      const progressNote = safeSummary
+        ? `\nLast progress summary: ${safeSummary}`
+        : '';
       if (wasCancelled) {
-        setError(streamedContent.trim() || reasoningForDisplay(streamedReasoning).trim()
-          ? 'Generation stopped. The partial output is preserved above.'
-          : 'Generation stopped before Mimi returned an answer.');
+        setError((streamedContent.trim()
+          ? 'Generation stopped. The partial answer is preserved above.'
+          : 'Generation stopped before Mimi returned an answer.') + progressNote);
       } else {
-        setError(cause instanceof Error ? cause.message : 'Mimi could not complete this response.');
-        if (!streamedContent.trim() && !reasoningForDisplay(streamedReasoning).trim()) setDraft(prompt);
+        const message = cause instanceof Error ? cause.message : 'Mimi could not complete this response.';
+        setError(message + progressNote);
+        if (!streamedContent) setDraft(prompt);
       }
-      if (!streamedContent.trim() && !reasoningForDisplay(streamedReasoning).trim()) {
+      if (!streamedContent) {
         setMessages((current) => current.filter((message) => message.id !== assistantMessage.id
           && (wasCancelled || message.id !== userMessage.id)));
       }
@@ -625,8 +643,9 @@ export function GlobalMimi() {
       if (streamAbortRef.current === controller) streamAbortRef.current = null;
       setBusy(false);
       setStreamingMessageID('');
+      setStreamingSummary('');
       setMessages((current) => current.map((message) => message.id === assistantMessage.id
-        ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH), reasoning: reasoningForDisplay(streamedReasoning) }
+        ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH) }
         : message));
     }
   }
@@ -847,9 +866,9 @@ export function GlobalMimi() {
         </div>}
         {messages.map((message) => <article key={message.id} className={`global-mimi__message global-mimi__message--${message.role}`}>
           <span>{message.role === 'assistant' ? 'Mimi' : 'You'}</span>
-          {message.role === 'assistant' && message.reasoning && <details className="global-mimi__reasoning" open={streamingMessageID === message.id}>
-            <summary><Sparkles size={12} /> Thinking <small>{streamingMessageID === message.id ? 'In progress' : 'Expand'}</small></summary>
-            <p>{message.reasoning}</p>
+          {message.role === 'assistant' && streamingMessageID === message.id && <details className="global-mimi__progress-summary" open>
+            <summary><Sparkles size={12} /> Progress summary</summary>
+            <p>{streamingSummary || 'Mimi is working through the request. The final answer will appear below.'}</p>
           </details>}
           {message.content ? (message.role === 'assistant' ? <GlobalMimiMarkdown content={message.content} /> : <p>{message.content}</p>) : (message.role === 'assistant' && streamingMessageID === message.id ? <div className="global-mimi__answer-pending">Preparing the final answer…</div> : null)}
         </article>)}

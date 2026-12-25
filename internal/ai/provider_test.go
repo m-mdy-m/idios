@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -206,11 +207,10 @@ func TestOllamaStreamCancellationTakesPrecedenceOverGenericReadError(t *testing.
 	requireAIProviderStreamErrorCode(t, err, "request_cancelled")
 }
 
-
-func TestOllamaStreamEventsSeparateReasoningFromAnswer(t *testing.T) {
+func TestOllamaStreamEventsNeverExposeHiddenThinking(t *testing.T) {
 	body := io.NopCloser(strings.NewReader(
-		"{\"message\":{\"thinking\":\"I will compare the two concepts.\",\"content\":\"\"}}\n" +
-			"{\"message\":{\"thinking\":\" The distinction is important.\",\"content\":\"They are not equivalent.\"}}\n" +
+		"{\"message\":{\"thinking\":\"PRIVATE MODEL THINKING MUST NOT LEAK.\",\"content\":\"\"}}\n" +
+			"{\"message\":{\"thinking\":\"MORE PRIVATE THINKING.\",\"content\":\"They are not equivalent.\"}}\n" +
 			"{\"done\":true}\n",
 	))
 	provider := newOllamaStreamTestProvider(body)
@@ -222,20 +222,13 @@ func TestOllamaStreamEventsSeparateReasoningFromAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StreamEvents() error = %v, want nil", err)
 	}
-	if len(events) != 3 {
-		t.Fatalf("got %d events, want 3: %#v", len(events), events)
+	if len(events) != 1 || events[0].Type != "delta" || events[0].Text != "They are not equivalent." {
+		t.Fatalf("events = %#v, want only the final answer delta; Ollama thinking must remain private", events)
 	}
-	if events[0].Type != "reasoning" || events[0].Text != "I will compare the two concepts." {
-		t.Fatalf("first event = %#v, want reasoning", events[0])
-	}
-	if events[1].Type != "reasoning" || events[1].Text != " The distinction is important." {
-		t.Fatalf("second event = %#v, want reasoning", events[1])
-	}
-	if events[2].Type != "delta" || events[2].Text != "They are not equivalent." {
-		t.Fatalf("third event = %#v, want final answer delta", events[2])
+	if strings.Contains(fmt.Sprint(events), "PRIVATE MODEL THINKING") || strings.Contains(fmt.Sprint(events), "MORE PRIVATE THINKING") {
+		t.Fatalf("raw model thinking leaked through stream events: %#v", events)
 	}
 }
-
 
 type openAIStreamRoundTripper func(*http.Request) (*http.Response, error)
 
@@ -256,9 +249,11 @@ func newOpenAIStreamTestProvider(body io.ReadCloser) *openAIProvider {
 }
 
 func TestOpenAIStreamEventsSeparateReasoningAndRequireDone(t *testing.T) {
-	t.Run("reasoning and answer are separate until terminal marker", func(t *testing.T) {
+	t.Run("only explicit progress summaries are separated from the final answer", func(t *testing.T) {
 		body := io.NopCloser(strings.NewReader(
-			"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"I will check the claim.\"}}]}\n\n" +
+			"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"PRIVATE RAW CHAIN OF THOUGHT\"}}]}\n\n" +
+				"data: {\"choices\":[{\"delta\":{\"reasoning_summary\":\"Checking the source evidence.\"}}]}\n\n" +
+				"data: {\"choices\":[{\"delta\":{\"reasoning_details\":[{\"type\":\"reasoning_summary\",\"summary\":\"One concise progress update.\"},{\"type\":\"reasoning_summary\",\"summary\":\"A follow-up update.\"},{\"type\":\"analysis\",\"summary\":\"PRIVATE UNLABELLED DETAIL\"}]}}]}\n\n" +
 				"data: {\"choices\":[{\"delta\":{\"content\":\"The claim is supported.\"}}]}\n\n" +
 				"data: [DONE]\n\n",
 		))
@@ -271,14 +266,20 @@ func TestOpenAIStreamEventsSeparateReasoningAndRequireDone(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StreamEvents() error = %v, want nil", err)
 		}
-		if len(events) != 2 {
-			t.Fatalf("got %d events, want 2: %#v", len(events), events)
+		if len(events) != 3 {
+			t.Fatalf("got %d events, want two safe summaries and one answer: %#v", len(events), events)
 		}
-		if events[0].Type != "reasoning" || events[0].Text != "I will check the claim." {
-			t.Fatalf("first event = %#v, want separate reasoning", events[0])
+		if events[0].Type != "reasoning_summary" || events[0].Text != "Checking the source evidence." {
+			t.Fatalf("first event = %#v, want explicit reasoning_summary", events[0])
 		}
-		if events[1].Type != "delta" || events[1].Text != "The claim is supported." {
-			t.Fatalf("second event = %#v, want answer delta", events[1])
+		if events[1].Type != "reasoning_summary" || events[1].Text != "One concise progress update. A follow-up update." {
+			t.Fatalf("second event = %#v, want typed summary detail", events[1])
+		}
+		if events[2].Type != "delta" || events[2].Text != "The claim is supported." {
+			t.Fatalf("third event = %#v, want answer delta", events[2])
+		}
+		if strings.Contains(fmt.Sprint(events), "PRIVATE RAW CHAIN OF THOUGHT") || strings.Contains(fmt.Sprint(events), "PRIVATE UNLABELLED DETAIL") {
+			t.Fatalf("raw model reasoning leaked through stream events: %#v", events)
 		}
 	})
 
