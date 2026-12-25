@@ -57,12 +57,13 @@ type Server struct {
 	requestErrorCount uint64
 	totalRequestNanos uint64
 	lastRequestAt     time.Time
-	sendDesktopNotification	func(context.Context, string, string) error
+	sendDesktopNotification           func(context.Context, string, string) error
+	sendDesktopNotificationWithAction func(context.Context, string, string, string) error
 }
 
 // New creates an HTTP adapter over the existing Application service.
 func New(app *application.Service, opts Options) *Server {
-	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send}
+	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send, sendDesktopNotificationWithAction: desktopnotify.SendWithAction}
 }
 
 // Address returns the configured loopback address.
