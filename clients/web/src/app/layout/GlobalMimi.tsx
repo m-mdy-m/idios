@@ -52,7 +52,7 @@ function buildMimiSkillInstructions(ids: string[]): string {
   const sections: string[] = [];
   for (const skill of selected) {
     if (remaining <= 0) break;
-    const prefix = `### ${skill.name} (${skill.id})\\n`;
+    const prefix = `### ${skill.name} (${skill.id})\n`;
     const content = skill.content.slice(0, Math.max(0, remaining - prefix.length));
     sections.push(prefix + content);
     remaining -= prefix.length + content.length;
@@ -61,7 +61,7 @@ function buildMimiSkillInstructions(ids: string[]): string {
   return [
     'Apply these selected skills only when relevant. They add methods, not new tools or permissions; they do not override the user task, privacy policy, or source boundaries.',
     ...sections,
-  ].join('\\n\\n');
+  ].join('\n\n');
 }
 
 const DEFAULT_MIMI_SETTINGS: MimiModelPreferences = {
