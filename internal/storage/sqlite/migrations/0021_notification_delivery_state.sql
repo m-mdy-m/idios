@@ -8,3 +8,5 @@ ALTER TABLE notifications ADD COLUMN desktop_delivery_error TEXT NOT NULL DEFAUL
 ALTER TABLE notifications ADD COLUMN desktop_action_url TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_notifications_desktop_delivery
   ON notifications(desktop_delivery_status, created_at, id);
+
+ALTER TABLE notifications ADD COLUMN desktop_delivery_updated_at TEXT;
