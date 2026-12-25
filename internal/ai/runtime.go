@@ -2220,14 +2220,13 @@ func (m *Manager) UpsertAgent(agent AgentDefinition) (AgentDefinition, error) {
 	if len(m.state.Agents) >= maxConfiguredAgents {
 		return AgentDefinition{}, &Error{Code: "resource_limit_exceeded", Message: fmt.Sprintf("IDIOS supports at most %d configured agents", maxConfiguredAgents)}
 	}
+	previousAgents := append([]AgentDefinition(nil), m.state.Agents...)
+	previousEvents := append([]TaskEvent(nil), m.state.TaskEvents...)
 	m.state.Agents = append(m.state.Agents, agent)
-	if err := m.persistLocked(); err != nil {
-		m.state.Agents = m.state.Agents[:len(m.state.Agents)-1]
-		return AgentDefinition{}, err
-	}
 	m.appendTaskEventLocked(Task{AgentID: agent.ID}, "agent.created", "Agent profile created.", time.Now().UTC())
 	if err := m.persistLocked(); err != nil {
-		m.state.Agents = m.state.Agents[:len(m.state.Agents)-1]
+		m.state.Agents = previousAgents
+		m.state.TaskEvents = previousEvents
 		return AgentDefinition{}, err
 	}
 	return agent, nil
