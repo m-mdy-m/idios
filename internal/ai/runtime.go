@@ -1384,9 +1384,21 @@ func (m *Manager) Stream(ctx context.Context, req GenerateRequest, emit func(Str
 	if err := emit(StreamEvent{Type: "start", ProviderID: cfg.ID, Model: model}); err != nil {
 		return err
 	}
-	err = provider.Stream(child, req, func(chunk string) error {
-		return emit(StreamEvent{Type: "delta", Text: chunk, ProviderID: cfg.ID, Model: model})
-	})
+	if eventStreamer, ok := provider.(interface {
+		StreamEvents(context.Context, GenerateRequest, func(ProviderStreamEvent) error) error
+	}); ok {
+		err = eventStreamer.StreamEvents(child, req, func(chunk ProviderStreamEvent) error {
+			if chunk.Type != "delta" && chunk.Type != "reasoning" {
+				return nil
+			}
+			return emit(StreamEvent{Type: chunk.Type, Text: chunk.Text, ProviderID: cfg.ID, Model: model})
+		})
+	} else {
+		// Third-party/custom adapters keep their original text-only contract.
+		err = provider.Stream(child, req, func(chunk string) error {
+			return emit(StreamEvent{Type: "delta", Text: chunk, ProviderID: cfg.ID, Model: model})
+		})
+	}
 	if err != nil {
 		return err
 	}

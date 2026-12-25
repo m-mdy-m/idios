@@ -142,6 +142,14 @@ type StreamEvent struct {
 	Error      *Error `json:"error,omitempty"`
 }
 
+// ProviderStreamEvent preserves provider-native content and reasoning channels.
+// Custom adapters that only implement Provider.Stream remain compatible; the
+// runtime wraps their text chunks as ordinary content deltas.
+type ProviderStreamEvent struct {
+	Type string
+	Text string
+}
+
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
