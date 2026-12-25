@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -63,6 +64,96 @@ func TestRootRejectsSymlinkEscape(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	for _, entry := range entries {
 		if entry.Name == "escape" && entry.Directory { t.Fatal("symlink was exposed as a directory") }
+	}
+}
+
+func TestRootAllowsSafeProjectMetadata(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		".gitignore": "dist/\n",
+		".editorconfig": "root = true\n",
+		".github/workflows/ci.yml": "name: CI\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	entries, err := root.List(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	visible := map[string]bool{}
+	for _, entry := range entries {
+		visible[entry.Name] = true
+	}
+	if !visible[".gitignore"] || !visible[".editorconfig"] || !visible[".github"] {
+		t.Fatalf("safe project metadata missing from listing: %#v", entries)
+	}
+	if _, err := root.Read(".github/workflows/ci.yml"); err != nil {
+		t.Fatalf("read safe workflow metadata: %v", err)
+	}
+}
+
+func TestOpenCanonicalRejectsRootReplacement(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory symlink replacement requires elevated developer-mode permissions on some Windows hosts")
+	}
+	base := t.TempDir()
+	original := filepath.Join(base, "workspace")
+	replacement := filepath.Join(base, "replacement")
+	moved := filepath.Join(base, "workspace-original")
+	if err := os.Mkdir(original, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(replacement, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := Open(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical := root.Path()
+	_ = root.Close()
+
+	if err := os.Rename(original, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(replacement, original); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenCanonical(canonical); !errors.Is(err, ErrInvalidRoot) {
+		t.Fatalf("OpenCanonical after root replacement error = %v, want ErrInvalidRoot", err)
+	}
+}
+
+func TestRootListCapsVisibleEntries(t *testing.T) {
+	dir := t.TempDir()
+	for index := 0; index < MaxDirectoryEntries+40; index++ {
+		name := filepath.Join(dir, fmt.Sprintf("file-%04d.md", index))
+		if err := os.WriteFile(name, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	entries, err := root.List(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != MaxDirectoryEntries {
+		t.Fatalf("listed %d entries, want cap %d", len(entries), MaxDirectoryEntries)
 	}
 }
 
