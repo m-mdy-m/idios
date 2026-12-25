@@ -97,22 +97,25 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
   }
 
   const refreshedModels = new Map<string, typeof status.models>();
-  const defaultRef = (status.default_model || '').trim();
-  const separator = defaultRef.indexOf('/');
-  if (separator > 0) {
-    const providerID = defaultRef.slice(0, separator);
-    const modelID = defaultRef.slice(separator + 1);
+  const routeRefs = [...new Set([
+    status.resource_limits.task_models?.chat,
+    status.default_model,
+  ].map((value) => (value || '').trim()).filter(Boolean))];
+  for (const routeRef of routeRefs) {
+    const separator = routeRef.indexOf('/');
+    if (separator <= 0 || separator === routeRef.length - 1) continue;
+    const providerID = routeRef.slice(0, separator);
+    const modelID = routeRef.slice(separator + 1);
     const provider = providers.find((item) => item.id === providerID);
-    if (provider) {
-      try {
-        const refreshed = await api.refreshAIModels(providerID);
-        refreshedModels.set(providerID, refreshed.models);
-        const model = refreshed.models.find((item) => item.id === modelID && item.availability !== 'unavailable' && item.availability !== 'blocked');
-        if (model) return { provider_id: providerID, model: modelID };
-      } catch {
-        refreshedModels.set(providerID, []);
-        // Continue to other configured providers; never trust a stale default blindly.
-      }
+    if (!provider) continue;
+    try {
+      const refreshed = await api.refreshAIModels(providerID);
+      refreshedModels.set(providerID, refreshed.models);
+      const model = refreshed.models.find((item) => item.id === modelID && item.availability !== 'unavailable' && item.availability !== 'blocked');
+      if (model) return { provider_id: providerID, model: modelID };
+    } catch {
+      refreshedModels.set(providerID, []);
+      // Continue to other configured providers; never trust a stale default blindly.
     }
   }
 
@@ -281,6 +284,7 @@ export function GlobalMimi() {
       const route = await resolveMimiModelRoute();
       const response = await api.aiChat({
         ...route,
+        task: 'chat',
         privacy_sensitive: true,
         reasoning_effort: 'medium',
         max_tokens: 1400,
