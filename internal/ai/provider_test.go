@@ -258,9 +258,9 @@ func newOpenAIStreamTestProvider(body io.ReadCloser) *openAIProvider {
 func TestOpenAIStreamEventsSeparateReasoningAndRequireDone(t *testing.T) {
 	t.Run("reasoning and answer are separate until terminal marker", func(t *testing.T) {
 		body := io.NopCloser(strings.NewReader(
-			"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"I will check the claim.\"}}]}\\n\\n" +
-				"data: {\"choices\":[{\"delta\":{\"content\":\"The claim is supported.\"}}]}\\n\\n" +
-				"data: [DONE]\\n\\n",
+			"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"I will check the claim.\"}}]}\n\n" +
+				"data: {\"choices\":[{\"delta\":{\"content\":\"The claim is supported.\"}}]}\n\n" +
+				"data: [DONE]\n\n",
 		))
 		provider := newOpenAIStreamTestProvider(body)
 		var events []ProviderStreamEvent
@@ -284,7 +284,7 @@ func TestOpenAIStreamEventsSeparateReasoningAndRequireDone(t *testing.T) {
 
 	t.Run("truncated stream without done marker is rejected", func(t *testing.T) {
 		body := io.NopCloser(strings.NewReader(
-			"data: {\"choices\":[{\"delta\":{\"content\":\"Partial answer\"}}]}\\n\\n",
+			"data: {\"choices\":[{\"delta\":{\"content\":\"Partial answer\"}}]}\n\n",
 		))
 		provider := newOpenAIStreamTestProvider(body)
 		err := provider.StreamEvents(context.Background(), GenerateRequest{Model: "test-model"}, func(ProviderStreamEvent) error {
