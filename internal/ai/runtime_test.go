@@ -748,6 +748,30 @@ func TestDiscussionValidationCanRetainSafeCompleteAnswerWithMissingCitationWarni
 	}
 }
 
+func TestDiscussionCitationWarningSurvivesASeparateEvidenceLimitation(t *testing.T) {
+	allowed := map[string]bool{"page-20": true}
+	passages := []ContextPassage{{ID: "page-20", Page: 20, Text: "The passage discusses a theory of justice."}}
+	mixed := "The passage discusses justice through a hypothetical social contract, though one page is not enough to assess the whole book."
+	if !discussionAnswerNeedsCitation(mixed) {
+		t.Fatal("a transparent limitation hid the separate factual claim about the passage")
+	}
+	if got := ensureRequiredDiscussionSourceMarker(mixed, passages, "tutor", false); got != mixed {
+		t.Fatalf("a mixed claim/limitation should remain uncited so its missing citation stays visible: %q", got)
+	}
+	warnings := discussionQualityWarnings(mixed, allowed, passages, nil, "tutor", false)
+	if !strings.Contains(strings.Join(warnings, "\n"), "lacks an exact source marker") {
+		t.Fatalf("mixed factual claim did not receive a citation warning: %#v", warnings)
+	}
+	limitation := "I cannot verify that claim from the supplied page."
+	if discussionAnswerNeedsCitation(limitation) {
+		t.Fatal("a pure limitation statement should not require a citation")
+	}
+	warnings = discussionQualityWarnings(limitation, allowed, passages, nil, "tutor", false)
+	if strings.Contains(strings.Join(warnings, "\n"), "lacks an exact source marker") {
+		t.Fatalf("pure limitation received an unnecessary citation warning: %#v", warnings)
+	}
+}
+
 func TestBookDiscussionKeepsRepairedUncitedContributionWithWarning(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
