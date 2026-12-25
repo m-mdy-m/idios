@@ -41,9 +41,13 @@ func (s *Server) replaceMimiWorkspace(next config.MimiWorkspaceConfig, candidate
 		return err
 	}
 	previous := s.mimiWorkspaceRoot
+	previousGrantID := s.cfg.Mimi.GrantID
 	s.mimiWorkspaceRoot = candidate
 	s.cfg = cfg
 	s.mu.Unlock()
+	if previousGrantID != next.GrantID {
+		s.invalidateMimiWorkspaceBrokerSessionsLocked(previousGrantID)
+	}
 	s.mimiWorkspaceMu.Unlock()
 
 	if previous != nil && previous != candidate {
