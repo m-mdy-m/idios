@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -383,6 +384,12 @@ func (r *Root) Read(relative string) (File, error) {
 	if r == nil || r.root == nil {
 		return File{}, ErrInvalidRoot
 	}
+	// A directly selected credential or key file is an unsupported file type,
+	// while a path that traverses a blocked directory remains a path violation.
+	trimmed := strings.TrimSpace(relative)
+	if !strings.ContainsAny(trimmed, `/\\`) && blockedName(trimmed) {
+		return File{}, ErrNotText
+	}
 	clean, err := cleanRelativePath(relative, false)
 	if err != nil {
 		return File{}, err
@@ -485,81 +492,96 @@ func (r *Root) Search(ctx context.Context, query string) (SearchReport, error) {
 			_ = directoryRoot.Close()
 			continue
 		}
-		for scanned := 0; scanned < MaxDirectoryScanEntries; {
-			if err := ctx.Err(); err != nil {
-				_ = directory.Close()
-				_ = directoryRoot.Close()
-				return report, err
+		// Read a bounded number of entries, then sort them before traversing.
+		// os.File.ReadDir returns filesystem enumeration order, which differs
+		// across platforms and otherwise makes search results nondeterministic.
+		entries := make([]os.DirEntry, 0, 128)
+		for len(entries) < MaxDirectoryScanEntries {
+			remaining := MaxDirectoryScanEntries - len(entries)
+			batchSize := 128
+			if remaining < batchSize {
+				batchSize = remaining
 			}
-			batch, readErr := directory.ReadDir(128)
-			for _, item := range batch {
-				scanned++
-				name := item.Name()
-				if (strings.HasPrefix(name, ".") && !allowedHiddenName(name)) || blockedName(name) {
-					continue
-				}
-				// Stat through the pinned directory root to preserve its path
-				// boundary and reject a symlink introduced after ReadDir.
-				info, infoErr := directoryRoot.Lstat(name)
-				if infoErr != nil || info.Mode()&os.ModeSymlink != 0 {
-					continue
-				}
-				relative := name
-				if current.path != "." {
-					relative = filepath.ToSlash(filepath.Join(current.path, name))
-				}
-				if info.IsDir() {
-					if current.depth < MaxSearchDepth && len(queue)+directoriesScanned < MaxSearchDirectories {
-						queue = append(queue, searchDirectory{path: relative, depth: current.depth + 1})
-					} else if current.depth < MaxSearchDepth {
-						report.Truncated = true
-					}
-					continue
-				}
-				if !info.Mode().IsRegular() || !textFile(name) {
-					continue
-				}
-				if info.Size() > MaxSearchFileBytes || totalBytes+int(info.Size()) > MaxSearchTotalBytes {
-					report.Truncated = true
-					continue
-				}
-				file, readErr := r.Read(relative)
-				if readErr != nil {
-					continue
-				}
-				report.FilesScanned++
-				totalBytes += len(file.Content)
-				lines := strings.Split(file.Content, "\n")
-				for lineNumber, line := range lines {
-					if !strings.Contains(strings.ToLower(line), needle) {
-						continue
-					}
-					snippet := strings.TrimSpace(line)
-					if len(snippet) > 240 {
-						snippet = snippet[:237] + "..."
-					}
-					report.Results = append(report.Results, SearchResult{
-						Path: file.Path, Line: lineNumber + 1, Snippet: snippet,
-					})
-					if len(report.Results) >= MaxSearchResults {
-						report.Truncated = true
-						break
-					}
-				}
-				if report.FilesScanned >= MaxSearchFiles || totalBytes >= MaxSearchTotalBytes {
-					report.Truncated = true
-					break
-				}
-			}
-			if len(report.Results) >= MaxSearchResults || report.FilesScanned >= MaxSearchFiles || totalBytes >= MaxSearchTotalBytes {
-				break
-			}
+			batch, readErr := directory.ReadDir(batchSize)
+			entries = append(entries, batch...)
 			if readErr != nil {
 				if !errors.Is(readErr, io.EOF) {
 					_ = directory.Close()
 					_ = directoryRoot.Close()
 					return report, fmt.Errorf("search workspace directory: %w", readErr)
 				}
+				break
+			}
+			if len(batch) == 0 {
+				break
+			}
+		}
+		if len(entries) == MaxDirectoryScanEntries {
+			report.Truncated = true
+		}
+		sort.Slice(entries, func(i, j int) bool {
+			return entries[i].Name() < entries[j].Name()
+		})
+		for _, item := range entries {
+			if err := ctx.Err(); err != nil {
+				_ = directory.Close()
+				_ = directoryRoot.Close()
+				return report, err
+			}
+			name := item.Name()
+			if (strings.HasPrefix(name, ".") && !allowedHiddenName(name)) || blockedName(name) {
+				continue
+			}
+			// Stat through the pinned directory root to preserve its path
+			// boundary and reject a symlink introduced after ReadDir.
+			info, infoErr := directoryRoot.Lstat(name)
+			if infoErr != nil || info.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+			relative := name
+			if current.path != "." {
+				relative = filepath.ToSlash(filepath.Join(current.path, name))
+			}
+			if info.IsDir() {
+				if current.depth < MaxSearchDepth && len(queue)+directoriesScanned < MaxSearchDirectories {
+					queue = append(queue, searchDirectory{path: relative, depth: current.depth + 1})
+				} else if current.depth < MaxSearchDepth {
+					report.Truncated = true
+				}
+				continue
+			}
+			if !info.Mode().IsRegular() || !textFile(name) {
+				continue
+			}
+			if info.Size() > MaxSearchFileBytes || totalBytes+int(info.Size()) > MaxSearchTotalBytes {
+				report.Truncated = true
+				continue
+			}
+			file, readErr := r.Read(relative)
+			if readErr != nil {
+				continue
+			}
+			report.FilesScanned++
+			totalBytes += len(file.Content)
+			lines := strings.Split(file.Content, "\n")
+			for lineNumber, line := range lines {
+				if !strings.Contains(strings.ToLower(line), needle) {
+					continue
+				}
+				snippet := strings.TrimSpace(line)
+				if len(snippet) > 240 {
+					snippet = snippet[:237] + "..."
+				}
+				report.Results = append(report.Results, SearchResult{
+					Path: file.Path, Line: lineNumber + 1, Snippet: snippet,
+				})
+				if len(report.Results) >= MaxSearchResults {
+					report.Truncated = true
+					break
+				}
+			}
+			if len(report.Results) >= MaxSearchResults || report.FilesScanned >= MaxSearchFiles || totalBytes >= MaxSearchTotalBytes {
+				report.Truncated = true
 				break
 			}
 		}
