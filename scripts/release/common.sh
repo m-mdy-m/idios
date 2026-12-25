@@ -66,7 +66,7 @@ idios_build_binary() {
   (cd "$IDIOS_RELEASE_ROOT" && go build -tags=embed_web -trimpath \
     -ldflags="$ldflags -X idios/clients/cli.Version=$version -X idios/internal/updater.Version=$version" \
     -o "dist/idios${suffix}" ./cmd/idios)
-  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go mod download all && GOTOOLCHAIN=auto go build -tags=production -trimpath \
+  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go mod tidy && GOTOOLCHAIN=auto go build -tags=production -trimpath \
     -ldflags="$ldflags -X main.appVersion=$version" \
     -o "$IDIOS_RELEASE_ROOT/dist/idios-desktop${suffix}" .)
 }
@@ -106,7 +106,7 @@ idios_verify_target() {
   # The desktop shell is a separate Go module. Resolve its own checksum graph
   # before running tests; the root module's go mod download does not populate
   # the nested module's go.sum (notably the Wails v3 module checksum).
-  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go mod download all && GOTOOLCHAIN=auto go test ./...)
+  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go mod tidy && GOTOOLCHAIN=auto go test ./...)
   idios_build_binary "$target"
   local suffix=""
   [[ "$target" == windows-* ]] && suffix='.exe'
