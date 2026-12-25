@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -49,6 +50,17 @@ type Root struct {
 }
 
 func Open(path string) (*Root, error) {
+	return openRoot(path, false)
+}
+
+// OpenCanonical refuses a configured root whose directory or any path component
+// has since been replaced by a symlink. It is used on every request after the
+// initial user grant has stored the canonical path.
+func OpenCanonical(path string) (*Root, error) {
+	return openRoot(path, true)
+}
+
+func openRoot(path string, requireCanonical bool) (*Root, error) {
 	path = strings.TrimSpace(path)
 	if path == "" || !filepath.IsAbs(path) {
 		return nil, ErrInvalidRoot
@@ -61,6 +73,9 @@ func Open(path string) (*Root, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRoot, err)
 	}
+	if requireCanonical && !samePath(absolute, canonical) {
+		return nil, fmt.Errorf("%w: configured workspace root changed", ErrInvalidRoot)
+	}
 	info, err := os.Stat(canonical)
 	if err != nil || !info.IsDir() {
 		return nil, ErrInvalidRoot
@@ -70,6 +85,15 @@ func Open(path string) (*Root, error) {
 		return nil, fmt.Errorf("open authorized workspace: %w", err)
 	}
 	return &Root{path: canonical, root: root}, nil
+}
+
+func samePath(a, b string) bool {
+	a = filepath.Clean(a)
+	b = filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 func (r *Root) Path() string { return r.path }
@@ -97,11 +121,21 @@ func cleanRelativePath(value string, allowRoot bool) (string, error) {
 		return "", ErrPathRejected
 	}
 	for _, part := range strings.Split(filepath.ToSlash(value), "/") {
-		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, ".") || blockedName(part) {
+		if part == "" || part == "." || part == ".." || (strings.HasPrefix(part, ".") && !allowedHiddenName(part)) || blockedName(part) {
 			return "", ErrPathRejected
 		}
 	}
 	return value, nil
+}
+
+func allowedHiddenName(name string) bool {
+	switch strings.ToLower(name) {
+	case ".github", ".vscode", ".idea", ".gitignore", ".gitattributes",
+		".gitmodules", ".editorconfig", ".dockerignore", ".mailmap":
+		return true
+	default:
+		return false
+	}
 }
 
 func blockedName(name string) bool {
@@ -122,6 +156,12 @@ func blockedName(name string) bool {
 }
 
 func textFile(name string) bool {
+	base := strings.ToLower(filepath.Base(name))
+	switch base {
+	case "dockerfile", "containerfile", "makefile", "justfile", "cmakelists.txt",
+		".gitignore", ".gitattributes", ".gitmodules", ".editorconfig", ".dockerignore", ".mailmap":
+		return true
+	}
 	ext := strings.ToLower(filepath.Ext(name))
 	switch ext {
 	case ".md", ".mdx", ".txt", ".rst", ".adoc", ".go", ".mod", ".sum", ".rs",
@@ -152,7 +192,7 @@ func (r *Root) List(relative string) ([]Entry, error) {
 	result := make([]Entry, 0, min(len(directories), MaxDirectoryEntries))
 	for _, item := range directories {
 		name := item.Name()
-		if strings.HasPrefix(name, ".") || blockedName(name) {
+		if (strings.HasPrefix(name, ".") && !allowedHiddenName(name)) || blockedName(name) {
 			continue
 		}
 		info, infoErr := item.Info()
