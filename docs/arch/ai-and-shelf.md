@@ -54,3 +54,16 @@ The Shelf assistant treats a model action envelope as a proposal, not a complete
 ## Skills and structured output
 
 Reading skills provide instructions and verification rules. Static checks can validate skill metadata and evaluation fixtures; they do not prove that every model will follow the instructions. Structured-output requests must still be parsed and validated by the caller before being trusted.
+
+
+## Global Mimi companion
+
+Global Mimi is mounted at the application root and remains separate from the page-aware Shelf reader companion. Its browser-local conversation history, attachments, model preferences, and selected skill IDs use distinct local-storage keys; they are not silently synchronized to a cloud service.
+
+The chat path uses the shared `POST /api/ai/chat/stream` endpoint. The Go runtime emits typed stream events. Built-in OpenAI-compatible and Ollama providers can expose a separate reasoning channel where their upstream APIs provide it; ordinary text-only/custom provider adapters remain compatible and emit content deltas only. The Web client preserves event order, stores reasoning separately from the visible answer, and keeps partial output when a request is cancelled or interrupted. Reasoning availability is provider-dependent and must not be inferred from the model name alone.
+
+Global Mimi's provider/model preference is independent of the general AI Runtime default. Its requests remain `privacy_sensitive`; therefore the server's Cloud-first, Local-first, and Offline-only policy still controls whether the selected route may execute. The companion may test a provider or refresh one catalogue, but provider connectivity is not a browser/search capability. No general web-search tool is exposed by Global Mimi.
+
+The companion reads registered skills from the public `features/reading-skills` entry point. User selections are browser-local, the core reliability skill is mandatory, and only a bounded set of selected instructions is added to the system prompt. Skills are declarative prompt instructions: they are not executable plugins and do not grant any runtime capability.
+
+Workspace knowledge discovery composes the existing module-specific, read-only context adapters into a bounded cross-workspace inventory. Listing a source does not load its content. The user must explicitly select it; the client then fetches the selected source, bounds the combined snapshot, and passes it with provenance labels. This path does not grant write operations or automatic access to every workspace record.
