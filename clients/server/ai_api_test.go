@@ -1,20 +1,20 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"time"
-	"context"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"idios/internal/ai"
-	"idios/internal/storage/sqlite"
 	"idios/internal/domain"
+	"idios/internal/storage/sqlite"
 )
 
 func TestAIRuntimeStatusAndProviderSecretsStayPrivate(t *testing.T) {
