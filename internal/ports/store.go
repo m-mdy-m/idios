@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"io"
 	"idios/internal/domain"
 	"time"
 )
@@ -174,9 +175,11 @@ type NotificationStore interface {
 	CreateNotification(context.Context, string, string, string) (domain.Notification, error)
 	QueueDesktopNotification(context.Context, string, string) error
 	ListDesktopNotificationsPending(context.Context, int) ([]domain.Notification, error)
+	ListDesktopNotificationsPendingAt(context.Context, int, time.Time) ([]domain.Notification, error)
 	BeginDesktopNotificationDelivery(context.Context, string, time.Time) error
 	CompleteDesktopNotificationDelivery(context.Context, string, time.Time) error
 	FailDesktopNotificationDelivery(context.Context, string, string, time.Time) error
+	RetryDesktopNotificationDelivery(context.Context, string, time.Time) error
 	DeleteNotification(context.Context, string) error
 	MarkNotificationsRead(context.Context) error
 }
@@ -215,8 +218,13 @@ type SchedulerLeaseStore interface {
 	ReleaseSchedulerLease(context.Context, string, string) error
 }
 
+type WorkspaceBackupStore interface {
+	CreateWorkspaceBackup(context.Context) (io.ReadCloser, int64, error)
+}
+
 type Store interface {
 	CoreStore
+	WorkspaceBackupStore
 	RepositoryHubStore
 	RepositoryStore
 	ProjectStore
