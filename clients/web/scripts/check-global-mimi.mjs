@@ -37,7 +37,11 @@ for (const method of [
   'api.shelfAnnotations',
   'api.shelfBookNotes',
   'api.shelfBookAsks',
+  'api.shelfAsks',
+  'api.shelfGraph',
   'api.repositoryFiles',
+  'localRepositoryFileSources',
+  'connectedRepositoryFileSources',
   'api.hubRepositories',
   'api.hubTree',
   'api.hubFile',
@@ -59,5 +63,8 @@ for (const forbidden of ['api.saveRepositoryFile', 'api.saveHubFile', 'api.delet
 
 assert.ok(context.includes('Read-only snapshot') || context.includes('Read-only provider snapshot'), 'repository context must disclose read-only boundaries');
 assert.ok(context.includes('pdfPageText'), 'Shelf context must state that PDF page text is not silently attached');
+assert.ok(context.includes('visitedDirectories < 24') && context.includes('depth < 3'), 'connected repository traversal must be bounded');
+assert.ok(context.includes("repository.capabilities.includes('code.read')"), 'remote file context must respect explicit provider read capability');
+assert.ok(companion.includes('visibleContextSources') && companion.includes('Filter files, notes, issues'), 'large context source lists must be searchable');
 
-console.log('PASS: global Mimi is available on every route; workspace context is explicit, bounded, removable, and read-only.');
+console.log('PASS: global Mimi is mounted at the application root; selected workspace context is explicit, bounded, searchable, removable, read-only, and capability-checked.');
