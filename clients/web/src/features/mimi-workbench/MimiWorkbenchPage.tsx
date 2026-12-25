@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
-  ArrowUp, BookOpen, Check, ChevronRight, FileCode2, FileText,
+  ArrowUp, BookOpen, ChevronRight, FileCode2, FileText,
   Folder, FolderOpen, HardDrive, LockKeyhole, RefreshCw, Search, ShieldCheck,
   Unplug, X,
 } from 'lucide-react';
