@@ -48,7 +48,7 @@ export function validateCustomMimiSkillDraft(value: unknown):
   }
   const item = value as Record<string, unknown>;
   const name = cleanText(item.name, MAX_CUSTOM_MIMI_SKILL_NAME).replace(/\s+/g, ' ');
-  const description = cleanText(item.description, MAX_CUSTOM_MIMI_SKILL_DESCRIPTION).replace(/\\s+/g, ' ');
+  const description = cleanText(item.description, MAX_CUSTOM_MIMI_SKILL_DESCRIPTION).replace(/\s+/g, ' ');
   const content = cleanText(item.content, MAX_CUSTOM_MIMI_SKILL_CONTENT);
   if (!name) return { ok: false, error: 'A skill name is required.' };
   if (!content) return { ok: false, error: 'Skill instructions cannot be empty.' };
