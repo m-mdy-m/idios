@@ -24,12 +24,18 @@ function readAttachedContexts(): AttachedContext[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem('idios.mimi.global-context.v1') ?? '[]');
     if (!Array.isArray(value)) return [];
-    return value.filter((item): item is AttachedContext => Boolean(item && typeof item === 'object'
+    const valid = value.filter((item): item is AttachedContext => Boolean(item && typeof item === 'object'
       && typeof (item as AttachedContext).id === 'string'
       && typeof (item as AttachedContext).label === 'string'
       && typeof (item as AttachedContext).content === 'string'))
       .slice(0, MAX_ATTACHED_CONTEXTS)
-      .map((item) => ({ ...item, content: item.content.slice(0, MAX_ATTACHED_CONTEXT_CHARACTERS) }));
+      .slice(0, MAX_ATTACHED_CONTEXTS);
+    let remaining = MAX_ATTACHED_CONTEXT_CHARACTERS;
+    return valid.map((item) => {
+      const content = item.content.slice(0, remaining);
+      remaining = Math.max(0, remaining - content.length);
+      return { ...item, content };
+    }).filter((item) => item.content.length > 0);
   } catch { return []; }
 }
 
@@ -125,6 +131,7 @@ export function GlobalMimi() {
   const [attachedContexts, setAttachedContexts] = useState<AttachedContext[]>(readAttachedContexts);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const activeModule = useMemo(() => moduleLabel(location.pathname), [location.pathname]);
+  // The PDF reader already hosts the page-aware Mimi companion. Avoid rendering a second floating Mimi there.
 
   useEffect(() => {
     try { localStorage.setItem('idios.mimi.global-context.v1', JSON.stringify(attachedContexts.slice(0, MAX_ATTACHED_CONTEXTS))); }
@@ -234,6 +241,8 @@ export function GlobalMimi() {
     }
   }
 
+  if (/^\\/shelf\\/[^/]+\\/read$/.test(location.pathname)) return null;
+
   return <div className="global-mimi">
     {open ? <section className="global-mimi__panel" role="dialog" aria-modal="false" aria-label="Mimi assistant">
       <header className="global-mimi__header">
@@ -261,10 +270,10 @@ export function GlobalMimi() {
         </span>)}
       </div>}
       {showContextPicker && <section className="global-mimi__context-picker" aria-label="Choose workspace context">
-        <div className="global-mimi__context-picker-heading"><strong>Attach from {activeModule}</strong><small>Choose only the records Mimi may read.</small></div>
+        <div className="global-mimi__context-picker-heading"><strong>Attach from {activeModule}</strong><small>Choose up to six records Mimi may read.</small></div>
         <div className="global-mimi__context-list">
           {contextSources.map((item) => <label key={item.id} className="global-mimi__context-option">
-            <input type="checkbox" checked={selectedContextIDs.includes(item.id)} onChange={(event) => setSelectedContextIDs((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))} />
+            <input type="checkbox" checked={selectedContextIDs.includes(item.id)} disabled={attachedContexts.some((entry) => entry.id === item.id) || (!selectedContextIDs.includes(item.id) && selectedContextIDs.length >= Math.max(0, MAX_ATTACHED_CONTEXTS - attachedContexts.length))} onChange={(event) => setSelectedContextIDs((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))} />
             <span><strong>{item.label}</strong><small>{item.summary}</small></span>
           </label>)}
           {!loadingContextSources && !contextSources.length && <p className="global-mimi__context-empty">No attachable records were found in this section.</p>}
