@@ -6,7 +6,7 @@ import { AppShell } from '@/app/layout/AppShell';
 import { GlobalMimi } from '@/app/layout/GlobalMimi';
 import { ActivityPage } from '@/features/activity';
 import { AgentsPage } from '@/features/agents';
-import { MimiWorkbenchPage } from '@/features/mimi-workbench/MimiWorkbenchPage';
+import { MimiWorkbenchPage } from '@/features/mimi-workbench';
 import { CommandsPage } from '@/features/commands';
 import { ConceptsPage } from '@/features/concepts';
 import { DashboardPage } from '@/features/dashboard';
