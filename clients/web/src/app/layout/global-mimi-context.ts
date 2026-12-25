@@ -136,7 +136,15 @@ async function connectedRepositorySource(repository: HubRepository): Promise<Mim
     [repository.provider, repository.default_branch || 'default branch unknown', repository.language, repository.visibility].filter(Boolean).join(' · '),
     async () => {
       const branch = repository.default_branch || 'main';
-      if (!repository.capabilities.includes('code.read')) return { repository, branch, note: 'This provider connection does not grant code.read access.' };
+      if (!repository.capabilities.includes('code.read')) {
+        return {
+          repository: {
+            id: repository.id, full_path: repository.full_path, provider: repository.provider,
+            visibility: repository.visibility, language: repository.language, default_branch: branch,
+          },
+          note: 'This provider connection does not grant code.read access. No repository files were read.',
+        };
+      }
       const firstPage = await api.hubTree(repository.id, branch, '', '', 1);
       const tree = [...firstPage.items];
       let page = firstPage;
@@ -144,22 +152,15 @@ async function connectedRepositorySource(repository: HubRepository): Promise<Mim
         page = await api.hubTree(repository.id, branch, '', '', page.page + 1);
         tree.push(...page.items);
       }
-      const candidates = repository.capabilities.includes('code.read')
-        ? tree.filter((item) => item.type === 'blob' && item.size >= 0 && item.size <= 48000).slice(0, 6)
-        : [];
-      const results = await Promise.allSettled(candidates.map((file) => api.hubFile(repository.id, file.path, branch)));
-      const files = results.map((result, index) => {
-        if (result.status !== 'fulfilled') return { path: candidates[index].path, unavailable: 'Could not load this file through the connected provider API.' };
-        if (result.value.encoding === 'base64') return { path: result.value.path, unavailable: 'Binary/base64 content is omitted.' };
-        return { path: result.value.path, size: result.value.size, content: result.value.content.slice(0, 2200) };
-      });
       return {
-        repository,
+        repository: {
+          id: repository.id, full_path: repository.full_path, provider: repository.provider,
+          visibility: repository.visibility, language: repository.language, default_branch: branch,
+        },
         branch,
         tree: tree.map(({ path, type, size }) => ({ path, type, size })),
         hasMoreTreeEntries: page.has_more,
-        files,
-        note: 'Read-only provider snapshot. At most four pages of root entries and six small text files are included. Deeper folders are not traversed automatically.',
+        note: 'Metadata-only provider snapshot. File contents are never fetched from the repository overview; open the repository and explicitly select individual files to attach their contents.',
       };
     });
 }
