@@ -80,3 +80,21 @@ func TestPlanRemindersOnlyDeliverForDatesWithPlans(t *testing.T) {
 		t.Fatalf("notifications = %+v, err=%v; want none", notifications, err)
 	}
 }
+
+func TestPlanReminderReturnsPersistedNotificationIDForNativeDelivery(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(filepath.Join(t.TempDir(), "plan-reminder-id.sqlite3"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+
+	now := time.Date(2026, 12, 25, 9, 0, 0, 0, time.Local)
+	_, err = store.CreatePlan(ctx, domain.Plan{Title: "Today", PlanDate: "2026-12-25", CreatedAt: now, UpdatedAt: now}, []string{"Read chapter"})
+	if err != nil { t.Fatal(err) }
+	item, created, err := store.CreatePlanReminderNotification(ctx, "2026-12-25", "morning", "Today's plans", "Reminder", now)
+	if err != nil || !created || item.ID == "" { t.Fatalf("reminder = %+v created=%v err=%v", item, created, err) }
+	listed, err := store.ListNotifications(ctx, 10)
+	if err != nil || len(listed) != 1 || listed[0].ID != item.ID {
+		t.Fatalf("notification ID returned by reminder = %q; inbox = %+v err=%v", item.ID, listed, err)
+	}
+}
+
