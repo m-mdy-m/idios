@@ -21,6 +21,8 @@ The current milestone provides:
 - Recursive search is capped at depth 8, 200 directories, 500 files, 256 KiB per file, 32 MiB total scanned content, and 50 results; each result includes a source path and line number.
 - Explicit user action before file content is attached to Mimi chat. Attached file contents are untrusted reference data.
 - Revocation/replacement takes an exclusive workspace lock, waits for current reads, then closes the previous handle. Generic settings saves preserve the Mimi grant; only the dedicated consent/revocation endpoints can change it.
+- The post-restart lazy-open path releases its exclusive initialization lock before running long read/search operations, then reacquires a shared lock and revalidates the root/grant pair. This allows concurrent readers without racing revocation.
+- Client-cancelled search is treated as cancellation rather than an internal server error; deadline expiry maps to a gateway timeout.
 - A per-session Workspace Broker can issue a cryptographically random bearer token (stored server-side as a SHA-256 hash, 12-hour TTL) bound to the current `GrantID`. The token grants only read/list/search on the pinned root; each session can be revoked independently.
 - Replacing or revoking the folder grant invalidates every token from the previous grant. Broker requests hold the workspace read lock for the entire operation, so revoke waits for active reads.
 
