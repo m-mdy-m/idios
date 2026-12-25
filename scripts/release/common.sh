@@ -8,14 +8,14 @@ IDIOS_RELEASE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 idios_release_tag() {
   local candidate="${PIPELINE_RELEASE_TAG:-${GITHUB_REF_NAME:-v${IDIOS_VERSION:-3.2.2}}}"
   if [[ "$candidate" =~ ^v[0-9]+([.][0-9]+)*([+-][0-9A-Za-z.-]+)?$ ]]; then
-    printf '%s\\n' "$candidate"
+    printf '%s\n' "$candidate"
     return
   fi
   local safe="${candidate//[^a-zA-Z0-9.-]/-}"
   while [[ "$safe" == -* ]]; do safe="${safe#-}"; done
   while [[ "$safe" == *- ]]; do safe="${safe%-}"; done
   [[ -n "$safe" ]] || safe=preview
-  printf 'v0.0.0-%s\\n' "$safe"
+  printf 'v0.0.0-%s\n' "$safe"
 }
 
 idios_prepare_target() {
