@@ -112,6 +112,7 @@ type WebConfig struct {
 type MimiWorkspaceConfig struct {
 	Root        string `json:"root"`
 	Name        string `json:"name"`
+	GrantID     string `json:"grant_id"`
 	ReadEnabled bool   `json:"read_enabled"`
 }
 
