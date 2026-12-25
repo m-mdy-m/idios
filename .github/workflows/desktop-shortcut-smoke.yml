@@ -46,7 +46,7 @@ jobs:
     uses: m-mdy-m/pipeline/.github/workflows/release.yml@main
     with:
       pipeline-ref: main
-      go-version: "1.25.0"
+      go-version: "1.26.10"
       setup-node: true
       node-version: "22"
       pnpm-version: "9.15.4"
