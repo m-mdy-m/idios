@@ -66,7 +66,7 @@ idios_build_binary() {
   (cd "$IDIOS_RELEASE_ROOT" && go build -tags=embed_web -trimpath \
     -ldflags="$ldflags -X idios/clients/cli.Version=$version -X idios/internal/updater.Version=$version" \
     -o "dist/idios${suffix}" ./cmd/idios)
-  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go build -tags=production -trimpath \
+  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go mod download && GOTOOLCHAIN=auto go build -tags=production -trimpath \
     -ldflags="$ldflags -X main.appVersion=$version" \
     -o "$IDIOS_RELEASE_ROOT/dist/idios-desktop${suffix}" .)
 }
