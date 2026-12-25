@@ -467,6 +467,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("DELETE /api/mimi/workspace", s.revokeMimiWorkspace)
 	mux.HandleFunc("GET /api/mimi/workspace/tree", s.listMimiWorkspaceDirectory)
 	mux.HandleFunc("GET /api/mimi/workspace/file", s.readMimiWorkspaceFile)
+	mux.HandleFunc("GET /api/mimi/workspace/search", s.searchMimiWorkspace)
 	mux.HandleFunc("GET /api/ai/agent-memories", s.listAIAgentMemories)
 	mux.HandleFunc("POST /api/ai/agent-memories", s.createAIAgentMemory)
 	mux.HandleFunc("PUT /api/ai/agent-memories/{id}", s.updateAIAgentMemory)
