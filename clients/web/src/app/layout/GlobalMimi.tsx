@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Bot, Check, Maximize2, Minimize2, Minus, Paperclip, Send, Settings2, Sparkles, Trash2, X } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, type AIStatus } from '@/lib/api';
 import { listMimiContextSources, type MimiContextSource } from './global-mimi-context';
 import { GlobalMimiMarkdown } from './GlobalMimiMarkdown';
 import './GlobalMimi.css';
@@ -21,6 +21,45 @@ const MAX_ATTACHED_CONTEXTS = 6;
 const MAX_ATTACHED_CONTEXT_CHARACTERS = 32000;
 
 type AttachedContext = { id: string; label: string; content: string; attached_at: string };
+type MimiModelPreferences = {
+  provider_id: string;
+  model: string;
+  temperature: number;
+  max_tokens: number;
+  reasoning_effort: 'low' | 'medium' | 'high';
+};
+const MIMI_SETTINGS_KEY = 'idios.mimi.global-settings.v1';
+const DEFAULT_MIMI_SETTINGS: MimiModelPreferences = {
+  provider_id: '',
+  model: '',
+  temperature: 0.7,
+  max_tokens: 1400,
+  reasoning_effort: 'medium',
+};
+
+function readMimiSettings(): MimiModelPreferences {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(MIMI_SETTINGS_KEY) ?? '{}');
+    if (!value || typeof value !== 'object') return DEFAULT_MIMI_SETTINGS;
+    const item = value as Partial<MimiModelPreferences>;
+    const temperature = typeof item.temperature === 'number' && Number.isFinite(item.temperature)
+      ? Math.min(2, Math.max(0, item.temperature)) : DEFAULT_MIMI_SETTINGS.temperature;
+    const maxTokens = typeof item.max_tokens === 'number' && Number.isFinite(item.max_tokens)
+      ? Math.min(32768, Math.max(128, Math.round(item.max_tokens))) : DEFAULT_MIMI_SETTINGS.max_tokens;
+    const reasoning = item.reasoning_effort === 'low' || item.reasoning_effort === 'high'
+      ? item.reasoning_effort : 'medium';
+    return {
+      provider_id: typeof item.provider_id === 'string' ? item.provider_id : '',
+      model: typeof item.model === 'string' ? item.model : '',
+      temperature,
+      max_tokens: maxTokens,
+      reasoning_effort: reasoning,
+    };
+  } catch {
+    return DEFAULT_MIMI_SETTINGS;
+  }
+}
+
 
 function readAttachedContexts(): AttachedContext[] {
   try {
@@ -89,14 +128,43 @@ function createMessage(role: MimiMessage['role'], content: string): MimiMessage 
   };
 }
 
-async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: string }> {
+async function resolveMimiModelRoute(
+  preferences: MimiModelPreferences,
+): Promise<{ provider_id: string; model: string; local: boolean }> {
   const status = await api.aiStatus();
-  // Mimi is privacy-sensitive: local-first/offline policies must never be bypassed.
-  // Cloud-first is an explicit runtime policy choice, so its configured route remains usable.
-  const localOnly = status.mode !== 'cloud-first';
-  const providers = status.providers.filter((provider) => provider.enabled && (!localOnly || provider.local || provider.type === 'ollama'));
+  // Global Mimi chat is privacy-sensitive. Cloud inference is available only in the
+  // explicit Cloud-first mode; Local-first fallback remains blocked for this chat.
+  const cloudAllowed = status.mode === 'cloud-first';
+  const providers = status.providers.filter((provider) => provider.enabled
+    && (cloudAllowed || provider.local || provider.type === 'ollama'));
+
+  if (preferences.provider_id) {
+    const provider = status.providers.find((item) => item.id === preferences.provider_id);
+    if (!provider) throw new Error('The selected Mimi provider is no longer configured. Choose another provider in Mimi settings.');
+    if (!provider.enabled) throw new Error('The selected Mimi provider is disabled. Enable it in AI Runtime settings.');
+    if (!provider.local && !cloudAllowed) {
+      throw new Error(status.mode === 'offline-only'
+        ? 'Offline-only mode blocks cloud models. Choose a local model or change the AI Runtime privacy policy.'
+        : 'Mimi messages are privacy-sensitive. To use a cloud model, explicitly switch AI Runtime to Cloud-first.');
+    }
+
+    const refreshed = await api.refreshAIModels(provider.id);
+    const candidates = refreshed.models.filter((item) => item.availability !== 'unavailable' && item.availability !== 'blocked');
+    const chosen = preferences.model
+      ? candidates.find((item) => item.id === preferences.model)
+      : candidates.find((item) => item.id === provider.default_model)
+        || candidates.find((item) => item.availability === 'available')
+        || candidates[0];
+    if (!chosen) {
+      throw new Error(preferences.model
+        ? `Model “${preferences.model}” is unavailable from ${provider.name}. Refresh its catalogue or choose another model.`
+        : `No usable models were found for ${provider.name}. Refresh its catalogue in AI Runtime settings.`);
+    }
+    return { provider_id: provider.id, model: chosen.id, local: provider.local || provider.type === 'ollama' };
+  }
+
   if (!providers.length) {
-    throw new Error('Mimi needs an enabled AI provider allowed by the current runtime privacy policy. Open Settings → AI Runtime and configure a provider that matches the selected policy.');
+    throw new Error('Mimi needs an enabled provider allowed by the current privacy policy. Configure a local provider or explicitly choose Cloud-first in AI Runtime.');
   }
 
   const refreshedModels = new Map<string, typeof status.models>();
@@ -105,6 +173,7 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
     status.resource_limits.task_models?.chat,
     status.default_model,
   ].map((value) => (value || '').trim()).filter(Boolean))];
+
   for (const routeRef of routeRefs) {
     const separator = routeRef.indexOf('/');
     if (separator <= 0 || separator === routeRef.length - 1) continue;
@@ -116,17 +185,14 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
       const refreshed = await api.refreshAIModels(providerID);
       refreshedModels.set(providerID, refreshed.models);
       const model = refreshed.models.find((item) => item.id === modelID && item.availability !== 'unavailable' && item.availability !== 'blocked');
-      if (model) return { provider_id: providerID, model: modelID };
+      if (model) return { provider_id: providerID, model: modelID, local: provider.local || provider.type === 'ollama' };
     } catch (refreshError) {
       refreshedModels.set(providerID, []);
       refreshFailures.push(providerID);
       console.warn('Mimi model catalogue refresh failed', providerID, refreshError);
-      // Continue to other configured providers; never trust a stale default blindly.
     }
   }
 
-  // Resolve the explicitly configured chat route first, followed by the general
-  // default-model provider. This keeps the common path to one catalogue refresh.
   const preferredProviderOrder = new Map<string, number>(
     routeRefs.map((routeRef, index) => [routeRef.slice(0, routeRef.indexOf('/')), index] as const),
   );
@@ -155,15 +221,14 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
     const selected = models.find((item) => item.id === preferred && item.availability !== 'unavailable' && item.availability !== 'blocked')
       || models.find((item) => item.availability === 'available')
       || models.find((item) => item.availability !== 'unavailable' && item.availability !== 'blocked');
-    if (selected) return { provider_id: provider.id, model: selected.id };
+    if (selected) return { provider_id: provider.id, model: selected.id, local: provider.local || provider.type === 'ollama' };
   }
 
   const refreshHint = refreshFailures.length
     ? ` Model catalogue refresh failed for: ${[...new Set(refreshFailures)].join(', ')}.`
     : '';
-  throw new Error(`Mimi could not find a usable model under the current AI Runtime policy.${refreshHint} Refresh the model catalogue in Settings → AI Runtime and test a model before chatting.`);
+  throw new Error(`Mimi could not find a usable model under the current privacy policy.${refreshHint} Refresh the model catalogue in Settings → AI Runtime and test a model before chatting.`);
 }
-
 function moduleLabel(pathname: string): string {
   if (pathname === '/') return 'Overview';
   const labels: Array<[string, string]> = [
