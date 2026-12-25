@@ -304,7 +304,7 @@ func TestMimiWorkspaceBrokerTokenIsSessionAndGrantScoped(t *testing.T) {
 	}
 
 	request := mimiBrokerTestRequest(http.MethodGet, "/api/mimi/broker/mimi-session-1/file?path=README.md", "mimi-session-1", credentials.Token)
-		authorized := httptest.NewRecorder()
+	authorized := httptest.NewRecorder()
 	s.mimiBrokerFile(authorized, request)
 	if authorized.Code != http.StatusOK || !bytes.Contains(authorized.Body.Bytes(), []byte("Brokered workspace")) {
 		t.Fatalf("authorized broker file read status = %d, body = %s", authorized.Code, authorized.Body.String())
@@ -323,7 +323,7 @@ func TestMimiWorkspaceBrokerTokenIsSessionAndGrantScoped(t *testing.T) {
 	}
 	for _, item := range []mimiWorkspaceBrokerCredentials{credentials, secondSession} {
 		request := mimiBrokerTestRequest(http.MethodGet, "/api/mimi/broker/"+item.SessionID+"/file?path=README.md", item.SessionID, item.Token)
-				response := httptest.NewRecorder()
+		response := httptest.NewRecorder()
 		s.mimiBrokerFile(response, request)
 		if response.Code != http.StatusUnauthorized {
 			t.Fatalf("broker request after grant revoke status = %d, want 401", response.Code)
@@ -365,14 +365,14 @@ func TestMimiWorkspaceBrokerCanRevokeOneSessionWithoutAffectingOthers(t *testing
 	}
 
 	revokedRead := mimiBrokerTestRequest(http.MethodGet, "/api/mimi/broker/session-to-revoke/file?path=README.md", "session-to-revoke", first.Token)
-		response = httptest.NewRecorder()
+	response = httptest.NewRecorder()
 	s.mimiBrokerFile(response, revokedRead)
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked session status = %d, want 401", response.Code)
 	}
 
 	keptRead := mimiBrokerTestRequest(http.MethodGet, "/api/mimi/broker/session-to-keep/file?path=README.md", "session-to-keep", second.Token)
-		response = httptest.NewRecorder()
+	response = httptest.NewRecorder()
 	s.mimiBrokerFile(response, keptRead)
 	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte("readable")) {
 		t.Fatalf("other session was affected by revoke: status = %d, body = %s", response.Code, response.Body.String())
@@ -433,14 +433,14 @@ func TestMimiWorkspaceBrokerRejectsExpiredAndCrossSessionTokens(t *testing.T) {
 		},
 	}
 	wrongToken := mimiBrokerTestRequest(http.MethodGet, "/api/mimi/broker/session-a/file?path=README.md", "session-a", "token-b")
-		response := httptest.NewRecorder()
+	response := httptest.NewRecorder()
 	s.mimiBrokerFile(response, wrongToken)
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("cross-session token status = %d, want 401", response.Code)
 	}
 
 	expired := mimiBrokerTestRequest(http.MethodGet, "/api/mimi/broker/session-expired/file?path=README.md", "session-expired", "token-expired")
-		response = httptest.NewRecorder()
+	response = httptest.NewRecorder()
 	s.mimiBrokerFile(response, expired)
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("expired token status = %d, want 401", response.Code)

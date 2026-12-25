@@ -22,7 +22,7 @@ var (
 )
 
 const (
-	mimiWorkspaceBrokerSessionTTL = 12 * time.Hour
+	mimiWorkspaceBrokerSessionTTL  = 12 * time.Hour
 	maxMimiWorkspaceBrokerSessions = 256
 )
 
