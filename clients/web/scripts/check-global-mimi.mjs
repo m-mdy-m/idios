@@ -15,6 +15,14 @@ const [app, shell, companion, context, api, styles, provider] = await Promise.al
 
 assert.ok(app.includes("import { GlobalMimi } from '@/app/layout/GlobalMimi'"), 'Mimi must be mounted by the application root');
 assert.ok(app.includes('<GlobalMimi />'), 'Mimi must render outside the workspace shell');
+assert.ok(companion.includes("const MIMI_AGENT_ID = 'discussion-chair'"), 'Global Mimi must use the persistent built-in Mimi identity for database records');
+assert.ok(companion.includes("const MIMI_CONVERSATION_ID = 'global-mimi'"), 'Global Mimi must keep one stable persistent conversation');
+assert.ok(companion.includes('api.aiAgentConversations') && companion.includes('api.saveAIAgentConversation') && companion.includes('api.deleteAIAgentConversation'), 'Global Mimi chat history must load, save, and clear through the database API');
+assert.ok(companion.includes('api.aiAgentMemories') && companion.includes('api.createAIAgentMemory') && companion.includes('api.deleteAIAgentMemory'), 'Global Mimi long-term memory must use persisted agent-memory records');
+assert.ok(companion.includes('USER-SAVED LONG-TERM MEMORY') && companion.includes('MAX_MIMI_MEMORY_CONTEXT_CHARACTERS'), 'saved memory must be bounded and supplied to future model requests');
+assert.ok(companion.includes('global-mimi__memory-panel') && companion.includes('Save memory'), 'Global Mimi must expose a working long-term memory panel');
+assert.ok(!companion.includes('<Bot '), 'Mimi must use its own simple face mark instead of a robot illustration');
+assert.ok(companion.includes('global-mimi__launcher-glyph') && styles.includes('.global-mimi__launcher-glyph'), 'the Mimi launcher face must have a dedicated visual treatment');
 assert.ok(companion.includes("location.pathname.endsWith('/read')"), 'the page-aware Shelf reader companion must not be duplicated');
 assert.ok(companion.includes('resolveMimiModelRoute'), 'global Mimi must resolve an exact local model from the provider catalogue');
 assert.ok(companion.includes('api.aiChatStreamEvents'), 'global Mimi must use the typed reasoning/content streaming endpoint');
