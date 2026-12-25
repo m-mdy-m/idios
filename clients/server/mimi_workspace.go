@@ -104,6 +104,8 @@ func workspaceRequestError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, workspace.ErrInvalidRoot):
 		writeJSON(w, http.StatusGone, map[string]string{"error": "the selected workspace folder is no longer available at its original path; reconnect it to continue"})
+	case errors.Is(err, workspace.ErrInvalidSearchQuery):
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enter a search term between 2 and 120 characters"})
 	case errors.Is(err, workspace.ErrPathRejected):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "that path is outside the selected workspace or is not allowed"})
 	case errors.Is(err, workspace.ErrNotText):
@@ -147,4 +149,19 @@ func (s *Server) readMimiWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, item)
+}
+
+func (s *Server) searchMimiWorkspace(w http.ResponseWriter, r *http.Request) {
+	root, err := s.openMimiWorkspace()
+	if err != nil {
+		workspaceRequestError(w, err)
+		return
+	}
+	defer root.Close()
+	report, err := root.Search(r.Context(), r.URL.Query().Get("q"))
+	if err != nil {
+		workspaceRequestError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
 }
