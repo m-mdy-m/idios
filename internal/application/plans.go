@@ -178,12 +178,12 @@ func (s *PlanService) CreatePlanReminder(ctx context.Context, date, period strin
 	if len(pending) > 0 {
 		body += " Still on your list: " + strings.Join(pending, "; ") + "."
 	}
-	sent, err := s.store.CreatePlanReminderNotification(ctx, date, period, title, body, now)
+	notification, sent, err := s.store.CreatePlanReminderNotification(ctx, date, period, title, body, now)
 	if err != nil {
 		return nil, err
 	}
 	if !sent {
 		return nil, nil
 	}
-	return &domain.Notification{Title: title, Body: body, Level: "info", RelatedEntityType: "plan-date", RelatedEntityID: date, CreatedAt: now}, nil
+	return &notification, nil
 }
