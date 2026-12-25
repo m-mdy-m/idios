@@ -10,6 +10,8 @@ The agent is a reusable profile; a conversation is a session; a skill is a versi
 
 ## Runtime boundaries
 
+The capability policy is **deny by default**: no agent receives a capability until an exact-resource request has been explicitly approved and recorded. SQLite is the durable store for capability requests, grants, revocations and access decisions.
+
 Keep the existing Go Engine / Application / SQLite boundaries. The browser is a client only. The AI Runtime owns provider selection, request limits, task lifecycle, agent definitions, profile start/stop/restart, and task/agent lifecycle events. The current capability broker stores exact-resource grants, approvals, revocations and audit checks in SQLite. An independently supervised runtime/daemon that owns agent execution across service restarts remains follow-up work in line with issue #86.
 
 Proposed boundaries:
