@@ -910,6 +910,25 @@ func TestDiscussionFailureDiagnosticIsBoundedAndDeduplicated(t *testing.T) {
 	}
 }
 
+func TestDiscussionPartialFailureIsVisibleWhenAgentSucceededEarlier(t *testing.T) {
+	contributions := []AgentContribution{
+		{Round: 1, AgentID: "evidence-auditor", AgentName: "Vera · Evidence Auditor", Status: "completed"},
+		{Round: 2, AgentID: "evidence-auditor", AgentName: "Vera · Evidence Auditor", Status: "failed", Error: &Error{Code: "validation_failed", Message: "The audit did not meet its evidence contract."}},
+		{Round: 2, AgentID: "discussion-chair", AgentName: "MIMI · Chair", Status: "completed"},
+	}
+	if !discussionHasFailedTurn(contributions) {
+		t.Fatal("a failed later-round turn must remain visible even when that agent succeeded in an earlier round")
+	}
+
+	allSuccessful := []AgentContribution{
+		{Round: 1, AgentID: "reader", Status: "completed"},
+		{Round: 2, AgentID: "reader", Status: "completed"},
+	}
+	if discussionHasFailedTurn(allSuccessful) {
+		t.Fatal("successful turns must not be reported as partial failures")
+	}
+}
+
 func TestRequiredDiscussionSourceMarkerUsesOnlyOneSuppliedPassage(t *testing.T) {
 	passage := []ContextPassage{{ID: "rawls-page-21", Page: 21, Text: "Chapters IV–VIII are not peripheral."}}
 	content := "The author explicitly rejects calling Chapters IV–VIII peripheral."
