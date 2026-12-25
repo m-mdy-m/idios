@@ -567,3 +567,37 @@
     border-radius: 15px 15px 0 0;
   }
 }
+
+
+/* Expand the floating companion into a focused workspace for long sessions. */
+.global-mimi.is-expanded .global-mimi__panel {
+  width: min(940px, calc(100vw - 48px));
+  height: min(860px, calc(100dvh - 48px));
+  min-height: min(480px, calc(100dvh - 48px));
+  border-radius: 18px;
+}
+.global-mimi.is-expanded .global-mimi__messages {
+  padding: 26px clamp(22px, 5vw, 58px) 28px;
+}
+.global-mimi.is-expanded .global-mimi__message--user { max-width: 82%; }
+.global-mimi.is-expanded .global-mimi__message--assistant { max-width: 100%; }
+.global-mimi.is-expanded .global-mimi__composer {
+  margin-inline: clamp(14px, 3vw, 30px);
+}
+@media (max-width: 600px) {
+  .global-mimi.is-expanded .global-mimi__panel {
+    width: calc(100vw - 20px);
+    height: calc(100dvh - 20px);
+    max-height: calc(100dvh - 20px);
+  }
+  .global-mimi.is-expanded .global-mimi__messages { padding: 18px 14px 20px; }
+}
+@media (max-width: 420px) {
+  .global-mimi.is-expanded { right: 0; bottom: 0; left: 0; }
+  .global-mimi.is-expanded .global-mimi__panel {
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 100dvh;
+  }
+}
