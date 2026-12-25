@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$ROOT/scripts/release/common.sh"
 target="${1:?target required}"
 # The shared Pipeline supplies a canonical tag for both release tags and branch dry-runs.
-release_tag="${PIPELINE_RELEASE_TAG:-${GITHUB_REF_NAME:-v${IDIOS_VERSION:-3.2.2}}}"
+release_tag="$(idios_release_tag)"
 version="${release_tag#v}"
 cd "$ROOT"
 
