@@ -138,7 +138,7 @@ func (s *Server) processSchedulerTick(ctx context.Context, now time.Time) {
 	if reminders.Due(cfg.Notifications.QuoteReminders, now) {
 		s.processQuoteReminder(ctx, now)
 	}
-	if cfg.Notifications.Enabled { s.deliverPendingNativeNotifications(ctx) }
+	if cfg.Notifications.Enabled { s.deliverPendingNativeNotifications(ctx, now) }
 }
 
 // notificationSnapshot identifies inbox records created by the current scheduled-job pass.
@@ -211,9 +211,13 @@ func (s *Server) migrateLegacyNativeNotificationQueue(ctx context.Context) {
 
 // deliverPendingNativeNotifications records attempt, success and failure for each inbox notification.
 // A stale 'delivering' lease is retried after one minute if the server stopped during delivery.
-func (s *Server) deliverPendingNativeNotifications(ctx context.Context) {
+func (s *Server) deliverPendingNativeNotifications(ctx context.Context, now time.Time) {
 	s.migrateLegacyNativeNotificationQueue(ctx)
-	pending, err := s.app.ListDesktopNotificationsPending(ctx, 200)
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	now = now.UTC()
+	pending, err := s.app.ListDesktopNotificationsPendingAt(ctx, 200, now)
 	if err != nil {
 		diagnostics.Write("WARN", "load native notification queue: "+err.Error(), s.debugEnabled())
 		return
@@ -222,7 +226,7 @@ func (s *Server) deliverPendingNativeNotifications(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		attemptedAt := time.Now().UTC()
+		attemptedAt := now
 		if err := s.app.BeginDesktopNotificationDelivery(ctx, item.ID, attemptedAt); err != nil {
 			diagnostics.Write("WARN", "begin native notification delivery: "+err.Error(), s.debugEnabled())
 			continue
@@ -239,12 +243,12 @@ func (s *Server) deliverPendingNativeNotifications(ctx context.Context) {
 		}
 		if sendErr != nil {
 			diagnostics.Write("WARN", "native notification delivery failed: "+sendErr.Error(), s.debugEnabled())
-			if err := s.app.FailDesktopNotificationDelivery(ctx, item.ID, sendErr.Error(), time.Now().UTC()); err != nil {
+			if err := s.app.FailDesktopNotificationDelivery(ctx, item.ID, sendErr.Error(), now); err != nil {
 				diagnostics.Write("ERROR", "persist native notification failure: "+err.Error(), s.debugEnabled())
 			}
 			continue
 		}
-		if err := s.app.CompleteDesktopNotificationDelivery(ctx, item.ID, time.Now().UTC()); err != nil {
+		if err := s.app.CompleteDesktopNotificationDelivery(ctx, item.ID, now); err != nil {
 			diagnostics.Write("ERROR", "persist native notification success: "+err.Error(), s.debugEnabled())
 		}
 	}
