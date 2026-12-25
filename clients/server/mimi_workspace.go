@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -78,8 +79,10 @@ func (s *Server) withMimiWorkspace(operation func(*workspace.Root) error) error 
 	}
 	s.mimiWorkspaceMu.RUnlock()
 
-	// Lazy open after a daemon restart: the durable grant survives, but the
-	// process-owned directory handle is intentionally recreated.
+	// Lazy-open only while holding the exclusive lock. Drop that lock before
+	// doing any directory work, then reacquire a shared lock and revalidate the
+	// grant/root pair. If revoke or replacement won the race, do not use the
+	// previously opened handle.
 	s.mimiWorkspaceMu.Lock()
 	cfg = s.mimiWorkspaceConfig()
 	if strings.TrimSpace(cfg.Root) == "" || !cfg.ReadEnabled {
@@ -103,8 +106,22 @@ func (s *Server) withMimiWorkspace(operation func(*workspace.Root) error) error 
 		s.mimiWorkspaceMu.Unlock()
 		return err
 	}
-	err := operation(root)
 	s.mimiWorkspaceMu.Unlock()
+
+	s.mimiWorkspaceMu.RLock()
+	cfg = s.mimiWorkspaceConfig()
+	root = s.mimiWorkspaceRoot
+	if !cfg.ReadEnabled || strings.TrimSpace(cfg.Root) == "" ||
+		root == nil || root.Path() != cfg.Root {
+		s.mimiWorkspaceMu.RUnlock()
+		return errMimiWorkspaceNotConfigured
+	}
+	if err := root.ValidateCanonical(); err != nil {
+		s.mimiWorkspaceMu.RUnlock()
+		return err
+	}
+	err := operation(root)
+	s.mimiWorkspaceMu.RUnlock()
 	return err
 }
 
@@ -188,6 +205,12 @@ func workspaceRequestError(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "file is too large to preview (1 MiB maximum)"})
 	case errors.Is(err, os.ErrNotExist):
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "workspace path does not exist"})
+	case errors.Is(err, context.Canceled):
+		// The browser navigated away or the user stopped the search; this is
+		// not a server error and the client no longer needs a response body.
+		return
+	case errors.Is(err, context.DeadlineExceeded):
+		writeJSON(w, http.StatusGatewayTimeout, map[string]string{"error": "workspace operation timed out"})
 	default:
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not access the selected workspace"})
 	}
