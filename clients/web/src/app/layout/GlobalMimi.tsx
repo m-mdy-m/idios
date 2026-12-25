@@ -389,7 +389,7 @@ export function GlobalMimi() {
       if (content.trim()) sections.push('- ' + content);
       remaining -= content.length;
     }
-    return sections.join('\\n');
+    return sections.join('\n');
   }, [memories]);
   const mimiProviders = runtimeStatus?.providers ?? [];
   const mimiModels = runtimeStatus?.models ?? [];
@@ -472,7 +472,7 @@ export function GlobalMimi() {
     const conversation: AIAgentConversation = {
       id: MIMI_CONVERSATION_ID,
       agent_id: MIMI_AGENT_ID,
-      title: (firstUserMessage?.content || 'Mimi conversation').replace(/\\s+/g, ' ').slice(0, 72),
+      title: (firstUserMessage?.content || 'Mimi conversation').replace(/\s+/g, ' ').slice(0, 72),
       scope: 'workspace',
       messages: messages.slice(-MAX_MESSAGES),
       created_at: conversationCreatedAt,
