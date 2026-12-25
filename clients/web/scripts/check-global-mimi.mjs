@@ -28,7 +28,7 @@ assert.ok(companion.includes('Cloud-first'), 'Global Mimi must explain the serve
 assert.ok(companion.includes('no web-search or browser tool enabled'), 'Global Mimi must not imply it has general internet browsing access');
 assert.ok(companion.includes('Only records you explicitly attach'), 'Global Mimi must disclose its explicit workspace-context boundary');
 assert.ok(companion.includes('mimiSettings.temperature') && companion.includes('mimiSettings.max_tokens') && companion.includes('mimiSettings.reasoning_effort'), 'Global Mimi generation controls must affect real model requests');
-assert.ok(companion.includes('...route'), 'global Mimi must send an explicit provider/model route');
+assert.ok(companion.includes('provider_id: route.provider_id') && companion.includes('model: route.model'), 'global Mimi must send an explicit selected provider/model route');
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
 assert.ok(companion.includes('preferredProviderOrder'), 'global Mimi must try the explicitly configured chat provider before fallback providers');
 assert.ok(companion.includes("console.warn('Mimi model catalogue refresh failed'"), 'global Mimi must leave refresh failures observable for diagnostics');
