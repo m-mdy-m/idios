@@ -841,21 +841,70 @@ func TestDiscussionStyleBudgetIsWarningRatherThanHardFailure(t *testing.T) {
 	}
 }
 
+func TestDiscussionFailureDiagnosticIsBoundedAndDeduplicated(t *testing.T) {
+	first := AgentContribution{
+		AgentID: "agent:a", AgentName: "Agent A", Status: "failed",
+		Error: &Error{Code: "provider", Message: "failed"},
+	}
+	// This tuple collides with first if fields are joined with ':'.
+	second := AgentContribution{
+		AgentID: "agent", AgentName: "Agent B", Status: "failed",
+		Error: &Error{Code: "a:provider", Message: "failed"},
+	}
+	contributions := []AgentContribution{
+		first,
+		first,
+		second,
+		{AgentID: "completed", AgentName: "Completed", Status: "completed", Error: &Error{Code: "ignored", Message: "ignored"}},
+		{AgentID: "missing", AgentName: "Missing error", Status: "failed"},
+	}
+	for i := 0; i < 6; i++ {
+		contributions = append(contributions, AgentContribution{
+			AgentID: fmt.Sprintf("agent-%d", i), AgentName: fmt.Sprintf("Agent %d", i), Status: "failed",
+			Error: &Error{Code: "provider_unavailable", Message: strings.Repeat("provider failure ", 30)},
+		})
+	}
+
+	got := discussionFailureDiagnostic(contributions)
+	if strings.Count(got, "Agent A [provider]") != 1 {
+		t.Fatalf("duplicate failures should be reported once: %q", got)
+	}
+	if !strings.Contains(got, "Agent B [a:provider]") {
+		t.Fatalf("distinct failures with delimiter-containing fields were collapsed: %q", got)
+	}
+	if strings.Contains(got, "Completed [") || strings.Contains(got, "Missing error [") {
+		t.Fatalf("non-failure or nil-error contributions must be ignored: %q", got)
+	}
+	if !strings.Contains(got, "(+3 more)") {
+		t.Fatalf("expected a count of the three omitted unique failures: %q", got)
+	}
+	if count := strings.Count(got, "; "); count != 4 {
+		t.Fatalf("reported %d separators, want exactly five reported failures: %q", count, got)
+	}
+	if length := len([]rune(got)); length > 1600 {
+		t.Fatalf("diagnostic length = %d runes, want <= 1600: %q", length, got)
+	}
+}
+
 func TestRequiredDiscussionSourceMarkerUsesOnlyOneSuppliedPassage(t *testing.T) {
 	passage := []ContextPassage{{ID: "rawls-page-21", Page: 21, Text: "Chapters IV–VIII are not peripheral."}}
 	content := "The author explicitly rejects calling Chapters IV–VIII peripheral."
-	got := ensureRequiredDiscussionSourceMarker(content, passage, "evidence-auditor", false)
-	if !strings.HasSuffix(got, "[source:rawls-page-21]") {
-		t.Fatalf("single supplied passage was not attached as an exact source marker: %q", got)
+	for _, agentID := range []string{"reader", "tutor", "steelman", "evidence-auditor", "discussion-chair"} {
+		got := ensureRequiredDiscussionSourceMarker(content, passage, agentID, agentID == "discussion-chair")
+		if !strings.HasSuffix(got, "[source:rawls-page-21]") {
+			t.Fatalf("%s text claim was not attached to the sole supplied source marker: %q", agentID, got)
+		}
 	}
 	withQuestion := ensureRequiredDiscussionSourceMarker(content+" Question for you: Which reading follows?", passage, "discussion-chair", true)
 	if strings.Index(withQuestion, "[source:rawls-page-21]") > strings.Index(withQuestion, "Question for you:") {
 		t.Fatalf("source marker should qualify the conclusion before the reader question: %q", withQuestion)
 	}
-	if got := ensureRequiredDiscussionSourceMarker(content, append(passage, ContextPassage{ID: "page-22", Text: "Other text."}), "evidence-auditor", false); got != content {
+	multiplePassages := append(passage, ContextPassage{ID: "page-22", Text: "Other text."})
+	if got := ensureRequiredDiscussionSourceMarker(content, multiplePassages, "tutor", false); got != content {
 		t.Fatalf("multiple passages must not receive an arbitrary citation: %q", got)
 	}
-	if got := ensureRequiredDiscussionSourceMarker("I cannot verify that claim from the supplied page.", passage, "reader", false); got != "I cannot verify that claim from the supplied page." {
+	limitation := "I cannot verify that claim from the supplied page."
+	if got := ensureRequiredDiscussionSourceMarker(limitation, passage, "tutor", false); got != limitation {
 		t.Fatalf("transparent limitation should not receive an automatic citation: %q", got)
 	}
 }
