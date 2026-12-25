@@ -333,7 +333,6 @@ func TestAIChatStreamDeliversProviderTranslationDeltas(t *testing.T) {
 	}
 }
 
-
 func TestAIAgentMemoryEndpointsCreateListUpdateAndDelete(t *testing.T) {
 	server := &Server{}
 	defer server.closeAIRuntime()
@@ -376,7 +375,6 @@ func TestAIAgentMemoryEndpointsCreateListUpdateAndDelete(t *testing.T) {
 	}
 }
 
-
 func TestAIAgentConversationEndpointsPersistCRUD(t *testing.T) {
 	server := &Server{}
 	defer server.closeAIRuntime()
@@ -384,17 +382,19 @@ func TestAIAgentConversationEndpointsPersistCRUD(t *testing.T) {
 
 	createdAt := time.Date(2026, 12, 25, 8, 0, 0, 0, time.UTC)
 	input, err := json.Marshal(map[string]any{
-		"id": "conversation-http-test",
-		"agent_id": "reader",
-		"title": "Evidence and inference",
-		"scope": "books",
+		"id":         "conversation-http-test",
+		"agent_id":   "reader",
+		"title":      "Evidence and inference",
+		"scope":      "books",
 		"created_at": createdAt,
 		"messages": []map[string]string{
-			{"id":"message-user","role":"user","content":"Explain this passage.","created_at":createdAt.Format(time.RFC3339Nano)},
-			{"id":"message-assistant","role":"assistant","content":"It separates evidence from inference.","created_at":createdAt.Format(time.RFC3339Nano)},
+			{"id": "message-user", "role": "user", "content": "Explain this passage.", "created_at": createdAt.Format(time.RFC3339Nano)},
+			{"id": "message-assistant", "role": "assistant", "content": "It separates evidence from inference.", "created_at": createdAt.Format(time.RFC3339Nano)},
 		},
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	saved := httptest.NewRecorder()
 	server.saveAIAgentConversation(saved, httptest.NewRequest(http.MethodPut, "/api/ai/agent-conversations", strings.NewReader(string(input))))
@@ -402,7 +402,9 @@ func TestAIAgentConversationEndpointsPersistCRUD(t *testing.T) {
 		t.Fatalf("save conversation status = %d: %s", saved.Code, saved.Body.String())
 	}
 	var conversation sqlite.AIConversation
-	if err := json.Unmarshal(saved.Body.Bytes(), &conversation); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(saved.Body.Bytes(), &conversation); err != nil {
+		t.Fatal(err)
+	}
 	if conversation.ID != "conversation-http-test" || conversation.AgentID != "reader" || len(conversation.Messages) != 2 {
 		t.Fatalf("unexpected saved conversation: %#v", conversation)
 	}
@@ -434,11 +436,13 @@ func TestAgentMemoryMigratesFromRuntimeJSONIntoWorkspaceSQLite(t *testing.T) {
 	root := t.TempDir()
 	options := Options{
 		ConfigPath: filepath.Join(root, "config.json"),
-		DBPath: filepath.Join(root, "idios.db"),
+		DBPath:     filepath.Join(root, "idios.db"),
 	}
 	first := &Server{opts: options}
 	manager, err := first.aiManager()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	legacy, err := manager.CreateAgentMemory("reader", "A legacy note to migrate exactly once.")
 	if err != nil { t.Fatal(err) }
 
@@ -452,7 +456,9 @@ func TestAgentMemoryMigratesFromRuntimeJSONIntoWorkspaceSQLite(t *testing.T) {
 	if remaining := manager.AgentMemories(""); len(remaining) != 0 {
 		t.Fatalf("legacy runtime JSON memory was not cleared after import: %#v", remaining)
 	}
-	if err := store.Close(); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
 	first.aiStore = nil
 	manager.Close()
 	first.aiRuntime = nil
@@ -476,17 +482,17 @@ func TestAIAgentChatRunEndpointsCreateAndReadPersistentTask(t *testing.T) {
 	manager, err := server.aiManager()
 	if err != nil { t.Fatal(err) }
 	agent, err := manager.UpsertAgent(ai.AgentDefinition{
-		ID:"custom-http-runner", Name:"HTTP runner", Role:"test runner",
-		Instructions:"Respond to the supplied question.", Tasks:[]string{"chat"}, Enabled:true,
+		ID: "custom-http-runner", Name: "HTTP runner", Role: "test runner",
+		Instructions: "Respond to the supplied question.", Tasks: []string{"chat"}, Enabled: true,
 	})
 	if err != nil { t.Fatal(err) }
 
 	body, _ := json.Marshal(map[string]any{
-		"agent_id":agent.ID,
-		"request":map[string]any{
-			"task":"chat",
-			"messages":[]map[string]string{{"role":"user","content":"Summarize this supplied note."}},
-			"max_tokens":128,
+		"agent_id": agent.ID,
+		"request": map[string]any{
+			"task":       "chat",
+			"messages":   []map[string]string{{"role": "user", "content": "Summarize this supplied note."}},
+			"max_tokens": 128,
 		},
 	})
 	created := httptest.NewRecorder()
@@ -495,7 +501,9 @@ func TestAIAgentChatRunEndpointsCreateAndReadPersistentTask(t *testing.T) {
 		t.Fatalf("create agent run status = %d: %s", created.Code, created.Body.String())
 	}
 	var task ai.Task
-	if err := json.Unmarshal(created.Body.Bytes(), &task); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(created.Body.Bytes(), &task); err != nil {
+		t.Fatal(err)
+	}
 	if task.ID == "" || task.Kind != "agent_run" || task.AgentID != agent.ID {
 		t.Fatalf("created task = %#v", task)
 	}
@@ -514,7 +522,6 @@ func TestAIAgentChatRunEndpointsCreateAndReadPersistentTask(t *testing.T) {
 		t.Fatalf("list agent runs status/body = %d %s", listed.Code, listed.Body.String())
 	}
 }
-
 
 func TestAIAgentLifecycleStatusControlAndEventsEndpoints(t *testing.T) {
 	server := &Server{}
@@ -568,7 +575,9 @@ func TestAIAgentControlRejectsUnknownAction(t *testing.T) {
 	manager, err := server.aiManager()
 	if err != nil { t.Fatal(err) }
 	agents := manager.Agents()
-	if len(agents) == 0 { t.Fatal("expected built-in agent") }
+	if len(agents) == 0 {
+		t.Fatal("expected built-in agent")
+	}
 
 	request := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+agents[0].ID+"/control", strings.NewReader(`{"action":"pause"}`))
 	request.SetPathValue("id", agents[0].ID)
@@ -612,7 +621,7 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 	check := func(resource string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]string{
 			"capability": domain.AgentCapabilityFilesystemRead,
-			"resource": resource,
+			"resource":   resource,
 		})
 		request := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+agent.ID+"/capabilities/check", strings.NewReader(string(body)))
 		request.SetPathValue("id", agent.ID)
