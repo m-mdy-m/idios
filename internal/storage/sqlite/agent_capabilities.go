@@ -31,16 +31,16 @@ func capabilityGrantFrom(row Row) domain.AgentCapabilityGrant {
 
 func capabilityApprovalFrom(row Row) domain.AgentCapabilityApproval {
 	return domain.AgentCapabilityApproval{
-		ID:         str(row, "id"),
-		AgentID:    str(row, "agent_id"),
-		Capability: str(row, "capability"),
-		Resource:   str(row, "resource"),
+		ID:              str(row, "id"),
+		AgentID:         str(row, "agent_id"),
+		Capability:      str(row, "capability"),
+		Resource:        str(row, "resource"),
 		Reason:          str(row, "reason"),
 		GrantTTLSeconds: i64(row["grant_ttl_seconds"]),
 		Status:          str(row, "status"),
-		CreatedAt:  parseTime(row["created_at"]),
-		DecidedAt:  ptrTime(row["decided_at"]),
-		DecidedBy:  str(row, "decided_by"),
+		CreatedAt:       parseTime(row["created_at"]),
+		DecidedAt:       ptrTime(row["decided_at"]),
+		DecidedBy:       str(row, "decided_by"),
 	}
 }
 
