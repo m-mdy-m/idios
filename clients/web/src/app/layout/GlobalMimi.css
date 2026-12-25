@@ -1030,3 +1030,97 @@
     flex-direction: column;
   }
 }
+
+.global-mimi__skill-heading-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.global-mimi__skill-heading-actions button,
+.global-mimi__skill-actions button {
+  min-height: 26px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-soft);
+  background: var(--surface);
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+.global-mimi__skill-heading-actions button:hover,
+.global-mimi__skill-actions button:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+.global-mimi__skill-heading-actions button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+.global-mimi__skill-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 20px;
+}
+.global-mimi__skill-actions span {
+  color: var(--muted);
+  font-size: 9px;
+}
+.global-mimi__custom-skill-form {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+.global-mimi__custom-skill-form > strong {
+  color: var(--text);
+  font-size: 11px;
+}
+.global-mimi__custom-skill-form label {
+  display: grid;
+  gap: 4px;
+  color: var(--text-soft);
+  font-size: 9px;
+  font-weight: 600;
+}
+.global-mimi__custom-skill-form input,
+.global-mimi__custom-skill-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+  font-size: 10px;
+}
+.global-mimi__custom-skill-form textarea {
+  min-height: 100px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.global-mimi__custom-skill-form small {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.5;
+}
+.global-mimi__custom-skill-error {
+  margin: 0;
+  color: var(--red);
+  font-size: 10px;
+}
+@media (max-width: 420px) {
+  .global-mimi__skill-heading-actions {
+    justify-content: flex-start;
+  }
+  .global-mimi__skill-actions {
+    padding-left: 0;
+  }
+}

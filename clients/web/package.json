@@ -10,13 +10,14 @@
     "check:themes": "node scripts/check-theme-contract.mjs",
     "check:agents": "node scripts/check-agent-workbench.mjs",
     "check:agent-discussion": "node --experimental-strip-types scripts/check-agent-discussion.mjs",
-    "build": "node scripts/check-feature-boundaries.mjs && node scripts/check-service-boundaries.mjs && node scripts/check-reading-skills.mjs && node scripts/check-theme-contract.mjs && node scripts/check-agent-workbench.mjs && node scripts/check-global-mimi.mjs && node scripts/check-global-mimi-markdown.mjs && node --experimental-strip-types scripts/check-agent-discussion.mjs && node --experimental-strip-types scripts/check-study-actions.mjs && node --experimental-strip-types scripts/check-reader-translation.mjs && node --experimental-strip-types scripts/check-pdf-render-quality.mjs && node scripts/copy-pdfjs-assets.mjs && tsc -b && vite build",
+    "build": "node scripts/check-feature-boundaries.mjs && node scripts/check-service-boundaries.mjs && node scripts/check-reading-skills.mjs && node scripts/check-theme-contract.mjs && node scripts/check-agent-workbench.mjs && node scripts/check-global-mimi.mjs && node --experimental-strip-types scripts/check-global-mimi-skills.mjs && node scripts/check-global-mimi-markdown.mjs && node --experimental-strip-types scripts/check-agent-discussion.mjs && node --experimental-strip-types scripts/check-study-actions.mjs && node --experimental-strip-types scripts/check-reader-translation.mjs && node --experimental-strip-types scripts/check-pdf-render-quality.mjs && node scripts/copy-pdfjs-assets.mjs && tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview --host 127.0.0.1",
     "build:pwa": "pnpm run build",
     "check:architecture": "node scripts/check-feature-boundaries.mjs && node scripts/check-service-boundaries.mjs",
     "check:study-actions": "node --experimental-strip-types scripts/check-study-actions.mjs",
-    "check:mimi": "node scripts/check-global-mimi.mjs"
+    "check:mimi": "node scripts/check-global-mimi.mjs",
+    "check:mimi-skills": "node --experimental-strip-types scripts/check-global-mimi-skills.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
