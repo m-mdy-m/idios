@@ -104,6 +104,16 @@ export async function listMimiContextSources(pathname: string): Promise<MimiCont
     try { return decodeURIComponent(part); } catch { return part; }
   });
 
+  if (parts[0] === 'shelf' && parts[1] === 'asks') {
+    const asks = await api.shelfAsks('all');
+    return asks.slice(0, 80).map((ask) => source('shelf-ask:' + ask.id, ask.book_title + ' · ' + ask.question,
+      [ask.status, ask.reason].filter(Boolean).join(' · ') || 'Reading question', async () => ask));
+  }
+  if (parts[0] === 'shelf' && parts[1] === 'graph') {
+    const graph = await api.shelfGraph();
+    return [source('shelf-graph:all', 'Shelf knowledge graph', graph.nodes.length + ' nodes · ' + graph.edges.length + ' relationships', async () => graph)];
+  }
+
   if (parts[0] === 'shelf') {
     const shelf = await api.shelf();
     const books = shelf.books.filter((book) => book.available);
