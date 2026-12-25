@@ -3072,7 +3072,9 @@ func TestStartAgentRunUsesPersistentTaskLifecycleAndEnforcesProfile(t *testing.T
 		Instructions: "Handle a bounded chat request.", Tasks: []string{"chat"}, Enabled: true,
 		MaxTokens: 256,
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	task, err := manager.StartAgentRun(agent.ID, GenerateRequest{
 		Messages: []Message{{Role: "user", Content: "Summarize this supplied note."}},
 	})
@@ -3097,8 +3099,10 @@ func TestStartAgentRunUsesPersistentTaskLifecycleAndEnforcesProfile(t *testing.T
 
 	agent.Enabled = true
 	agent.Tasks = []string{"review"}
-	if _, err := manager.UpsertAgent(agent); err != nil { t.Fatal(err) }
-	if _, err := manager.StartAgentRun(agent.ID, GenerateRequest{Messages: []Message{{Role:"user", Content:"Not allowed"}}}); err == nil {
+	if _, err := manager.UpsertAgent(agent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.StartAgentRun(agent.ID, GenerateRequest{Messages: []Message{{Role: "user", Content: "Not allowed"}}}); err == nil {
 		t.Fatal("agent without chat permission should not accept a chat run")
 	}
 }
