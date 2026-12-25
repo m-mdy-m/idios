@@ -219,11 +219,14 @@ func (s *Server) processQuoteReminder(ctx context.Context, now time.Time) {
 	}
 	item := reminders.Choose(items, r.LastQuoteID)
 	body := reminders.FormatText(item)
-	if _, err := s.app.CreateNotification(ctx, "Quote of the moment", body, "quote"); err != nil {
+	notification, err := s.app.CreateNotification(ctx, "Quote of the moment", body, "info")
+	if err != nil {
 		return
 	}
 	if r.DesktopEnabled {
-		_ = desktopnotify.Send(ctx, "IDIOS · Quote of the moment", body)
+		if err := s.app.QueueDesktopNotification(ctx, notification.ID, ""); err != nil {
+			diagnostics.Write("WARN", "queue native quote reminder: "+err.Error(), s.debugEnabled())
+		}
 	}
 
 	// Store the last quote without overwriting unrelated config changes made through Web.
@@ -236,6 +239,10 @@ func (s *Server) processQuoteReminder(ctx context.Context, now time.Time) {
 		}
 	}
 	s.mu.Unlock()
+
+	if r.DesktopEnabled {
+		s.deliverPendingNativeNotifications(ctx)
+	}
 }
 
 func duePlanReminderPeriod(now time.Time, settings config.PlanReminderConfig) string {
