@@ -1949,6 +1949,76 @@ func TestDiscussionPeerTargetsFollowAgentSpecialty(t *testing.T) {
 	if len(chair) != 2 || chair[0].AgentID != "reader" || chair[1].AgentID != "steelman" {
 		t.Fatalf("Chair targets = %#v, want the central reading and strongest challenge", chair)
 	}
+	auditor := discussionTargetPeers(previous, "evidence-auditor", 1)
+	if len(auditor) != 1 || auditor[0].AgentID != "steelman" {
+		t.Fatalf("Evidence Auditor target = %#v, want Steelman rather than repeating the Reader summary", auditor)
+	}
+}
+
+func TestEvidenceAuditorReviewMessagesFocusOnSteelmanClaim(t *testing.T) {
+	previous := []AgentContribution{
+		{
+			AgentID: "reader", AgentName: "Orion · Reader", Round: 2, Status: "completed",
+			Content: "Reader summary: Chapters IV–VIII are important and not peripheral. [source:page-21]",
+		},
+		{
+			AgentID: "steelman", AgentName: "Atlas · Steelman", Round: 2, Status: "completed",
+			Content: "Steelman claim: the chapter range tests whether a theory can organize considered judgments. [source:page-21]",
+		},
+		{
+			AgentID: "concept-connector", AgentName: "Nia · Concept Connector", Round: 2, Status: "completed",
+			Content: "Connector summary: order and system links the chapters to the theory's structure. [source:page-21]",
+		},
+	}
+	messages := discussionReviewMessages(
+		[]Message{{Role: "user", Content: "Supplied page: [source:page-21] The text rejects calling Chapters IV–VIII peripheral."}},
+		AgentDefinition{ID: "evidence-auditor", Name: "Vera · Evidence Auditor"},
+		2, previous, false, false,
+	)
+	if len(messages) == 0 {
+		t.Fatal("evidence auditor review messages are empty")
+	}
+	review := messages[len(messages)-1].Content
+	for _, required := range []string{
+		"REQUIRED PEER TARGET: \"Atlas · Steelman\"",
+		"REQUIRED EVIDENCE AUDIT",
+		"one concrete evidence boundary or citation gap",
+		"Regarding Atlas · Steelman's point,",
+	} {
+		if !strings.Contains(review, required) {
+			t.Errorf("evidence auditor review prompt missing %q: %s", required, review)
+		}
+	}
+	for _, excluded := range []string{
+		"READER SUMMARY SHOULD NOT APPEAR",
+		"Reader summary:",
+		"Connector summary:",
+	} {
+		if strings.Contains(review, excluded) {
+			t.Errorf("evidence auditor context should exclude %q: %s", excluded, review)
+		}
+	}
+	if got := discussionPeerRolePreference("evidence-auditor"); len(got) == 0 || got[0] != "steelman" {
+		t.Fatalf("Evidence Auditor peer priorities = %#v, want Steelman first", got)
+	}
+}
+
+func TestRepairedEvidenceAuditorAnswerIsRejectedWhenItRepeatsACompletedPeer(t *testing.T) {
+	peer := AgentContribution{
+		AgentID: "steelman", AgentName: "Atlas · Steelman", Status: "completed",
+		Content: "The chapter range tests whether a theory can organize considered judgments. [source:page-21]",
+	}
+	problem := validateDiscussionContribution(
+		peer.Content,
+		map[string]bool{"page-21": true},
+		[]ContextPassage{{ID: "page-21", Page: 21, Text: "The text rejects calling Chapters IV–VIII peripheral."}},
+		[]AgentContribution{peer},
+		"evidence-auditor",
+		false,
+	)
+	if !strings.Contains(problem, "repeats a completed peer contribution") {
+		t.Fatalf("repeated peer response problem = %q, want duplicate contribution rejection", problem)
+	}
 }
 
 func TestDiscussionQualityWarningsDetectParaphrasedArgumentEcho(t *testing.T) {
@@ -2085,6 +2155,37 @@ func TestDiscussionLogicalForceRepairInstructionExplainsTheExactDistinction(t *t
 		if !strings.Contains(instruction, required) {
 			t.Errorf("logical-force repair instruction is missing %q: %s", required, instruction)
 		}
+	}
+}
+
+func TestDiscussionSourceLogicGuidanceKeepsReadingRouteSeparateFromImportance(t *testing.T) {
+	source := `By not including most of Chapters IV–VIII in the more basic parts of the book, I do not mean to suggest that these chapters are peripheral, or merely applications. Rather, I believe that an important test of a theory of justice is how well it introduces order and system into our considered judgments over a wide range of questions. Therefore the topics of these chapters need to be taken up, and the conclusions reached modify in turn the view proposed. But in this regard the reader is more free to follow his preferences and to look at the problems which most concern him.`
+	req := DiscussionRequest{
+		BookTitle: "A Theory of Justice",
+		Question:  "Explain the relationship between chapter importance and reader choice.",
+		Context:   []ContextPassage{{ID: "rawls-page-21", Page: 21, Text: source}},
+	}
+	for _, tc := range []struct {
+		agentID string
+		want    string
+	}{
+		{agentID: "tutor", want: "Tutor deliverable: explain this distinction plainly"},
+		{agentID: "steelman", want: "Steelman deliverable: steelman only a genuine interpretation"},
+		{agentID: "discussion-chair", want: "The second point grants flexibility about reading route/order"},
+	} {
+		messages := discussionMessages(req, AgentDefinition{ID: tc.agentID, Name: tc.agentID}, false, nil)
+		if len(messages) == 0 || !strings.Contains(messages[0].Content, "SOURCE-SPECIFIC LOGICAL GUIDANCE") {
+			t.Fatalf("%s prompt omitted source-specific logical guidance", tc.agentID)
+		}
+		if !strings.Contains(messages[0].Content, tc.want) {
+			t.Errorf("%s prompt omitted role/source instruction %q", tc.agentID, tc.want)
+		}
+		if !strings.Contains(messages[0].Content, "Chapters IV–VIII") {
+			t.Errorf("%s prompt omitted the only supplied chapter range", tc.agentID)
+		}
+	}
+	if got := discussionSourceLogicGuidance([]ContextPassage{{ID: "unrelated", Text: "Readers can choose which examples to read first."}}, "tutor"); got != "" {
+		t.Fatalf("source-specific Rawls guidance leaked into unrelated text: %q", got)
 	}
 }
 

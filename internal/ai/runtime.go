@@ -27,6 +27,7 @@ type persistedState struct {
 	Health                              map[string]HealthStatus `json:"health,omitempty"`
 	Agents                              []AgentDefinition       `json:"agents,omitempty"`
 	Tasks                               []Task                  `json:"tasks,omitempty"`
+	TaskEvents                          []TaskEvent             `json:"task_events,omitempty"`
 	AgentMemories                       []AgentMemory           `json:"agent_memories,omitempty"`
 	LastRefresh                         time.Time               `json:"last_refresh,omitempty"`
 	OllamaLocalInitialized              bool                    `json:"ollama_local_initialized,omitempty"`
@@ -125,14 +126,17 @@ func NewManager(path string) (*Manager, error) {
 		}
 	}
 	m.normalizeStateLocked()
+	recoveredAt := time.Now().UTC()
 	for _, task := range m.state.Tasks {
 		if task.ID == "" {
 			continue
 		}
 		if task.Status == TaskRunning || task.Status == TaskPending {
-			task.Status = TaskFailed
+			previous := task.Status
+			task.Status = TaskInterrupted
 			task.Error = &Error{Code: "task_interrupted", Message: "IDIOS restarted before this task finished; start a new run to continue"}
-			task.UpdatedAt = time.Now().UTC()
+			task.UpdatedAt = recoveredAt
+			m.appendTaskEventLocked(task, "task.interrupted", fmt.Sprintf("Runtime restarted while this task was %s. Submit a new run to continue.", previous), recoveredAt)
 		}
 		m.tasks[task.ID] = task
 	}
@@ -172,6 +176,9 @@ func (m *Manager) normalizeStateLocked() {
 	}
 	if m.state.Health == nil {
 		m.state.Health = map[string]HealthStatus{}
+	}
+	if m.state.TaskEvents == nil {
+		m.state.TaskEvents = []TaskEvent{}
 	}
 	if len(m.state.Agents) == 0 {
 		m.state.Agents = builtinAgents()
@@ -1582,11 +1589,18 @@ func (m *Manager) enqueue(job taskJob, kind string) (Task, error) {
 	now := time.Now().UTC()
 	task := Task{ID: id, Kind: kind, AgentID: job.agentID, Status: TaskPending, CreatedAt: now, UpdatedAt: now}
 	job.id = id
+	if job.agentID != "" && !m.agentEnabledLocked(job.agentID) {
+		return Task{}, &Error{Code: "invalid_request", Message: "The selected agent is disabled"}
+	}
 	m.tasks[id] = task
 	m.pending = append(m.pending, job)
+	m.appendTaskEventLocked(task, "task.queued", "Task accepted and queued for execution.", now)
 	if err := m.persistLocked(); err != nil {
 		delete(m.tasks, id)
 		m.pending = m.pending[:len(m.pending)-1]
+		if len(m.state.TaskEvents) > 0 {
+			m.state.TaskEvents = m.state.TaskEvents[:len(m.state.TaskEvents)-1]
+		}
 		return Task{}, err
 	}
 	m.dispatchLocked()
@@ -1599,7 +1613,7 @@ func (m *Manager) pruneTasksLocked(maxTasks int) {
 	}
 	items := make([]Task, 0, len(m.tasks))
 	for _, task := range m.tasks {
-		if task.Status == TaskCompleted || task.Status == TaskPartial || task.Status == TaskFailed || task.Status == TaskCancelled {
+		if task.Status == TaskCompleted || task.Status == TaskPartial || task.Status == TaskFailed || task.Status == TaskCancelled || task.Status == TaskInterrupted {
 			items = append(items, task)
 		}
 	}
@@ -1750,9 +1764,18 @@ func (m *Manager) dispatchLocked() {
 		if !ok || task.Status != TaskPending {
 			continue
 		}
+		if task.AgentID != "" && !m.agentEnabledLocked(task.AgentID) {
+			task.Status = TaskCancelled
+			task.UpdatedAt = time.Now().UTC()
+			task.Error = &Error{Code: "agent_disabled", Message: "The agent was disabled before this task started"}
+			m.tasks[job.id] = task
+			m.appendTaskEventLocked(task, "task.cancelled", "Agent was disabled before the queued run started.", task.UpdatedAt)
+			continue
+		}
 		task.Status = TaskRunning
 		task.UpdatedAt = time.Now().UTC()
 		m.tasks[job.id] = task
+		m.appendTaskEventLocked(task, "task.started", "Task execution started.", task.UpdatedAt)
 		timeout := time.Duration(m.state.Config.WorkflowTimeoutSeconds) * time.Second
 		if job.discussion != nil {
 			timeout = m.discussionWorkflowTimeoutLocked(job.discussion)
@@ -1804,6 +1827,17 @@ func (m *Manager) runJob(ctx context.Context, job taskJob) {
 			task.Status = TaskCompleted
 		}
 		m.tasks[job.id] = task
+		eventType := "task.completed"
+		message := "Task completed successfully."
+		switch task.Status {
+		case TaskFailed:
+			eventType, message = "task.failed", "Task execution failed."
+		case TaskPartial:
+			eventType, message = "task.partially_completed", "Task completed with partial results."
+		case TaskCancelled:
+			eventType, message = "task.cancelled", "Task execution was cancelled."
+		}
+		m.appendTaskEventLocked(task, eventType, message, task.UpdatedAt)
 	}
 	if cancel, exists := m.running[job.id]; exists {
 		cancel()
@@ -1844,6 +1878,202 @@ func hasSuccessfulContribution(result *WorkflowResult) bool {
 	return result.Synthesis != ""
 }
 
+func (m *Manager) appendTaskEventLocked(task Task, eventType, message string, at time.Time) {
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	prefix := task.ID
+	if prefix == "" {
+		prefix = "agent:" + task.AgentID
+	}
+	event := TaskEvent{
+		ID: fmt.Sprintf("%s:%d:%d", prefix, at.UnixNano(), len(m.state.TaskEvents)),
+		TaskID: task.ID,
+		AgentID: task.AgentID,
+		Type: eventType,
+		Status: task.Status,
+		Message: message,
+		CreatedAt: at.UTC(),
+	}
+	m.state.TaskEvents = append(m.state.TaskEvents, event)
+	if len(m.state.TaskEvents) > 2000 {
+		m.state.TaskEvents = append([]TaskEvent(nil), m.state.TaskEvents[len(m.state.TaskEvents)-2000:]...)
+	}
+}
+
+func (m *Manager) TaskEvents(taskID string) ([]TaskEvent, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if _, ok := m.tasks[taskID]; !ok {
+		return nil, false
+	}
+	result := make([]TaskEvent, 0)
+	for _, event := range m.state.TaskEvents {
+		if event.TaskID == taskID {
+			result = append(result, event)
+		}
+	}
+	return result, true
+}
+
+func (m *Manager) AgentEvents(agentID string) []TaskEvent {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	result := make([]TaskEvent, 0)
+	for _, event := range m.state.TaskEvents {
+		if event.AgentID == agentID {
+			result = append(result, event)
+		}
+	}
+	return result
+}
+
+func (m *Manager) agentEnabledLocked(agentID string) bool {
+	for _, agent := range m.state.Agents {
+		if agent.ID == agentID {
+			return agent.Enabled
+		}
+	}
+	return false
+}
+
+func (m *Manager) agentStatusLocked(agent AgentDefinition) AgentRuntimeStatus {
+	status := AgentRuntimeStatus{Agent: agent, State: "idle"}
+	for _, task := range m.tasks {
+		if task.AgentID != agent.ID {
+			continue
+		}
+		if status.LastRunAt == nil || task.UpdatedAt.After(*status.LastRunAt) {
+			updated := task.UpdatedAt
+			status.LastRunAt = &updated
+		}
+		switch task.Status {
+		case TaskPending:
+			status.PendingRuns++
+		case TaskRunning:
+			status.RunningRuns++
+		}
+	}
+	switch {
+	case !agent.Enabled && status.RunningRuns+status.PendingRuns > 0:
+		status.State = "stopping"
+	case !agent.Enabled:
+		status.State = "disabled"
+	case status.RunningRuns > 0:
+		status.State = "running"
+	case status.PendingRuns > 0:
+		status.State = "queued"
+	}
+	return status
+}
+
+func (m *Manager) AgentStatuses() []AgentRuntimeStatus {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	result := make([]AgentRuntimeStatus, 0, len(m.state.Agents))
+	for _, agent := range m.state.Agents {
+		agent.Tasks = append([]string(nil), agent.Tasks...)
+		agent.SkillIDs = append([]string(nil), agent.SkillIDs...)
+		result = append(result, m.agentStatusLocked(agent))
+	}
+	return result
+}
+
+// stopAgentRunsLocked cancels queued runs immediately and requests cancellation of active runs.
+// The caller holds m.mu and must persist changes before invoking the returned cancel functions.
+func (m *Manager) stopAgentRunsLocked(agentID string, now time.Time) []context.CancelFunc {
+	remaining := make([]taskJob, 0, len(m.pending))
+	for _, job := range m.pending {
+		task, ok := m.tasks[job.id]
+		if !ok || task.AgentID != agentID {
+			remaining = append(remaining, job)
+			continue
+		}
+		task.Status = TaskCancelled
+		task.UpdatedAt = now
+		task.Error = &Error{Code: "agent_stopped", Message: "The agent was stopped before this run started"}
+		m.tasks[job.id] = task
+		m.appendTaskEventLocked(task, "task.cancelled", "Agent stopped before the queued run started.", now)
+	}
+	m.pending = remaining
+
+	cancels := make([]context.CancelFunc, 0)
+	for taskID, cancel := range m.running {
+		task, ok := m.tasks[taskID]
+		if !ok || task.AgentID != agentID {
+			continue
+		}
+		cancels = append(cancels, cancel)
+		m.appendTaskEventLocked(task, "task.cancel_requested", "Agent lifecycle action requested cancellation of the active run.", now)
+	}
+	return cancels
+}
+
+// ControlAgent enables, disables, or restarts an agent profile in the shared AI Runtime.
+// It does not create an operating-system process; runs remain bounded tasks owned by this runtime.
+func (m *Manager) ControlAgent(id, action string) (AgentRuntimeStatus, error) {
+	id = strings.TrimSpace(id)
+	action = strings.ToLower(strings.TrimSpace(action))
+	if action != "start" && action != "stop" && action != "restart" {
+		return AgentRuntimeStatus{}, &Error{Code: "invalid_request", Message: "Agent action must be start, stop, or restart"}
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	index := -1
+	for i, agent := range m.state.Agents {
+		if agent.ID == id {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return AgentRuntimeStatus{}, &Error{Code: "invalid_request", Message: "Agent was not found"}
+	}
+
+	previousAgent := m.state.Agents[index]
+	previousTasks := make(map[string]Task, len(m.tasks))
+	for taskID, task := range m.tasks {
+		previousTasks[taskID] = task
+	}
+	previousPending := append([]taskJob(nil), m.pending...)
+	previousEvents := append([]TaskEvent(nil), m.state.TaskEvents...)
+	now := time.Now().UTC()
+	var cancels []context.CancelFunc
+
+	switch action {
+	case "start":
+		if !m.state.Agents[index].Enabled {
+			m.state.Agents[index].Enabled = true
+			m.appendTaskEventLocked(Task{AgentID: id}, "agent.started", "Agent profile enabled.", now)
+		}
+	case "stop":
+		m.state.Agents[index].Enabled = false
+		cancels = m.stopAgentRunsLocked(id, now)
+		m.appendTaskEventLocked(Task{AgentID: id}, "agent.stopped", "Agent profile disabled; queued runs cancelled and active runs asked to stop.", now)
+	case "restart":
+		cancels = m.stopAgentRunsLocked(id, now)
+		m.state.Agents[index].Enabled = true
+		m.appendTaskEventLocked(Task{AgentID: id}, "agent.restarted", "Agent profile re-enabled; previous active runs were asked to stop.", now)
+	}
+
+	if err := m.persistLocked(); err != nil {
+		m.state.Agents[index] = previousAgent
+		m.tasks = previousTasks
+		m.pending = previousPending
+		m.state.TaskEvents = previousEvents
+		return AgentRuntimeStatus{}, err
+	}
+	for _, cancel := range cancels {
+		cancel()
+	}
+	m.dispatchLocked()
+	agent := m.state.Agents[index]
+	agent.Tasks = append([]string(nil), agent.Tasks...)
+	agent.SkillIDs = append([]string(nil), agent.SkillIDs...)
+	return m.agentStatusLocked(agent), nil
+}
+
 func (m *Manager) Task(id string) (Task, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -1868,7 +2098,7 @@ func (m *Manager) CancelTask(id string) error {
 	if !ok {
 		return &Error{Code: "invalid_request", Message: "AI task was not found"}
 	}
-	if task.Status == TaskCompleted || task.Status == TaskPartial || task.Status == TaskFailed || task.Status == TaskCancelled {
+	if task.Status == TaskCompleted || task.Status == TaskPartial || task.Status == TaskFailed || task.Status == TaskCancelled || task.Status == TaskInterrupted {
 		return &Error{Code: "invalid_request", Message: "This AI task has already finished"}
 	}
 	for i, job := range m.pending {
@@ -1877,19 +2107,28 @@ func (m *Manager) CancelTask(id string) error {
 		}
 		previousTask := task
 		previousPending := append([]taskJob(nil), m.pending...)
+		previousEvents := append([]TaskEvent(nil), m.state.TaskEvents...)
 		m.pending = append(m.pending[:i], m.pending[i+1:]...)
 		task.Status = TaskCancelled
 		task.UpdatedAt = time.Now().UTC()
 		task.Error = &Error{Code: "request_cancelled", Message: "The AI task was cancelled before it started"}
 		m.tasks[id] = task
+		m.appendTaskEventLocked(task, "task.cancelled", "Task cancelled before execution.", task.UpdatedAt)
 		if err := m.persistLocked(); err != nil {
 			m.pending = previousPending
 			m.tasks[id] = previousTask
+			m.state.TaskEvents = previousEvents
 			return err
 		}
 		return nil
 	}
 	if cancel, exists := m.running[id]; exists {
+		previousEvents := append([]TaskEvent(nil), m.state.TaskEvents...)
+		m.appendTaskEventLocked(task, "task.cancel_requested", "Cancellation requested for active task.", time.Now().UTC())
+		if err := m.persistLocked(); err != nil {
+			m.state.TaskEvents = previousEvents
+			return err
+		}
 		cancel()
 		return nil
 	}
@@ -1946,19 +2185,48 @@ func (m *Manager) UpsertAgent(agent AgentDefinition) (AgentDefinition, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i, existing := range m.state.Agents {
-		if existing.ID == agent.ID {
-			m.state.Agents[i] = agent
-			if err := m.persistLocked(); err != nil {
-				return AgentDefinition{}, err
-			}
-			return agent, nil
+		if existing.ID != agent.ID {
+			continue
 		}
+		previousAgents := append([]AgentDefinition(nil), m.state.Agents...)
+		previousTasks := make(map[string]Task, len(m.tasks))
+		for taskID, task := range m.tasks {
+			previousTasks[taskID] = task
+		}
+		previousPending := append([]taskJob(nil), m.pending...)
+		previousEvents := append([]TaskEvent(nil), m.state.TaskEvents...)
+		var cancels []context.CancelFunc
+		m.state.Agents[i] = agent
+		now := time.Now().UTC()
+		if existing.Enabled && !agent.Enabled {
+			cancels = m.stopAgentRunsLocked(agent.ID, now)
+			m.appendTaskEventLocked(Task{AgentID: agent.ID}, "agent.stopped", "Agent disabled from its profile settings.", now)
+		} else if !existing.Enabled && agent.Enabled {
+			m.appendTaskEventLocked(Task{AgentID: agent.ID}, "agent.started", "Agent enabled from its profile settings.", now)
+		}
+		if err := m.persistLocked(); err != nil {
+			m.state.Agents = previousAgents
+			m.tasks = previousTasks
+			m.pending = previousPending
+			m.state.TaskEvents = previousEvents
+			return AgentDefinition{}, err
+		}
+		for _, cancel := range cancels {
+			cancel()
+		}
+		m.dispatchLocked()
+		return agent, nil
 	}
 	if len(m.state.Agents) >= maxConfiguredAgents {
 		return AgentDefinition{}, &Error{Code: "resource_limit_exceeded", Message: fmt.Sprintf("IDIOS supports at most %d configured agents", maxConfiguredAgents)}
 	}
+	previousAgents := append([]AgentDefinition(nil), m.state.Agents...)
+	previousEvents := append([]TaskEvent(nil), m.state.TaskEvents...)
 	m.state.Agents = append(m.state.Agents, agent)
+	m.appendTaskEventLocked(Task{AgentID: agent.ID}, "agent.created", "Agent profile created.", time.Now().UTC())
 	if err := m.persistLocked(); err != nil {
+		m.state.Agents = previousAgents
+		m.state.TaskEvents = previousEvents
 		return AgentDefinition{}, err
 	}
 	return agent, nil
@@ -1971,21 +2239,36 @@ func (m *Manager) DeleteAgent(id string) error {
 		if agent.ID != id {
 			continue
 		}
-
-		previousAgents := m.state.Agents
-		previousMemories := m.state.AgentMemories
-		m.state.Agents = append(append([]AgentDefinition(nil), previousAgents[:i]...), previousAgents[i+1:]...)
+		previousAgents := append([]AgentDefinition(nil), m.state.Agents...)
+		previousMemories := append([]AgentMemory(nil), m.state.AgentMemories...)
+		previousTasks := make(map[string]Task, len(m.tasks))
+		for taskID, task := range m.tasks {
+			previousTasks[taskID] = task
+		}
+		previousPending := append([]taskJob(nil), m.pending...)
+		previousEvents := append([]TaskEvent(nil), m.state.TaskEvents...)
+		now := time.Now().UTC()
+		cancels := m.stopAgentRunsLocked(id, now)
+		m.state.Agents = append(append([]AgentDefinition(nil), m.state.Agents[:i]...), m.state.Agents[i+1:]...)
 		m.state.AgentMemories = make([]AgentMemory, 0, len(previousMemories))
 		for _, memory := range previousMemories {
 			if memory.AgentID != id {
 				m.state.AgentMemories = append(m.state.AgentMemories, memory)
 			}
 		}
+		m.appendTaskEventLocked(Task{AgentID: id}, "agent.deleted", "Agent profile and its memory notes were deleted; active runs were asked to stop.", now)
 		if err := m.persistLocked(); err != nil {
 			m.state.Agents = previousAgents
 			m.state.AgentMemories = previousMemories
+			m.tasks = previousTasks
+			m.pending = previousPending
+			m.state.TaskEvents = previousEvents
 			return err
 		}
+		for _, cancel := range cancels {
+			cancel()
+		}
+		m.dispatchLocked()
 		return nil
 	}
 	return &Error{Code: "invalid_request", Message: "Agent was not found"}
@@ -2382,26 +2665,16 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 						repaired.Content = ensureRequiredDiscussionSourceMarker(repaired.Content, req.Context, agent.ID, finalTurn)
 						repaired.Content = ensureChairPeerAttributions(repaired.Content, priorTurns, agent.ID, chairTurn)
 					}
-					originalHardProblem := discussionHardResponseProblem(response.Content, allowedSources, req.Context)
-					originalRequiredCitationProblem := discussionRequiredCitationProblem(response.Content, req.Context, agent.ID, finalTurn)
 					if repairErr == nil {
-						repairedHardProblem := discussionHardResponseProblem(repaired.Content, allowedSources, req.Context)
-						repairedRequiredCitationProblem := discussionRequiredCitationProblem(repaired.Content, req.Context, agent.ID, finalTurn)
-						if repairedHardProblem == "" && repairedRequiredCitationProblem == "" {
+						// Re-run the complete validator after correction. Checking only
+						// citation and hard-response rules here let a repaired answer repeat
+						// a peer verbatim and still be persisted as completed.
+						repairedProblem := validateDiscussionContribution(repaired.Content, allowedSources, req.Context, priorTurns, agent.ID, finalTurn)
+						if repairedProblem == "" {
 							response = repaired
-						} else if originalHardProblem != "" || originalRequiredCitationProblem != "" {
-							if repairedHardProblem == "" {
-								repairedHardProblem = repairedRequiredCitationProblem
-							}
-							repairFailure = repairReason + "; correction still invalid: " + repairedHardProblem
 						} else {
-							// A poor repair must not destroy an otherwise complete, grounded answer.
-							contributionWarnings = append(contributionWarnings, "The correction attempt introduced a hard validation error; the original complete response was retained.")
+							repairFailure = repairReason + "; correction still invalid: " + repairedProblem
 						}
-					} else if originalHardProblem == "" && originalRequiredCitationProblem == "" {
-						// A repair timeout is a quality warning only when the original turn
-						// already meets every role-mandated citation requirement.
-						contributionWarnings = append(contributionWarnings, "The correction attempt did not finish ("+safeMessage(repairErr)+"); the original complete response was retained for peer review.")
 					} else {
 						repairFailure = repairReason + "; correction attempt failed: " + safeMessage(repairErr)
 					}
@@ -2612,14 +2885,24 @@ func discussionReviewMessages(messages []Message, agent AgentDefinition, round i
 		fmt.Fprintf(&review, "\n\nREQUIRED PEER TARGET: %q. Actual claim: %s\nYour first sentence MUST begin exactly with %q. Assess this named claim; do not write a generic summary.",
 			name, compactDiscussionExcerpt(target.Content, 300), "Regarding "+name+"'s point,")
 	}
+	if agent.ID == "evidence-auditor" && !finalTurn {
+		review.WriteString("\nEVIDENCE AUDIT DELIVERABLE: Examine the named peer's one specific factual or interpretive claim against the supplied source. State whether the source directly supports it, supports only part of it, or does not establish it. Identify one concrete evidence boundary or citation gap. Add a new audit finding rather than repeating the Reader's summary, MIMI's Chair wording, or another specialist's conclusion. Do not quote more than one short phrase from the peer. If the source cannot decide the claim, say exactly what remains unproven.")
+	}
 	if !finalTurn && agent.ID != "discussion-chair" && len(previous) > 0 && previous[len(previous)-1].AgentID == "discussion-chair" {
 		review.WriteString("\nCHAIR-REVIEW RULE: MIMI's prior Chair turn is a conclusion to verify, not wording to echo. Independently test one concrete claim or qualification against the supplied source and earlier peer reasoning. Add your own role-specific point, or state that no additional supported point is available.")
 	}
+	reviewHistory := previous
+	if agent.ID == "evidence-auditor" && len(targets) > 0 {
+		// Keep the evidence auditor focused on the one role-relevant claim it must
+		// verify. The validator still checks against the full peer history below.
+		reviewHistory = []AgentContribution{targets[0]}
+		review.WriteString("\nAUDIT SCOPE: The named Steelman contribution below is the only peer claim to audit in this turn. Do not reproduce or summarize other participants' contributions; add one independent source-based finding.\n")
+	}
 	start := 0
-	if len(previous) > 8 {
-		start = len(previous) - 8
+	if len(reviewHistory) > 8 {
+		start = len(reviewHistory) - 8
 		review.WriteString("\nEARLIER DISCUSSION LEDGER (compressed; preserve these original claims and accepted corrections):\n")
-		for _, item := range previous[:start] {
+		for _, item := range reviewHistory[:start] {
 			content := compactDiscussionExcerpt(item.Content, 500)
 			if content == "" && item.Error != nil {
 				content = "No usable response; " + compactDiscussionExcerpt(item.Error.Message, 100)
@@ -2628,7 +2911,7 @@ func discussionReviewMessages(messages []Message, agent AgentDefinition, round i
 		}
 		review.WriteString("RECENT PEER TURNS (fuller context; address one actual claim and advance it):\n")
 	}
-	for _, item := range previous[start:] {
+	for _, item := range reviewHistory[start:] {
 		content := compactDiscussionExcerpt(item.Content, 700)
 		if content == "" && item.Error != nil {
 			content = "No usable response."
@@ -3226,7 +3509,9 @@ func discussionPeerRolePreference(agentID string) []string {
 	case "reviewer":
 		return []string{"reader", "steelman", "tutor"}
 	case "evidence-auditor":
-		return []string{"reader", "steelman", "tutor"}
+		// Audit the strongest steelman claim first, rather than repeating the
+		// Reader summary that most other specialists already review.
+		return []string{"steelman", "reader", "tutor"}
 	case "counterexample-tester":
 		return []string{"steelman", "reader", "reviewer"}
 	case "code-cartographer":
@@ -3314,6 +3599,9 @@ func discussionRepairInstructionWithPeers(reason string, allowedSources map[stri
 		return instruction + "\n\nREQUIRED ROUND CHAIR CHECKPOINT — compare the actual opening positions by the displayed names above. This is provisional, not the final answer; do not ask the reader a question and identify the next substantive issue for the specialists to test." + peers.String()
 	}
 	name := strings.TrimSpace(targets[0].AgentName)
+	if agentID == "evidence-auditor" {
+		return instruction + "\n\nREQUIRED EVIDENCE AUDIT — address this exact Steelman claim, not the Reader summary. Your first sentence MUST begin with " + fmt.Sprintf("%q", "Regarding "+name+"'s point,") + ". Then give: (1) one short claim fragment being checked, (2) whether the supplied passage supports, partly supports, or does not establish it, and (3) one concrete evidence boundary or citation gap. Add a new finding; do not copy any other contribution or merely restate the Chair."
+	}
 	return instruction + "\n\nREQUIRED PEER TARGET — address this exact participant and claim; do not choose another speaker:" + peers.String() + fmt.Sprintf("\nYour first sentence MUST begin with %q, then assess this claim. Do not start with a generic summary.", "Regarding "+name+"'s point,")
 }
 
@@ -3657,6 +3945,9 @@ func discussionMessages(req DiscussionRequest, agent AgentDefinition, synthesis 
 	}
 	systemPrompt := fmt.Sprintf("You are the IDIOS Shelf discussion persona %q. Role: %s. Instructions: %s\nRequired format: %s. You are in an evidence-led live round-table, not writing a standalone answer. HARD RULES: (1) Discuss only the supplied page text, saved annotations, and earlier turns. Never infer unseen chapters or pretend you have web access. (2) Distinguish direct textual evidence, interpretation, and speculation. If evidence is missing, explicitly say it is missing. Preserve the direction of explicit negations and qualifications: a claim that material is not peripheral must never be softened into optional or unimportant merely because readers may choose their preferred route. Treat reader discretion and theoretical importance as separate propositions. (3) Never invent quotations, page numbers, or [source:ID] markers; use only exact source IDs supplied in context. (4) When earlier speaker turns are present, respond to one specific claim by a named participant; name them, fairly restate the claim, then agree/disagree/refine it and give a reason. If this is the opening turn and no peer claim exists yet, fulfil your role-specific deliverable independently from the supplied source; a specialist may validly report that no grounded connection, material ambiguity, or fair counterexample exists. Never invent a conversation or disagreement. (5) Do not repeat prior turns or give a generic summary; add one useful new step. (6) Do not ask the reader anything unless you are the final chair at the end of the final round and the answer could change the conclusion. (7) Provide concise public reasoning, never private hidden chain-of-thought. For compact local models, use 3–4 concise sentences and at most 85 words (final chair: 110 words). No headings, numbered lists, introductions, or generic book summaries. Reader notes are interpretations, not authoritative evidence. Never claim to have saved a note or highlight unless IDIOS confirms it.", agent.Name, role, instruction, outputFormat)
 	systemPrompt += "\n\nIDENTITY AND ORIGINALITY: You are only " + agent.Name + ". Never present another agent's name, role, or response as your own. Treat every peer contribution as a claim to inspect, not as evidence. Agreement is not a reason to paraphrase: add a distinct role-specific implication, qualification, or correction; if you have no independent addition, say so plainly."
+	if guidance := discussionSourceLogicGuidance(req.Context, agent.ID); guidance != "" {
+		systemPrompt += "\n\nSOURCE-SPECIFIC LOGICAL GUIDANCE:\n" + guidance
+	}
 	if focus := discussionRoleFocus(agent.ID); focus != "" {
 		systemPrompt += "\n\nROLE-SPECIFIC DELIVERABLE: " + focus
 	}
@@ -3664,6 +3955,52 @@ func discussionMessages(req DiscussionRequest, agent AgentDefinition, synthesis 
 		systemPrompt += "\n\nCompact attached-skill guidance (only apply what matters now):\n" + skillInstructions
 	}
 	return []Message{{Role: "system", Content: systemPrompt}, {Role: "user", Content: b.String()}}
+}
+
+// discussionSourceLogicGuidance turns a difficult logical distinction in the source
+// into an explicit, compact instruction for small local models. It is activated only
+// when the supplied page itself states both propositions; it never adds book facts.
+func discussionSourceLogicGuidance(passages []ContextPassage, agentID string) string {
+	var source strings.Builder
+	for _, passage := range passages {
+		source.WriteString(passage.Text)
+		source.WriteByte('\n')
+	}
+	text := source.String()
+	lower := strings.ToLower(text)
+	references := sourceChapterReferencePattern.FindAllString(text, -1)
+	seen := make(map[string]bool)
+	uniqueReferences := make([]string, 0, len(references))
+	for _, reference := range references {
+		reference = strings.Join(strings.Fields(reference), " ")
+		key := strings.ToLower(reference)
+		if !seen[key] {
+			seen[key] = true
+			uniqueReferences = append(uniqueReferences, reference)
+		}
+	}
+	sort.Strings(uniqueReferences)
+
+	var guidance strings.Builder
+	if len(uniqueReferences) > 0 {
+		guidance.WriteString("Chapter references actually present in the supplied text: ")
+		guidance.WriteString(strings.Join(uniqueReferences, "; "))
+		guidance.WriteString(". Do not introduce any other chapter number, section, or unseen chapter content.\n")
+	}
+	importanceClaim := strings.Contains(lower, "do not mean to suggest") &&
+		strings.Contains(lower, "peripheral") && strings.Contains(lower, "applications")
+	readerChoice := strings.Contains(lower, "preferences") &&
+		(strings.Contains(lower, "more free") || strings.Contains(lower, "free to follow"))
+	if importanceClaim && readerChoice {
+		guidance.WriteString("The page makes two separate points: it explicitly says the named chapters are not peripheral or merely applications and describes them as an important test of the theory; separately, the reader is freer to choose which problems to approach first. The second point grants flexibility about reading route/order; it does not qualify, reverse, or downgrade the first point. Do not call the chapters optional, skippable, peripheral, or unimportant, and do not invent their contents. Preserve both propositions without turning them into a disagreement.\n")
+		switch agentID {
+		case "tutor":
+			guidance.WriteString("Tutor deliverable: explain this distinction plainly. Do not invent a counterclaim, do not infer chapter contents, and do not use 'optional reading' as shorthand for reader choice. If you need a limitation, say only that this page does not describe the detailed contents of each chapter.")
+		case "steelman":
+			guidance.WriteString("Steelman deliverable: steelman only a genuine interpretation that remains open on this page. You must not manufacture the claim that the chapters are optional or unimportant; that directly contradicts the supplied text. A fair limitation is that this page does not describe the detailed contents of each chapter or show exactly how each topic modifies the theory.")
+		}
+	}
+	return strings.TrimSpace(guidance.String())
 }
 
 type builtinAgentSkillPreset struct {
@@ -3674,7 +4011,7 @@ type builtinAgentSkillPreset struct {
 func builtinAgentSkillDefaults() map[string]builtinAgentSkillPreset {
 	return map[string]builtinAgentSkillPreset{
 		"reader":                {IDs: []string{"core-reliability", "active-reading", "sequential-agent-dialogue", "claim-evidence-audit", "discussion-continuity"}, Instructions: "Identify one central claim and the strongest exact supplied evidence. Distinguish explicit text from inference. After the opening turn, name one actual peer claim and assess it as supported, partly supported, unclear, or unsupported. Add one correction or refinement; never repeat the thread. If evidence is absent, say so."},
-		"tutor":                 {IDs: []string{"core-reliability", "learning-coach", "sequential-agent-dialogue", "concept-explanation", "critical-thinking"}, Instructions: "Explain one difficult concept clearly without removing essential qualifications. Use at most one small hypothetical example. In debate, answer the named peer's actual point, test the reasoning, and revise when challenged successfully. Never ask the reader; only MIMI may ask a consequential final question."},
+		"tutor":                 {IDs: []string{"core-reliability", "learning-coach", "sequential-agent-dialogue", "concept-explanation", "critical-thinking"}, Instructions: "Explain one difficult concept clearly without removing essential qualifications. In a source that distinguishes a subject's importance from a reader's freedom to choose an order or route, state those as separate propositions: choice of reading path does not make the subject optional or less important. Do not invent an opposing claim or extra chapter content. Use at most one small hypothetical example only when it clarifies without changing the source's meaning. In debate, answer the named peer's actual point, test the reasoning, and revise when challenged successfully. Never ask the reader; only MIMI may ask a consequential final question."},
 		"translator":            {IDs: []string{"core-reliability", "contextual-translation", "sequential-agent-dialogue", "ambiguity-detection"}, Instructions: "Focus on one material wording, terminology, or translation ambiguity. Offer at most two context-supported readings and explain whether the difference changes the conclusion. Preserve meaning and tone. Do not translate the whole page unless asked."},
 		"note-writer":           {IDs: []string{"core-reliability", "writing-and-synthesis", "pdf-annotation-authoring", "sequential-agent-dialogue"}, Instructions: "Offer one concise, source-grounded insight. Proposed highlight text must exactly match supplied text and identify the page when available. Never claim a note or highlight was saved without explicit success confirmation."},
 		"reviewer":              {IDs: []string{"core-reliability", "critical-thinking", "evidence-research", "counterexample-testing", "claim-evidence-audit", "source-verification", "sequential-agent-dialogue"}, Instructions: "Audit one named speaker's exact claim. Verdict: supported, partly supported, unclear, or unsupported. Give the strongest supplied evidence, explain the precise gap, and propose one correction. Do not call an unproven claim false or invent objections/citations."},
@@ -3686,7 +4023,7 @@ func builtinAgentSkillDefaults() map[string]builtinAgentSkillPreset {
 		"discussion-chair":      {IDs: []string{"core-reliability", "discussion-continuity", "critical-thinking", "conflict-resolution", "claim-evidence-audit", "sequential-agent-dialogue"}, Instructions: "You are MIMI, the primary Shelf companion and final Chair. In non-final rounds, contribute a specific peer critique without premature synthesis. On the final turn, compare the actual named positions, weigh evidence asymmetrically when warranted, state what is resolved/narrowed/still open, and refine the conclusion. Ask at most one final reader question only if its answer could change the interpretation."},
 		"evidence-auditor":      {IDs: []string{"core-reliability", "evidence-research", "critical-thinking", "claim-evidence-audit", "source-verification", "sequential-agent-dialogue"}, Instructions: "Audit one exact claim from a named agent against supplied page evidence. Give a verdict and traceable reason. Check source markers exactly and distinguish direct statements from inference. Missing evidence is not proof of falsity; never invent sources or unseen chapters."},
 		"ambiguity-scout":       {IDs: []string{"core-reliability", "contextual-translation", "active-reading", "ambiguity-detection", "sequential-agent-dialogue"}, Instructions: "Identify one genuine wording, referent, definition, translation, or scope ambiguity that could materially change the reading. Give no more than two plausible readings, their textual support, and the consequence. If ambiguity is immaterial or unsupported, say so."},
-		"steelman":              {IDs: []string{"core-reliability", "critical-thinking", "counterargument-generation", "sequential-agent-dialogue"}, Instructions: "Restate the strongest fair version of the position you challenge before testing its key premise. Use a serious objection, not a caricature. If the objection fails, acknowledge that; if it narrows the claim, specify the narrower defensible version."},
+		"steelman":              {IDs: []string{"core-reliability", "critical-thinking", "counterargument-generation", "sequential-agent-dialogue"}, Instructions: "Restate the strongest fair version of the position you challenge before testing its key premise. Never manufacture an opposing claim that reverses an explicit statement in the supplied source. If the source explicitly protects a subject's importance while allowing readers to choose their route through it, do not argue that the subject is optional, peripheral, skippable, or unimportant. A fair challenge may identify what the page does not establish about details, examples, or consequences, but must preserve the source's explicit conclusion. Use a serious objection, not a caricature. If the objection fails, acknowledge that; if it narrows the claim, specify the narrower defensible version."},
 		"scope-keeper":          {IDs: []string{"core-reliability", "active-reading", "discussion-continuity", "source-verification", "sequential-agent-dialogue"}, Instructions: "Check whether a page-level fact has been generalized to the whole book or whether the claim exceeds supplied evidence. Label direct text, reasonable inference, and unverified wider-context claim. Narrow overreach without asserting the opposite."},
 		"code-cartographer":     {IDs: []string{"core-reliability", "critical-thinking", "technical-text-analysis", "programming", "computer-architecture", "sequential-agent-dialogue"}, Instructions: "Analyze one technical claim and its implementation consequences. Preserve code tokens exactly; separate source statements from technical inference; identify assumptions or edge cases. Do not claim code was executed or tests passed without actual results."},
 		"signal-scout":          {IDs: []string{"core-reliability", "active-reading", "critical-thinking", "claim-evidence-audit", "sequential-agent-dialogue"}, Instructions: "Propose at most one candidate overlooked assumption, ambiguity, or claim for stronger peers to test. Mark it as low-confidence, cite only supplied evidence, and do not decide the verdict or manufacture a disagreement."},

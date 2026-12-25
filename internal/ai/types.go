@@ -236,8 +236,9 @@ const (
 	TaskRunning   TaskStatus = "running"
 	TaskCompleted TaskStatus = "completed"
 	TaskPartial   TaskStatus = "partially_completed"
-	TaskFailed    TaskStatus = "failed"
-	TaskCancelled TaskStatus = "cancelled"
+	TaskFailed      TaskStatus = "failed"
+	TaskCancelled   TaskStatus = "cancelled"
+	TaskInterrupted TaskStatus = "interrupted"
 )
 
 type Task struct {
@@ -252,6 +253,28 @@ type Task struct {
 	Result     *GenerateResponse `json:"result,omitempty"`
 	Workflow   *WorkflowResult   `json:"workflow,omitempty"`
 	Error      *Error            `json:"error,omitempty"`
+}
+
+// TaskEvent is a persistent lifecycle record for a run or agent profile.
+// Events contain operational metadata only, never prompts, model output or credentials.
+type TaskEvent struct {
+	ID        string     `json:"id"`
+	TaskID    string     `json:"task_id,omitempty"`
+	AgentID   string     `json:"agent_id,omitempty"`
+	Type      string     `json:"type"`
+	Status    TaskStatus `json:"status,omitempty"`
+	Message   string     `json:"message,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+// AgentRuntimeStatus combines profile configuration with live queue/runtime counters.
+// Agents are task-driven profiles, not separate operating-system processes.
+type AgentRuntimeStatus struct {
+	Agent       AgentDefinition `json:"agent"`
+	State       string          `json:"state"`
+	PendingRuns int             `json:"pending_runs"`
+	RunningRuns int             `json:"running_runs"`
+	LastRunAt   *time.Time      `json:"last_run_at,omitempty"`
 }
 
 type Status struct {
