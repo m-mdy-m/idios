@@ -67,8 +67,8 @@ func (s *Server) getAIAgentCapabilities(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"available": domain.AgentCapabilities(),
-		"grants": grants,
+		"available":      domain.AgentCapabilities(),
+		"grants":         grants,
 		"default_policy": "deny",
 		"execution_note": "A grant is an authorization record only. It does not activate a tool that the current agent runtime does not implement.",
 	})
