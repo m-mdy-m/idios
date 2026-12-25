@@ -1388,7 +1388,7 @@ func (m *Manager) Stream(ctx context.Context, req GenerateRequest, emit func(Str
 		StreamEvents(context.Context, GenerateRequest, func(ProviderStreamEvent) error) error
 	}); ok {
 		err = eventStreamer.StreamEvents(child, req, func(chunk ProviderStreamEvent) error {
-			if chunk.Type != "delta" && chunk.Type != "reasoning" {
+			if chunk.Type != "delta" && chunk.Type != "reasoning_summary" {
 				return nil
 			}
 			return emit(StreamEvent{Type: chunk.Type, Text: chunk.Text, ProviderID: cfg.ID, Model: model})
