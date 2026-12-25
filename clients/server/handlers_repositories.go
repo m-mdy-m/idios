@@ -46,6 +46,24 @@ func (s *Server) getRepositoryFiles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
+func (s *Server) getRepositoryFileMetadata(w http.ResponseWriter, r *http.Request) {
+	items, err := s.app.ListRepositoryFileMetadata(requestContext(r), r.PathValue("ref"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *Server) getRepositoryFile(w http.ResponseWriter, r *http.Request) {
+	item, err := s.app.GetRepositoryFile(requestContext(r), r.PathValue("ref"), r.URL.Query().Get("path"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
+}
+
 func (s *Server) putRepositoryFile(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Path    string `json:"path"`
