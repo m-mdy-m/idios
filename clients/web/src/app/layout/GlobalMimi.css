@@ -32,7 +32,7 @@
   display: flex;
   width: min(var(--mimi-panel-width), calc(100vw - 32px));
   height: min(660px, calc(100dvh - 44px));
-  min-height: 360px;
+  min-height: min(360px, calc(100dvh - 44px));
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--border-strong);
@@ -84,7 +84,7 @@
 .global-mimi__footer button:hover { color: var(--text); }
 @media (max-width: 600px) {
   .global-mimi { right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); }
-  .global-mimi__panel { width: calc(100vw - 20px); height: min(620px, calc(100dvh - 20px)); min-height: 300px; border-radius: 12px; }
+  .global-mimi__panel { width: calc(100vw - 20px); height: min(620px, calc(100dvh - 20px)); min-height: min(300px, calc(100dvh - 20px)); border-radius: 12px; }
   .global-mimi__module { max-width: 80px; }
 }
 @media (max-width: 420px) {
