@@ -31,7 +31,7 @@ body { font-size: 13px; }
 .unix-sidebar { background: var(--bg-elevated); border-right-color: var(--border); }
 .unix-main-column { background: var(--bg); background-image: none; }
 .unix-topbar { background: var(--bg); border-bottom-color: var(--border); backdrop-filter: none; }
-.unix-page-content { max-width: 1600px; padding: 34px 38px 48px; }
+.unix-page-content { max-width: 1600px; padding: clamp(30px, 2.4vw, 42px) clamp(24px, 3.2vw, 52px) 52px; }
 .unix-nav-link { border-radius: 2px; }
 .unix-nav-link.is-active { color: var(--text); background: var(--surface-hover); border-color: transparent; box-shadow: inset 2px 0 var(--accent); }
 .unix-search-trigger, .unix-icon-button, .unix-profile-button { border-radius: 2px; }

@@ -1,6 +1,7 @@
 .agents-page { min-width: 0; }
-.agents-layout { display: grid; grid-template-columns: minmax(210px, 250px) minmax(0, 1fr) minmax(230px, 280px); gap: 14px; align-items: start; }
-.agents-roster, .agents-profile, .agents-chat, .agents-memory, .agents-runtime-card { min-width: 0; border: 1px solid var(--border); background: var(--surface); }
+.agents-layout { display: grid; grid-template-columns: minmax(210px, 250px) minmax(0, 1fr) minmax(230px, 280px); gap: 16px; align-items: start; }
+/* Tile/Card deliberately has no built-in padding; feature panels own their content inset. */
+.agents-roster, .agents-profile, .agents-chat, .agents-memory, .agents-runtime-card { min-width: 0; padding: 16px; border: 1px solid var(--border); background: var(--surface); }
 .agents-roster { position: sticky; top: 14px; }
 .agents-panel-heading, .agents-chat-heading, .agents-profile-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .agents-panel-heading h2, .agents-chat-heading h2, .agents-profile h2 { margin: 4px 0 0; color: var(--text); font-size: 15px; font-weight: 650; letter-spacing: -.025em; }
@@ -73,7 +74,7 @@
 .agents-runtime-stat { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 10px; }
 .agents-runtime-stat strong { color: var(--text-soft); font: 11px var(--font-mono); }
 @media (max-width: 1180px) { .agents-layout { grid-template-columns: minmax(190px, 225px) minmax(0, 1fr); } .agents-memory-column { grid-column: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .agents-layout { grid-template-columns: minmax(0, 1fr); } .agents-roster { position: static; } .agents-memory-column { grid-column: auto; display: flex; } .agents-editor-grid, .agents-skill-grid { grid-template-columns: minmax(0, 1fr); } .agents-chat-heading, .agents-profile-top { flex-direction: column; } .agents-chat-heading-actions { width: 100%; } .agents-chat-heading-actions select { flex: 1; max-width: none; } .agents-context-note { width: 100%; margin-left: 0; } .agents-composer { flex-direction: column; align-items: stretch; } .agents-composer button { align-self: flex-end; } }
+@media (max-width: 760px) { .agents-layout { grid-template-columns: minmax(0, 1fr); } .agents-roster, .agents-profile, .agents-chat, .agents-memory, .agents-runtime-card { padding: 14px; } .agents-roster { position: static; } .agents-memory-column { grid-column: auto; display: flex; } .agents-editor-grid, .agents-skill-grid { grid-template-columns: minmax(0, 1fr); } .agents-chat-heading, .agents-profile-top { flex-direction: column; } .agents-chat-heading-actions { width: 100%; } .agents-chat-heading-actions select { flex: 1; max-width: none; } .agents-context-note { width: 100%; margin-left: 0; } .agents-composer { flex-direction: column; align-items: stretch; } .agents-composer button { align-self: flex-end; } }
 @media (prefers-reduced-motion: reduce) { .agents-page *, .agents-page *::before, .agents-page *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; } }
 
 .agents-button--small { min-height: 29px; padding: 5px 9px; font-size: 10px; }
