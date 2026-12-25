@@ -206,8 +206,8 @@ export function AgentCapabilityPanel({ agentId }: Props) {
           <small>{grant.revoked_at ? 'Revoked ' + formatTime(grant.revoked_at) : 'Granted ' + formatTime(grant.granted_at)}</small>
         </div>
         {!grant.revoked_at && <div className="agent-capability-panel__actions">
-          <Button size="sm" variant="secondary" disabled={Boolean(busy)} loading={busy === 'check:' + grant.id} onClick={() => void checkGrant(grant)}><ShieldAlert size={13} /> Check</Button>
-          <Button size="sm" variant="secondary" disabled={Boolean(busy)} loading={busy === grant.id} onClick={() => void revokeGrant(grant)}><X size={13} /> Revoke</Button>
+          <Button className="agents-button--small" variant="secondary" disabled={Boolean(busy)} loading={busy === 'check:' + grant.id} onClick={() => void checkGrant(grant)}><ShieldAlert size={13} /> Check</Button>
+          <Button className="agents-button--small" variant="secondary" disabled={Boolean(busy)} loading={busy === grant.id} onClick={() => void revokeGrant(grant)}><X size={13} /> Revoke</Button>
         </div>}
       </article>) : <p className="agents-memory-empty">No permissions have been approved for this agent.</p>}
     </section>
