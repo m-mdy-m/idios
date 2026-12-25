@@ -122,9 +122,12 @@ func TestAgentControlStopsQueuedRunsAndRequestsActiveCancellation(t *testing.T) 
 	foundStop, foundStart, foundRestart := false, false, false
 	for _, event := range manager.AgentEvents(agent.ID) {
 		switch event.Type {
-		case "agent.stopped": foundStop = true
-		case "agent.started": foundStart = true
-		case "agent.restarted": foundRestart = true
+		case "agent.stopped":
+			foundStop = true
+		case "agent.started":
+			foundStart = true
+		case "agent.restarted":
+			foundRestart = true
 		}
 	}
 	if !foundStop || !foundStart || !foundRestart {
