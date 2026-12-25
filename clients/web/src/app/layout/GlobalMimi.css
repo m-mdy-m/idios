@@ -261,15 +261,15 @@
 .global-mimi__context-search input::placeholder { color: var(--muted-2); }
 
 
-/* Reasoning is a separate, user-controlled disclosure; it never replaces the final answer. */
-.global-mimi__reasoning {
+/* Safe provider progress is a separate, user-controlled disclosure; it never replaces the final answer. */
+.global-mimi__progress-summary {
   margin: 0 0 9px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
   border-radius: 7px;
   background: color-mix(in srgb, var(--accent-soft) 42%, var(--surface));
 }
-.global-mimi__reasoning summary {
+.global-mimi__progress-summary summary {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -281,8 +281,8 @@
   cursor: pointer;
   list-style: none;
 }
-.global-mimi__reasoning summary::-webkit-details-marker { display: none; }
-.global-mimi__reasoning summary::after {
+.global-mimi__progress-summary summary::-webkit-details-marker { display: none; }
+.global-mimi__progress-summary summary::after {
   width: 6px;
   height: 6px;
   margin-left: auto;
@@ -292,11 +292,11 @@
   transform: rotate(45deg);
   transition: transform 120ms ease;
 }
-.global-mimi__reasoning[open] summary::after { transform: rotate(225deg); }
-.global-mimi__reasoning summary > svg { color: var(--accent); }
-.global-mimi__reasoning summary small { margin-left: auto; color: var(--muted-2); font-size: 9px; font-weight: 500; }
-.global-mimi__reasoning summary small + * { margin-left: 0; }
-.global-mimi__reasoning > p {
+.global-mimi__progress-summary[open] summary::after { transform: rotate(225deg); }
+.global-mimi__progress-summary summary > svg { color: var(--accent); }
+.global-mimi__progress-summary summary small { margin-left: auto; color: var(--muted-2); font-size: 9px; font-weight: 500; }
+.global-mimi__progress-summary summary small + * { margin-left: 0; }
+.global-mimi__progress-summary > p {
   margin: 0;
   padding: 8px 10px 10px;
   border-top: 1px solid var(--border);
@@ -545,7 +545,7 @@
   border-radius: 99px;
   background: var(--border-strong);
 }
-.global-mimi__reasoning > p { font-size: 12px; line-height: 1.75; }
+.global-mimi__progress-summary > p { font-size: 12px; line-height: 1.75; }
 .global-mimi__answer-pending { font-size: 12px; }
 @media (max-width: 600px) {
   .global-mimi {
