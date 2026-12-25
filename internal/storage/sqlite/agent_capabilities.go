@@ -381,7 +381,7 @@ func (s *Store) CheckAIAgentCapability(ctx context.Context, agentID, capability,
 		if _, err := p.changes(ctx, `INSERT INTO ai_agent_capability_audit
 			(id,agent_id,capability,resource,event,decision,reason,created_at)
 			VALUES(?,?,?,?,?,?,?,?)`,
-			auditID, agentID, capability, resource, event, verdict, reason, timeText(now)); err != nil {
+			auditID, agentID, capability, redactCapabilityAuditResource(resource), event, verdict, reason, timeText(now)); err != nil {
 			return err
 		}
 		decision = domain.AgentCapabilityDecision{
