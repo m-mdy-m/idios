@@ -160,3 +160,23 @@
     justify-items: start;
   }
 }
+
+
+.agent-capability-panel__audit-export {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-left: auto;
+}
+.agent-capability-panel__audit-export a {
+  color: var(--accent-strong);
+  font-size: 9px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.agent-capability-panel__audit-export a:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
