@@ -78,25 +78,21 @@ idios_verify_target() {
   go mod download
   (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go mod download)
   idios_prepare_web
-  local changed_go_files
+
+  local changed_go_files=""
   local unformatted=""
-  if git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+  if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
+    git fetch --no-tags origin "$GITHUB_BASE_REF"
+    changed_go_files="$(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD" -- '*.go')"
+  elif git rev-parse --verify HEAD^ >/dev/null 2>&1; then
     changed_go_files="$(git diff --name-only HEAD^ HEAD -- '*.go')"
-  else
-    changed_go_files=""
   fi
+
   if [[ -n "$changed_go_files" ]]; then
     while IFS= read -r file; do
       [[ -f "$file" ]] || continue
       if [[ -n "$(gofmt -l "$file")" ]]; then
-        unformatted+="$file"
-  idios_build_binary "$target"
-  local suffix=""
-  [[ "$target" == windows-* ]] && suffix='.exe'
-  local release_tag="${PIPELINE_RELEASE_TAG:-${GITHUB_REF_NAME:-v${VERSION:-3.2.2}}}"
-  IDIOS_EXPECT_VERSION="${release_tag#v}" IDIOS_BIN="dist/idios${suffix}" sh ./scripts/smoke-platform.sh
-}
-\n'
+        unformatted+="$file"$'\n'
       fi
     done <<< "$changed_go_files"
   fi
@@ -108,6 +104,7 @@ idios_verify_target() {
     done <<< "$unformatted"
     exit 1
   fi
+
   go test ./...
   go vet ./...
   (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go test ./...)
