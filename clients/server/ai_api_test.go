@@ -661,7 +661,7 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 		t.Fatalf("ungranted capability check = %d %s", denied.Code, denied.Body.String())
 	}
 
-	approvalBody := `{"capability":"filesystem.read","resource":"/workspace/project/README.md","reason":"Read one approved project document"}`
+	approvalBody := `{"capability":"filesystem.read","resource":"/workspace/project/README.md","reason":"Read one approved project document","expires_in_seconds":3600}`
 	createRequest := httptest.NewRequest(http.MethodPost, "/api/ai/agents/"+agent.ID+"/capability-approvals", strings.NewReader(approvalBody))
 	createRequest.SetPathValue("id", agent.ID)
 	created := httptest.NewRecorder()
@@ -673,7 +673,7 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 	if err := json.Unmarshal(created.Body.Bytes(), &approval); err != nil {
 		t.Fatal(err)
 	}
-	if approval.ID == "" || approval.Status != "pending" {
+	if approval.ID == "" || approval.Status != "pending" || approval.GrantTTLSeconds != 3600 {
 		t.Fatalf("created approval = %+v", approval)
 	}
 
@@ -709,7 +709,7 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	grants, err := store.ListAIAgentCapabilityGrants(httptest.NewRequest(http.MethodGet, "/", nil).Context(), agent.ID, true)
-	if err != nil || len(grants) != 1 {
+	if err != nil || len(grants) != 1 || grants[0].ExpiresAt == nil || grants[0].ExpiresAt.Sub(grants[0].GrantedAt) != time.Hour {
 		t.Fatalf("grants = %+v err=%v", grants, err)
 	}
 
@@ -734,6 +734,53 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 		!strings.Contains(audit.Body.String(), "access.denied") || !strings.Contains(audit.Body.String(), "grant.revoked") {
 		t.Fatalf("capability audit response = %d %s", audit.Code, audit.Body.String())
 	}
+	// Exported records must not leak URL credentials, signed query values, or
+	// credential-like values accidentally included in an operator's reason text.
+	_, err = store.CreateAIAgentCapabilityApproval(httptest.NewRequest(http.MethodGet, "/", nil).Context(), domain.AgentCapabilityApproval{
+		AgentID: agent.ID, Capability: domain.AgentCapabilityNetworkRequest,
+		Resource: "https://user:pass@api.example.test/v1?token=ultra-secret#fragment",
+		Reason: "Operator note token=ultra-secret", GrantTTLSeconds: 3600,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exportJSONRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/"+agent.ID+"/capability-audit/export?format=json", nil)
+	exportJSONRequest.SetPathValue("id", agent.ID)
+	exportJSON := httptest.NewRecorder()
+	server.exportAIAgentCapabilityAudit(exportJSON, exportJSONRequest)
+	if exportJSON.Code != http.StatusOK ||
+		!strings.Contains(exportJSON.Body.String(), "https://api.example.test/v1") ||
+		strings.Contains(exportJSON.Body.String(), "ultra-secret") ||
+		strings.Contains(exportJSON.Body.String(), "user:pass") ||
+		strings.Contains(exportJSON.Body.String(), "#fragment") ||
+		!strings.Contains(exportJSON.Body.String(), "[REDACTED]") {
+		t.Fatalf("redacted audit JSON export = %d %s", exportJSON.Code, exportJSON.Body.String())
+	}
+	if exportJSON.Header().Get("Cache-Control") != "no-store" ||
+		exportJSON.Header().Get("Content-Disposition") == "" {
+		t.Fatalf("audit JSON export headers = %v", exportJSON.Header())
+	}
+
+	exportCSVRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/"+agent.ID+"/capability-audit/export?format=csv", nil)
+	exportCSVRequest.SetPathValue("id", agent.ID)
+	exportCSV := httptest.NewRecorder()
+	server.exportAIAgentCapabilityAudit(exportCSV, exportCSVRequest)
+	if exportCSV.Code != http.StatusOK || !strings.Contains(exportCSV.Header().Get("Content-Type"), "text/csv") ||
+		strings.Contains(exportCSV.Body.String(), "ultra-secret") || !strings.Contains(exportCSV.Body.String(), "[REDACTED]") {
+		t.Fatalf("redacted audit CSV export = %d %s", exportCSV.Code, exportCSV.Body.String())
+	}
+	if safeCapabilityAuditCSVCell("=HYPERLINK(\"https://example.test\")") != "'=HYPERLINK(\"https://example.test\")" {
+		t.Fatal("CSV export must neutralize spreadsheet formulas")
+	}
+
+	invalidExportRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/"+agent.ID+"/capability-audit/export?format=xml", nil)
+	invalidExportRequest.SetPathValue("id", agent.ID)
+	invalidExport := httptest.NewRecorder()
+	server.exportAIAgentCapabilityAudit(invalidExport, invalidExportRequest)
+	if invalidExport.Code != http.StatusBadRequest {
+		t.Fatalf("unknown audit export format status = %d, want 400", invalidExport.Code)
+	}
+
 }
 
 func TestAIAgentCapabilityApprovalRejectsWildcardAndCrossAgentDecision(t *testing.T) {
