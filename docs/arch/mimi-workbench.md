@@ -21,6 +21,8 @@ The current milestone provides:
 - Recursive search is capped at depth 8, 200 directories, 500 files, 256 KiB per file, 32 MiB total scanned content, and 50 results; each result includes a source path and line number.
 - Explicit user action before file content is attached to Mimi chat. Attached file contents are untrusted reference data.
 - Revocation/replacement takes an exclusive workspace lock, waits for current reads, then closes the previous handle. Generic settings saves preserve the Mimi grant; only the dedicated consent/revocation endpoints can change it.
+- A per-session Workspace Broker can issue a cryptographically random bearer token (stored server-side as a SHA-256 hash, 12-hour TTL) bound to the current `GrantID`. The token grants only read/list/search on the pinned root; each session can be revoked independently.
+- Replacing or revoking the folder grant invalidates every token from the previous grant. Broker requests hold the workspace read lock for the entire operation, so revoke waits for active reads.
 
 The first version uses an explicit path entry plus a separate read-consent checkbox. The path alone never creates a grant. A native desktop folder picker can replace this input once the Wails/WebView bridge is established.
 
@@ -44,7 +46,7 @@ The install directory and Nodecode data home are separate concepts: `NODECODE_HO
 
 Do not run the upstream installer as an unrestricted shell script during IDIOS setup. Pin the release and commit, verify the exact asset digest, preserve upstream `LICENSE`/`NOTICE`, install the self-contained release beside IDIOS-managed data, and check for Git for Windows. Missing Git must be reported rather than silently presenting a partially working agent.
 
-The RPC interface is a plausible adapter seam: IDIOS can own the desktop UX, workspace grants, permission prompts, and persistent product data while one long-lived Nodecode RPC session backs each Mimi session. However, the raw user workspace must **never** be mounted into Nodecode's process: its unrestricted Lisp `eval` could bypass Go path filters and read files such as `.env`. Instead, Nodecode can reach only a per-session loopback Workspace Broker and a local model-provider proxy. The broker enforces the same filtered file APIs, exact-resource grants, approvals, and immediate revocation that IDIOS uses in its own UI.
+The RPC interface is a plausible adapter seam: IDIOS can own the desktop UX, workspace grants, permission prompts, and persistent product data while one long-lived Nodecode RPC session backs each Mimi session. The Go host now has a session-scoped, read-only broker endpoint for tree/list, file preview and bounded search, plus a separate-token revoke endpoint. Broker tokens are bound to a workspace `GrantID`, expire, and are invalidated on grant replacement/revocation. However, the raw user workspace must **never** be mounted into Nodecode's process: its unrestricted Lisp `eval` could bypass Go path filters and read files such as `.env`. Instead, Nodecode can reach only a per-session loopback Workspace Broker and a local model-provider proxy. The broker enforces the same filtered file APIs and grant revocation that IDIOS uses in its own UI. The token-issuance function and adapter contract exist, but no session manager yet calls them and no production sandbox or model proxy is shipped.
 
 ### Blocking security condition
 
