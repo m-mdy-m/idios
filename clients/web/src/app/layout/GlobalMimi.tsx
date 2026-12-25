@@ -342,6 +342,9 @@ export function GlobalMimi() {
   const [savingMemory, setSavingMemory] = useState(false);
   const [memoryNotice, setMemoryNotice] = useState('');
   const [conversationReady, setConversationReady] = useState(false);
+  const [conversationDirty, setConversationDirty] = useState(false);
+  const conversationRevisionRef = useRef(0);
+  const persistenceQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [conversationCreatedAt, setConversationCreatedAt] = useState(() => new Date().toISOString());
   const [persistenceNotice, setPersistenceNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -467,7 +470,8 @@ export function GlobalMimi() {
     } catch {
       // Keep the active conversation available in memory when browser storage is unavailable.
     }
-    if (!conversationReady || busy || messages.length === 0) return;
+    if (!conversationReady || !conversationDirty || busy || messages.length === 0) return;
+    const revision = conversationRevisionRef.current;
     const firstUserMessage = messages.find((message) => message.role === 'user');
     const conversation: AIAgentConversation = {
       id: MIMI_CONVERSATION_ID,
@@ -478,10 +482,17 @@ export function GlobalMimi() {
       created_at: conversationCreatedAt,
       updated_at: new Date().toISOString(),
     };
-    void api.saveAIAgentConversation(conversation)
-      .then(() => setPersistenceNotice(''))
+    const saveRequest = persistenceQueueRef.current.then(() => api.saveAIAgentConversation(conversation)).then(() => undefined);
+    persistenceQueueRef.current = saveRequest.catch(() => undefined);
+    void saveRequest
+      .then(() => {
+        if (conversationRevisionRef.current === revision) {
+          setPersistenceNotice('');
+          setConversationDirty(false);
+        }
+      })
       .catch(() => setPersistenceNotice('Could not sync chat history to the IDIOS database. The browser copy is still available.'));
-  }, [messages, conversationReady, busy, conversationCreatedAt]);
+  }, [messages, conversationReady, conversationDirty, busy, conversationCreatedAt]);
 
   useEffect(() => {
     if (!open) return;
@@ -641,6 +652,8 @@ export function GlobalMimi() {
     const historyMessages = [...messages, userMessage].slice(-MAX_MESSAGES);
     const assistantMessage = createMessage('assistant', '');
     setMessages([...historyMessages, assistantMessage].slice(-MAX_MESSAGES));
+    conversationRevisionRef.current += 1;
+    setConversationDirty(true);
     setDraft('');
     setError('');
     setBusy(true);
@@ -747,10 +760,15 @@ export function GlobalMimi() {
 
   async function clearConversation() {
     if (busy) return;
+    conversationRevisionRef.current += 1;
+    setConversationDirty(false);
     setMessages([]);
     setConversationCreatedAt(new Date().toISOString());
     setPersistenceNotice('');
-    try { await api.deleteAIAgentConversation(MIMI_CONVERSATION_ID, MIMI_AGENT_ID); }
+    try {
+      await persistenceQueueRef.current;
+      await api.deleteAIAgentConversation(MIMI_CONVERSATION_ID, MIMI_AGENT_ID);
+    }
     catch { /* The conversation may only exist in the browser fallback. */ }
   }
 
