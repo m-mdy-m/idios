@@ -165,6 +165,7 @@ func (s *Server) notificationSnapshot(ctx context.Context) map[string]struct{} {
 }
 
 const pendingNativeNotificationsSetting = "notifications.native_pending.v1"
+
 type pendingNativeNotification struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
