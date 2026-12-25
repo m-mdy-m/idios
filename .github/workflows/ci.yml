@@ -52,7 +52,7 @@ jobs:
         working-directory: cmd/idios-desktop
         run: |
           export CGO_ENABLED=1
-          GOTOOLCHAIN=auto go mod download
+          GOTOOLCHAIN=auto go mod tidy
           go test ./...
           go build -tags production -trimpath -ldflags "-s -w -X main.appVersion=ci" -o idios-desktop .
 
@@ -79,6 +79,6 @@ jobs:
         run: |
           export CGO_ENABLED=1
           export CC=gcc
-          GOTOOLCHAIN=auto go mod download
+          GOTOOLCHAIN=auto go mod tidy
           go test ./...
           go build -tags production -trimpath -ldflags "-s -w -X main.appVersion=ci" -o idios-desktop.exe .
