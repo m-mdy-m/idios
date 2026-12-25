@@ -1,6 +1,6 @@
 import { api } from '@/lib/api';
 import type {
-  HubRepository, Issue, Note, Project, PullRequest, Repository, ShelfBook,
+  HubRepository, HubTreeEntry, Issue, Note, Project, PullRequest, Repository, ShelfBook,
 } from '@/types/idios';
 
 export type MimiContextSource = {
@@ -66,6 +66,70 @@ async function localRepositorySource(repository: Repository): Promise<MimiContex
     });
 }
 
+async function localRepositoryFileSources(repository: Repository): Promise<MimiContextSource[]> {
+  const files = await api.repositoryFiles(repository.id);
+  const metadata = source('repository:' + repository.id, repository.name, repository.description || 'Local IDIOS repository', async () => ({
+    repository, fileCount: files.length,
+    note: 'Select individual file entries below to attach their contents. This source contains metadata only.',
+  }));
+  const fileSources = files.slice(0, 100).map((file) => source(
+    'repository-file:' + repository.id + ':' + file.path, file.path, 'Local file · ' + file.content.length + ' characters',
+    async () => ({ repository: repository.name, path: file.path, content: file.content.slice(0, 12000), truncated: file.content.length > 12000 }),
+  ));
+  return [metadata, ...fileSources];
+}
+
+async function connectedRepositoryFileSources(repository: HubRepository): Promise<MimiContextSource[]> {
+  const branch = repository.default_branch || 'main';
+  const entries = new Map<string, HubTreeEntry>();
+  const root = await api.hubTree(repository.id, branch, '', '', 1);
+  root.items.forEach((item) => entries.set(item.path, item));
+  let rootPage = root;
+  while (rootPage.has_more && rootPage.page < 3) {
+    rootPage = await api.hubTree(repository.id, branch, '', '', rootPage.page + 1);
+    rootPage.items.forEach((item) => entries.set(item.path, item));
+  }
+  const queue = [...entries.values()].filter((item) => item.type === 'tree').map((item) => ({ path: item.path, depth: 1 }));
+  let visitedDirectories = 0;
+  while (queue.length && visitedDirectories < 24) {
+    const batch = queue.splice(0, Math.min(4, 24 - visitedDirectories));
+    visitedDirectories += batch.length;
+    const results = await Promise.allSettled(batch.map(async (directory) => {
+      let page = await api.hubTree(repository.id, branch, directory.path, '', 1);
+      const found = [...page.items];
+      while (page.has_more && page.page < 2) {
+        page = await api.hubTree(repository.id, branch, directory.path, '', page.page + 1);
+        found.push(...page.items);
+      }
+      return { directory, found };
+    }));
+    for (const result of results) {
+      if (result.status !== 'fulfilled') continue;
+      for (const item of result.value.found) {
+        entries.set(item.path, item);
+        if (item.type === 'tree' && result.value.directory.depth < 3 && queue.length + visitedDirectories < 48) {
+          queue.push({ path: item.path, depth: result.value.directory.depth + 1 });
+        }
+      }
+    }
+  }
+  const metadata = source('hub-repository:' + repository.id, repository.full_path,
+    repository.provider + ' · ' + branch + ' · ' + entries.size + ' paths discovered',
+    async () => ({ repository, branch, discoveredPathCount: entries.size,
+      note: 'Metadata and file paths only. Choose individual file entries below to attach contents; traversal is bounded to 24 directories and three levels.' }));
+  if (!repository.capabilities.includes('code.read')) return [metadata];
+  const fileSources = [...entries.values()]
+    .filter((item) => item.type === 'blob' && item.size >= 0 && item.size <= 96000)
+    .sort((a, b) => a.path.localeCompare(b.path))
+    .slice(0, 120)
+    .map((item) => source('hub-file:' + repository.id + ':' + item.path, item.path,
+      repository.full_path + ' · ' + item.size + ' bytes', async () => {
+        const file = await api.hubFile(repository.id, item.path, branch);
+        if (file.encoding === 'base64') return { repository: repository.full_path, path: item.path, unavailable: 'Binary/base64 content is omitted.' };
+        return { repository: repository.full_path, branch, path: file.path, content: file.content.slice(0, 12000), truncated: file.content.length > 12000 };
+      }));
+  return [metadata, ...fileSources];
+}
 async function connectedRepositorySource(repository: HubRepository): Promise<MimiContextSource> {
   return source('hub-repository:' + repository.id, repository.full_path,
     [repository.provider, repository.default_branch || 'default branch unknown', repository.language, repository.visibility].filter(Boolean).join(' · '),
@@ -137,13 +201,13 @@ export async function listMimiContextSources(pathname: string): Promise<MimiCont
     if (parts[1] === 'remote' && parts[2]) {
       const repositories = await api.hubRepositories();
       const repository = repositories.find((item) => item.id === parts[2]);
-      return repository ? [await connectedRepositorySource(repository)] : [];
+      return repository ? await connectedRepositoryFileSources(repository) : [];
     }
     const dashboard = await api.dashboard();
     const local = dashboard.repositories;
     const remote = await api.hubRepositories().catch(() => []);
     const requested = parts[1] ? local.find((item) => item.id === parts[1] || slugify(item.name) === parts[1].toLowerCase()) : undefined;
-    if (requested) return [await localRepositorySource(requested)];
+    if (requested) return await localRepositoryFileSources(requested);
     return [
       ...local.slice(0, 50).map((item) => ({
         id: 'repository:' + item.id,
