@@ -1,3 +1,12 @@
+package sqlite
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
 func TestNotificationDeliveryTransitionsAreDurableAndRetryable(t *testing.T) {
 	ctx := context.Background()
 	store, err := OpenStore(filepath.Join(t.TempDir(), "notification-delivery.sqlite3"))
