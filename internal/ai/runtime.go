@@ -1388,7 +1388,7 @@ func (m *Manager) Stream(ctx context.Context, req GenerateRequest, emit func(Str
 		StreamEvents(context.Context, GenerateRequest, func(ProviderStreamEvent) error) error
 	}); ok {
 		err = eventStreamer.StreamEvents(child, req, func(chunk ProviderStreamEvent) error {
-			if chunk.Type != "delta" && chunk.Type != "reasoning" {
+			if chunk.Type != "delta" && chunk.Type != "reasoning_summary" {
 				return nil
 			}
 			return emit(StreamEvent{Type: chunk.Type, Text: chunk.Text, ProviderID: cfg.ID, Model: model})
@@ -3073,8 +3073,9 @@ func discussionQualityWarnings(content string, allowedSources map[string]bool, p
 	if words := len(strings.Fields(trimmed)); words > maxWords {
 		warnings = append(warnings, fmt.Sprintf("This contribution is complete but exceeds the %d-word style budget (%d words); the text was preserved rather than discarded.", maxWords, words))
 	}
-	needsCitation := discussionAnswerNeedsCitation(trimmed) || agentID == "reader"
-	if len(passages) > 0 && len(allowedSources) > 0 && !sourceMarker.MatchString(trimmed) && needsCitation && !evidenceLimitationCue.MatchString(trimmed) {
+	needsCitation := discussionAnswerNeedsCitation(trimmed) ||
+		(agentID == "reader" && !evidenceLimitationCue.MatchString(trimmed))
+	if len(passages) > 0 && len(allowedSources) > 0 && !sourceMarker.MatchString(trimmed) && needsCitation {
 		warnings = append(warnings, "This contribution was retained after repair, but it lacks an exact source marker. Treat claims about the supplied text as unverified until another agent grounds them.")
 	}
 	if peerProblem := discussionPeerResponseProblem(trimmed, previous, agentID, finalTurn); peerProblem != "" {
@@ -3106,13 +3107,27 @@ func discussionResponseProblem(content string, allowedSources map[string]bool, h
 }
 
 var sourceClaimCue = regexp.MustCompile(`(?i)\b(?:the|this|that|these|those)\s+(?:passage|text|page|excerpt|author|book|theory|argument|section|chapter)\b|\b(?:according to|as stated in|the author (?:says|argues|claims|emphasizes|discusses)|the passage (?:says|argues|claims|emphasizes|discusses|shows|suggests)|the text (?:says|argues|claims|emphasizes|discusses|shows|suggests)|the page (?:says|shows|mentions|discusses|suggests)|explicitly states|the book (?:argues|claims|emphasizes|discusses|presents))\b`)
-var evidenceLimitationCue = regexp.MustCompile(`(?i)\b(?:i|we)\s+(?:cannot|can't|can not|do not know whether|can't determine|cannot determine|can't verify|cannot verify|can't infer|cannot infer|can't conclude|cannot conclude|can't identify|cannot identify|can't find|cannot find|don't see|do not see|don't find|do not find)\b|\b(?:not enough|insufficient)\s+(?:evidence|context|information|basis)\b|\bno (?:direct |clear |grounded )?connection\b|\b(?:from|within) the (?:supplied|available|current) (?:page|passage|excerpt|context)(?: alone)?\b|\bthe supplied context does not establish\b|\bnot established by the (?:supplied|available|current) (?:text|passage|context)\b`)
+var evidenceLimitationCue = regexp.MustCompile(`(?i)\b(?:i|we)\s+(?:cannot|can't|can not|do not know whether|can't determine|cannot determine|can't verify|cannot verify|can't infer|cannot infer|can't conclude|cannot conclude|can't identify|cannot identify|can't find|cannot find|don't see|do not see|don't find|do not find)\b|\b(?:one|a single)\s+page\s+(?:is\s+)?not\s+enough\s+to\s+(?:assess|judge|evaluate|determine)\b|\b(?:not enough|insufficient)\s+(?:evidence|context|information|basis)\b|\bno (?:direct |clear |grounded )?connection\b|\b(?:from|within) the (?:supplied|available|current) (?:page|passage|excerpt|context)(?: alone)?\b|\bthe supplied context does not establish\b|\bnot established by the (?:supplied|available|current) (?:text|passage|context)\b`)
+
+var discussionClaimClauseBoundary = regexp.MustCompile(`(?i)[,;.!?]|\b(?:though|although|but|however|whereas|while)\b`)
 
 func discussionAnswerNeedsCitation(content string) bool {
+	// Check each clause independently. A pure evidence limitation must not be
+	// mistaken for a source claim merely because it mentions "the page"; a separate
+	// factual clause must still retain its citation requirement/warning.
+	clauses := []string{content}
 	if evidenceLimitationCue.MatchString(content) {
-		return false
+		clauses = discussionClaimClauseBoundary.Split(content, -1)
 	}
-	return sourceClaimCue.MatchString(content)
+	for _, clause := range clauses {
+		if evidenceLimitationCue.MatchString(clause) {
+			continue
+		}
+		if sourceClaimCue.MatchString(clause) {
+			return true
+		}
+	}
+	return false
 }
 
 var sectionSymbolReference = regexp.MustCompile(`§{1,2}\s*(\d+)(?:\s*[-–—]\s*(\d+))?`)
@@ -3237,7 +3252,12 @@ func ensureRequiredDiscussionSourceMarker(content string, passages []ContextPass
 	if trimmed == "" || len(passages) != 1 || sourceMarker.MatchString(trimmed) || incompleteDiscussionResponse(trimmed) {
 		return content
 	}
-	requiresMarker := agentID == "evidence-auditor" || (agentID == "discussion-chair" && finalTurn)
+	// With exactly one supplied passage, the exact source marker is unambiguous.
+	// Add it when any role makes a text-specific claim but omits the citation;
+	// transparent limitations and pure peer-logic critiques remain untouched.
+	requiresMarker := discussionAnswerNeedsCitation(trimmed) && !evidenceLimitationCue.MatchString(trimmed) ||
+		agentID == "evidence-auditor" ||
+		(agentID == "discussion-chair" && finalTurn)
 	if agentID == "reader" && !evidenceLimitationCue.MatchString(trimmed) {
 		requiresMarker = true
 	}

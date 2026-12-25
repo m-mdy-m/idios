@@ -43,12 +43,14 @@ assert.ok(companion.includes('safeProviderEndpoint') && companion.includes('endp
 assert.ok(companion.includes('const fallback = (): MimiModelPreferences => ({ ...DEFAULT_MIMI_SETTINGS })'), 'settings defaults must not share a mutable object reference');
 assert.ok(api.includes('aiChatStream: streamAIChat') && api.includes('aiChatStreamEvents: streamAIChatEvents'), 'the shared API must preserve the legacy text-only stream callback for existing consumers');
 assert.ok(!companion.includes('api.aiChat('), 'global Mimi must not fall back to one-shot chat');
-assert.ok(companion.includes("streamEvent.type === 'reasoning'"), 'global Mimi must preserve provider reasoning events');
+assert.ok(companion.includes("streamEvent.type === 'reasoning_summary'"), 'global Mimi may display only explicitly labelled provider progress summaries');
 assert.ok(companion.includes("streamEvent.type === 'delta'"), 'global Mimi must preserve final-answer deltas');
-assert.ok(companion.includes('global-mimi__reasoning'), 'global Mimi must render reasoning in a separate collapsible panel');
+assert.ok(companion.includes('Progress summary'), 'global Mimi must label provider progress as a summary, not private thinking');
 assert.ok(companion.includes('cancelGeneration'), 'global Mimi must support cancelling an active stream');
 assert.ok(companion.includes('streamedContent + streamEvent.text).slice(0, MAX_MESSAGE_LENGTH)'), 'streamed answer content must remain bounded');
-assert.ok(companion.includes('streamedReasoning + streamEvent.text).slice(0, MAX_MESSAGE_LENGTH)'), 'streamed reasoning content must remain bounded');
+assert.ok(companion.includes('streamedSummary + streamEvent.text).slice(0, 1000)'), 'ephemeral progress summaries must remain bounded');
+assert.ok(!companion.includes('message.reasoning') && !companion.includes('streamedReasoning'), 'private reasoning must never be stored in Mimi chat history');
+assert.ok(api.includes("reasoning_summary"), 'the shared API must recognize only explicitly labelled progress summaries');
 assert.ok(companion.includes('wasCancelled || message.id !== userMessage.id'), 'hard failures without partial output must not duplicate the restored prompt');
 assert.ok(companion.includes('streamAbortRef.current?.abort()') && companion.includes('[isShelfReaderRoute]'), 'active streaming must stop when Mimi unmounts or the Shelf reader takes over');
 

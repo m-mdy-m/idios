@@ -575,9 +575,9 @@ func (p *openAIProvider) Stream(ctx context.Context, input GenerateRequest, emit
 	})
 }
 
-// StreamEvents keeps provider-native reasoning separate from the user-facing
-// answer. OpenAI-compatible gateways use several field names for this channel;
-// unknown fields are ignored so normal content streaming remains compatible.
+// StreamEvents keeps explicitly labelled provider progress summaries separate
+// from the user-facing answer. Raw reasoning/thinking fields are deliberately
+// ignored because they may contain private chain-of-thought.
 func (p *openAIProvider) StreamEvents(ctx context.Context, input GenerateRequest, emit func(ProviderStreamEvent) error) error {
 	payload := openAIPayload(input, true)
 	encoded, _ := json.Marshal(payload)
@@ -622,13 +622,10 @@ func (p *openAIProvider) StreamEvents(ctx context.Context, input GenerateRequest
 			Choices []struct {
 				Delta struct {
 					Content          string `json:"content"`
-					ReasoningContent string `json:"reasoning_content"`
-					Reasoning        string `json:"reasoning"`
-					Thinking         string `json:"thinking"`
+					ReasoningSummary string `json:"reasoning_summary"`
 					ReasoningDetails []struct {
-						Text    string `json:"text"`
+						Type    string `json:"type"`
 						Summary string `json:"summary"`
-						Content string `json:"content"`
 					} `json:"reasoning_details"`
 				} `json:"delta"`
 			} `json:"choices"`
@@ -644,25 +641,20 @@ func (p *openAIProvider) StreamEvents(ctx context.Context, input GenerateRequest
 			continue
 		}
 		delta := chunk.Choices[0].Delta
-		reasoning := delta.ReasoningContent
-		if reasoning == "" {
-			reasoning = delta.Reasoning
-		}
-		if reasoning == "" {
-			reasoning = delta.Thinking
-		}
-		if reasoning == "" && len(delta.ReasoningDetails) > 0 {
-			var parts strings.Builder
-			for _, part := range delta.ReasoningDetails {
-				text := part.Text
-				if text == "" { text = part.Summary }
-				if text == "" { text = part.Content }
-				parts.WriteString(text)
+		// Expose only explicitly labelled summaries. Fields such as reasoning_content,
+		// reasoning, thinking, and untyped reasoning_details may contain private
+		// chain-of-thought and must never be forwarded to the client.
+		summary := strings.TrimSpace(delta.ReasoningSummary)
+		if summary == "" {
+			for _, detail := range delta.ReasoningDetails {
+				if strings.Contains(strings.ToLower(detail.Type), "summary") && strings.TrimSpace(detail.Summary) != "" {
+					summary = strings.TrimSpace(detail.Summary)
+					break
+				}
 			}
-			reasoning = parts.String()
 		}
-		if reasoning != "" {
-			if err := emit(ProviderStreamEvent{Type: "reasoning", Text: reasoning}); err != nil {
+		if summary != "" {
+			if err := emit(ProviderStreamEvent{Type: "reasoning_summary", Text: summary}); err != nil {
 				return err
 			}
 		}
@@ -851,8 +843,7 @@ func testOllamaModel(ctx context.Context, cfg ProviderConfig, modelID string) (i
 		Done    bool   `json:"done"`
 		Error   string `json:"error"`
 		Message struct {
-			Content  string `json:"content"`
-			Thinking string `json:"thinking"`
+			Content string `json:"content"`
 		} `json:"message"`
 		TotalDuration      int64 `json:"total_duration"`
 		LoadDuration       int64 `json:"load_duration"`
@@ -869,8 +860,7 @@ func testOllamaModel(ctx context.Context, cfg ProviderConfig, modelID string) (i
 			Done    bool   `json:"done"`
 			Error   string `json:"error"`
 			Message struct {
-				Content  string `json:"content"`
-				Thinking string `json:"thinking"`
+				Content string `json:"content"`
 			} `json:"message"`
 			TotalDuration      int64 `json:"total_duration"`
 			LoadDuration       int64 `json:"load_duration"`
@@ -889,7 +879,7 @@ func testOllamaModel(ctx context.Context, cfg ProviderConfig, modelID string) (i
 			}
 			return time.Since(started).Milliseconds(), nil, &Error{Code: "provider_request_failed", Message: message}
 		}
-		if firstTokenAt.IsZero() && (chunk.Message.Content != "" || chunk.Message.Thinking != "") {
+		if firstTokenAt.IsZero() && chunk.Message.Content != "" {
 			firstTokenAt = time.Now()
 		}
 		if chunk.Model != "" {
@@ -1076,8 +1066,8 @@ func (p *ollamaProvider) Stream(ctx context.Context, input GenerateRequest, emit
 	})
 }
 
-// StreamEvents exposes Ollama's native message.thinking field separately from
-// message.content. Models that do not return thinking simply emit content deltas.
+// StreamEvents exposes only user-facing answer content. Ollama's message.thinking
+// field is private model reasoning and is deliberately never forwarded.
 func (p *ollamaProvider) StreamEvents(ctx context.Context, input GenerateRequest, emit func(ProviderStreamEvent) error) error {
 	options := map[string]any{}
 	if input.Temperature != nil {
@@ -1122,7 +1112,6 @@ func (p *ollamaProvider) StreamEvents(ctx context.Context, input GenerateRequest
 		var chunk struct {
 			Message struct {
 				Content  string `json:"content"`
-				Thinking string `json:"thinking"`
 			} `json:"message"`
 			Done  bool   `json:"done"`
 			Error string `json:"error"`
@@ -1132,11 +1121,6 @@ func (p *ollamaProvider) StreamEvents(ctx context.Context, input GenerateRequest
 		}
 		if strings.TrimSpace(chunk.Error) != "" {
 			return &Error{Code: "provider_request_failed", Message: "Ollama reported a streaming error"}
-		}
-		if chunk.Message.Thinking != "" {
-			if err := emit(ProviderStreamEvent{Type: "reasoning", Text: chunk.Message.Thinking}); err != nil {
-				return err
-			}
 		}
 		if chunk.Message.Content != "" {
 			if err := emit(ProviderStreamEvent{Type: "delta", Text: chunk.Message.Content}); err != nil {
