@@ -66,7 +66,7 @@ export function NotificationsPage() {
     setError('');
     try {
       await api.retryNativeNotificationDelivery(id);
-      await setDeliveries(await api.nativeNotificationDeliveries());
+      setDeliveries(await api.nativeNotificationDeliveries());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to queue this native notification again.');
     } finally {
