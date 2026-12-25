@@ -248,14 +248,20 @@ func (s *Server) deliverPendingNativeNotificationsAt(ctx context.Context, now ti
 		} else {
 			sendErr = fmt.Errorf("native desktop notification adapter is unavailable")
 		}
+		// Keep persisted delivery timestamps monotonic when a test or recovery pass advances
+		// the scheduler's logical clock beyond wall-clock time.
+		finishedAt := time.Now().UTC()
+		if finishedAt.Before(now) {
+			finishedAt = now
+		}
 		if sendErr != nil {
 			diagnostics.Write("WARN", "native notification delivery failed: "+sendErr.Error(), s.debugEnabled())
-			if err := s.app.FailDesktopNotificationDelivery(ctx, item.ID, sendErr.Error(), time.Now().UTC()); err != nil {
+			if err := s.app.FailDesktopNotificationDelivery(ctx, item.ID, sendErr.Error(), finishedAt); err != nil {
 				diagnostics.Write("ERROR", "persist native notification failure: "+err.Error(), s.debugEnabled())
 			}
 			continue
 		}
-		if err := s.app.CompleteDesktopNotificationDelivery(ctx, item.ID, time.Now().UTC()); err != nil {
+		if err := s.app.CompleteDesktopNotificationDelivery(ctx, item.ID, finishedAt); err != nil {
 			diagnostics.Write("ERROR", "persist native notification success: "+err.Error(), s.debugEnabled())
 		}
 	}
