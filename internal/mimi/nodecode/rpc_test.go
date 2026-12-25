@@ -154,6 +154,21 @@ func TestRPCEngineRequiresStoreInsidePrivateHome(t *testing.T) {
 	if launcher.called { t.Fatal("sandbox was launched for an out-of-home store path") }
 }
 
+func TestRPCEngineRejectsControlCharactersInProviderAndModelIDs(t *testing.T) {
+	for _, value := range []string{"provider\rname", "model\nname", "model\x00name"} {
+		spec, runtime := engineSpec(t)
+		launcher := &fakeLauncher{process: newFakeProcess()}
+		runtime.Launcher = launcher
+		spec.ProviderID = value
+		if _, err := runtime.OpenSession(context.Background(), spec); err == nil {
+			t.Fatalf("OpenSession accepted control characters in provider/model identifier %q", value)
+		}
+		if launcher.called {
+			t.Fatalf("sandbox was launched for invalid provider/model identifier %q", value)
+		}
+	}
+}
+
 func TestRPCEngineRequiresBrokerAndProxyEndpointsToBeLoopback(t *testing.T) {
 	spec, runtime := engineSpec(t)
 	for _, bad := range []string{"https://api.example.com", "http://192.0.2.10:43170", "http://localhost:43170/path", "http://user:pass@127.0.0.1:43170"} {
