@@ -3,11 +3,11 @@ package workspace
 import (
 	"context"
 	"errors"
-	"strings"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -204,7 +204,6 @@ func TestRootListCapsVisibleEntries(t *testing.T) {
 		t.Fatalf("listed %d entries, want cap %d", len(entries), MaxDirectoryEntries)
 	}
 }
-
 
 func TestSearchFindsNestedProjectFilesAndSkipsSensitivePaths(t *testing.T) {
 	dir := t.TempDir()
