@@ -1955,6 +1955,72 @@ func TestDiscussionPeerTargetsFollowAgentSpecialty(t *testing.T) {
 	}
 }
 
+func TestEvidenceAuditorReviewMessagesFocusOnSteelmanClaim(t *testing.T) {
+	previous := []AgentContribution{
+		{
+			AgentID: "reader", AgentName: "Orion · Reader", Round: 2, Status: "completed",
+			Content: "Reader summary: Chapters IV–VIII are important and not peripheral. [source:page-21]",
+		},
+		{
+			AgentID: "steelman", AgentName: "Atlas · Steelman", Round: 2, Status: "completed",
+			Content: "Steelman claim: the chapter range tests whether a theory can organize considered judgments. [source:page-21]",
+		},
+		{
+			AgentID: "concept-connector", AgentName: "Nia · Concept Connector", Round: 2, Status: "completed",
+			Content: "Connector summary: order and system links the chapters to the theory's structure. [source:page-21]",
+		},
+	}
+	messages := discussionReviewMessages(
+		[]Message{{Role: "user", Content: "Supplied page: [source:page-21] The text rejects calling Chapters IV–VIII peripheral."}},
+		AgentDefinition{ID: "evidence-auditor", Name: "Vera · Evidence Auditor"},
+		2, previous, false, false,
+	)
+	if len(messages) == 0 {
+		t.Fatal("evidence auditor review messages are empty")
+	}
+	review := messages[len(messages)-1].Content
+	for _, required := range []string{
+		"REQUIRED PEER TARGET: \"Atlas · Steelman\"",
+		"REQUIRED EVIDENCE AUDIT",
+		"one concrete evidence boundary or citation gap",
+		"Regarding Atlas · Steelman's point,",
+	} {
+		if !strings.Contains(review, required) {
+			t.Errorf("evidence auditor review prompt missing %q: %s", required, review)
+		}
+	}
+	for _, excluded := range []string{
+		"READER SUMMARY SHOULD NOT APPEAR",
+		"Reader summary:",
+		"Connector summary:",
+	} {
+		if strings.Contains(review, excluded) {
+			t.Errorf("evidence auditor context should exclude %q: %s", excluded, review)
+		}
+	}
+	if got := discussionPeerRolePreference("evidence-auditor"); len(got) == 0 || got[0] != "steelman" {
+		t.Fatalf("Evidence Auditor peer priorities = %#v, want Steelman first", got)
+	}
+}
+
+func TestRepairedEvidenceAuditorAnswerIsRejectedWhenItRepeatsACompletedPeer(t *testing.T) {
+	peer := AgentContribution{
+		AgentID: "steelman", AgentName: "Atlas · Steelman", Status: "completed",
+		Content: "The chapter range tests whether a theory can organize considered judgments. [source:page-21]",
+	}
+	problem := validateDiscussionContribution(
+		peer.Content,
+		map[string]bool{"page-21": true},
+		[]ContextPassage{{ID: "page-21", Page: 21, Text: "The text rejects calling Chapters IV–VIII peripheral."}},
+		[]AgentContribution{peer},
+		"evidence-auditor",
+		false,
+	)
+	if !strings.Contains(problem, "repeats a completed peer contribution") {
+		t.Fatalf("repeated peer response problem = %q, want duplicate contribution rejection", problem)
+	}
+}
+
 func TestDiscussionQualityWarningsDetectParaphrasedArgumentEcho(t *testing.T) {
 	peer := AgentContribution{
 		AgentID: "reader", AgentName: "Orion · Reader", Status: "completed",
