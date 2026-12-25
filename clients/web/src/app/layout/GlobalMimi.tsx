@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Bot, Check, Minimize2, Paperclip, Send, Settings2, Sparkles, Trash2, X } from 'lucide-react';
+import { Bot, Check, Maximize2, Minimize2, Minus, Paperclip, Send, Settings2, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { listMimiContextSources, type MimiContextSource } from './global-mimi-context';
 import { GlobalMimiMarkdown } from './GlobalMimiMarkdown';
@@ -197,6 +197,7 @@ export function GlobalMimi() {
   const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState('');
   const [messages, setMessages] = useState<MimiMessage[]>(readMessages);
   const [busy, setBusy] = useState(false);
@@ -373,7 +374,7 @@ export function GlobalMimi() {
 
   if (location.pathname.startsWith('/shelf/') && location.pathname.endsWith('/read') && location.pathname.split('/').filter(Boolean).length === 3) return null;
 
-  return <div className="global-mimi">
+  return <div className={expanded ? 'global-mimi is-expanded' : 'global-mimi'}>
     {open ? <section className="global-mimi__panel" role="dialog" aria-modal="false" aria-label="Mimi assistant">
       <header className="global-mimi__header">
         <span className="global-mimi__avatar"><Bot size={19} /><i /></span>
@@ -383,7 +384,8 @@ export function GlobalMimi() {
         </div>
         <span className="global-mimi__module" title="Current module context">{activeModule}</span>
         <button type="button" className="global-mimi__icon-button" onClick={() => setMessages([])} disabled={busy || messages.length === 0} aria-label="Clear conversation" title="Clear conversation"><Trash2 size={15} /></button>
-        <button type="button" className="global-mimi__icon-button" onClick={() => setOpen(false)} aria-label="Minimize Mimi" title="Minimize"><Minimize2 size={16} /></button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => setExpanded((value) => !value)} aria-label={expanded ? 'Restore chat size' : 'Expand chat'} title={expanded ? 'Restore size' : 'Expand'}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => { setOpen(false); setExpanded(false); }} aria-label="Minimize Mimi" title="Minimize"><Minus size={16} /></button>
       </header>
 
       <div className="global-mimi__context-toolbar">
