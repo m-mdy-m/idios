@@ -42,12 +42,14 @@ export function AgentCapabilityPanel({ agentId }: Props) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [executionNote, setExecutionNote] = useState('');
+  const [auditEventFilter, setAuditEventFilter] = useState('');
+  const [auditDecisionFilter, setAuditDecisionFilter] = useState('');
 
   async function refresh() {
     const [capabilityResponse, nextApprovals, nextAudit] = await Promise.all([
       api.aiAgentCapabilities(agentId),
       api.aiAgentCapabilityApprovals(agentId),
-      api.aiAgentCapabilityAudit(agentId, 100),
+      api.aiAgentCapabilityAudit(agentId, 100, { event: auditEventFilter, decision: auditDecisionFilter }),
     ]);
     setAvailable(capabilityResponse.available);
     setGrants(capabilityResponse.grants);
@@ -61,7 +63,7 @@ export function AgentCapabilityPanel({ agentId }: Props) {
     void Promise.all([
       api.aiAgentCapabilities(agentId),
       api.aiAgentCapabilityApprovals(agentId),
-      api.aiAgentCapabilityAudit(agentId, 100),
+      api.aiAgentCapabilityAudit(agentId, 100, { event: auditEventFilter, decision: auditDecisionFilter }),
     ]).then(([capabilityResponse, nextApprovals, nextAudit]) => {
       if (!active) return;
       setAvailable(capabilityResponse.available);
@@ -76,7 +78,7 @@ export function AgentCapabilityPanel({ agentId }: Props) {
       if (active) setError(cause instanceof Error ? cause.message : 'Could not load agent permissions.');
     });
     return () => { active = false; };
-  }, [agentId]);
+  }, [agentId, auditEventFilter, auditDecisionFilter]);
 
   async function requestApproval(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -196,7 +198,7 @@ export function AgentCapabilityPanel({ agentId }: Props) {
           <strong>{capabilityLabels[item.capability] ?? item.capability}</strong>
           <code>{item.resource}</code>
           {item.reason && <small>{item.reason}</small>}
-          <small>Requested {formatTime(item.created_at)} · grant expires {Math.round(item.grant_ttl_seconds / 3600)}h after approval</small>
+          <small>Requested {formatTime(item.created_at)} · grant lifetime {Math.round(item.grant_ttl_seconds / 3600)}h</small>
         </div>
         <div className="agent-capability-panel__actions">
           <Button className="agents-button--small" disabled={Boolean(busy)} loading={busy === item.id} onClick={() => void decideApproval(item, true)}><Check size={13} /> Approve</Button>
@@ -227,9 +229,32 @@ export function AgentCapabilityPanel({ agentId }: Props) {
     <section className="agent-capability-panel__section">
       <div className="agent-capability-panel__section-title">
         <h3>Access audit</h3><Badge tone="neutral">{audit.length}</Badge>
-        <div className="agent-capability-panel__audit-export">
-          <a href={api.aiAgentCapabilityAuditExportURL(agentId, 'json')}>Export JSON</a>
-          <a href={api.aiAgentCapabilityAuditExportURL(agentId, 'csv')}>Export CSV</a>
+        <div className="agent-capability-panel__audit-controls">
+          <label>
+            Event
+            <select aria-label="Filter audit by event" value={auditEventFilter} onChange={(event) => setAuditEventFilter(event.target.value)}>
+              <option value="">All events</option>
+              <option value="approval.requested">Approval requested</option>
+              <option value="approval.approved">Approval approved</option>
+              <option value="approval.denied">Approval denied</option>
+              <option value="access.allowed">Access allowed</option>
+              <option value="access.denied">Access denied</option>
+              <option value="grant.revoked">Grant revoked</option>
+            </select>
+          </label>
+          <label>
+            Decision
+            <select aria-label="Filter audit by decision" value={auditDecisionFilter} onChange={(event) => setAuditDecisionFilter(event.target.value)}>
+              <option value="">All decisions</option>
+              <option value="pending">Pending</option>
+              <option value="allowed">Allowed</option>
+              <option value="denied">Denied</option>
+            </select>
+          </label>
+          <div className="agent-capability-panel__audit-export">
+            <a href={api.aiAgentCapabilityAuditExportURL(agentId, 'json', { event: auditEventFilter, decision: auditDecisionFilter })}>Export JSON</a>
+            <a href={api.aiAgentCapabilityAuditExportURL(agentId, 'csv', { event: auditEventFilter, decision: auditDecisionFilter })}>Export CSV</a>
+          </div>
         </div>
       </div>
       <div className="agent-capability-panel__audit">
