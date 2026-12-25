@@ -150,6 +150,16 @@ export interface Note {
   updated_at: string
 }
 
+export interface NotificationDeliveryAttempt {
+  id: string
+  notification_id: string
+  attempt_number: number
+  outcome: 'started' | 'delivered' | 'failed' | 'interrupted' | string
+  error?: string
+  started_at: string
+  finished_at?: string
+}
+
 export interface Notification {
   id: string
   title: string
@@ -161,6 +171,11 @@ export interface Notification {
   created_at: string
   desktop_delivery_status: 'not_requested' | 'pending' | 'delivering' | 'delivered' | 'failed' | string
   desktop_delivery_attempts: number
+  desktop_delivery_retry_count: number
+  desktop_delivery_next_attempt_at?: string
+  desktop_delivery_acknowledged_at?: string
+  desktop_delivery_error?: string
+  desktop_delivery_history?: NotificationDeliveryAttempt[]
   desktop_delivered_at?: string
 }
 
