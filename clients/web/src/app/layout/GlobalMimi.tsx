@@ -858,7 +858,7 @@ export function GlobalMimi() {
                   <pre>{skill.content}</pre>
                 </details>
                 {skill.isCustom && <div className="global-mimi__skill-actions">
-                  <button type="button" onClick={() => beginCustomSkillEdit(skill)}>Edit</button>
+                  <button type="button" onClick={() => beginCustomSkillEdit(customSkills.find((item) => item.id === skill.id))}>Edit</button>
                   {confirmDeleteCustomSkillID === skill.id
                     ? <><span>Delete this skill?</span><button type="button" onClick={() => deleteCustomSkill(skill.id)}>Confirm delete</button><button type="button" onClick={() => setConfirmDeleteCustomSkillID('')}>Cancel</button></>
                     : <button type="button" onClick={() => setConfirmDeleteCustomSkillID(skill.id)}>Delete</button>}
