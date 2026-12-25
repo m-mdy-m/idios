@@ -407,10 +407,16 @@ const readerStyles = await readFile(new URL('../src/features/shelf/components/Sh
 // behavior itself is exercised above through the translation and job-manager APIs.
 const compactSource = (value) => value.replace(/\s+/g, '');
 const compactReaderSource = compactSource(readerSource);
+const compactReaderPageSource = compactSource(readerPageSource);
 const compactCompanionSource = compactSource(companionSource);
 const compactPanelStyles = compactSource(panelStyles);
 const compactReaderStyles = compactSource(readerStyles);
 
+assert.ok(compactReaderSource.includes("onOpenFocusTool:(tool:'search'|'translate',initialText?:string)=>void;"), 'Focus Mode must accept the translate tool as a supported action');
+assert.ok(compactReaderSource.includes("onOpenFocusTool('translate',pending.quote)"), 'the Focus Mode selection card must open quick translation with the selected passage');
+assert.ok(compactReaderSource.includes('aria-label="Translate selected passage"'), 'the selected-passage translation action must be accessible by name');
+assert.ok(compactReaderPageSource.includes("typeFocusTool='search'|'translate'|null;"), 'the page-level Focus tool state must support translation');
+assert.ok(compactReaderPageSource.includes("{tool&&(focused||tool==='search')&&<section"), 'the quick tool panel must render translation while Focus Mode is active');
 assert.ok(compactReaderSource.includes('translationJobs.subscribe(setTranslationJobSnapshots)'));
 assert.ok(compactReaderSource.includes("requestTranslation(currentPageText,'page',signal,jobID)"));
 const pageTranslationEffect = readerSource.match(
