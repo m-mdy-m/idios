@@ -167,6 +167,16 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Allow artifact registration to propagate (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Start-Sleep -Seconds 5
+
+      - name: Allow artifact registration to propagate (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: sleep 5
+
       - name: Download artifacts for native smoke test
         uses: actions/download-artifact@v8
         with:
