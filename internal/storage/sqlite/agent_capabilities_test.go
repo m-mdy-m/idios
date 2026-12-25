@@ -28,7 +28,7 @@ func TestAgentCapabilityBrokerDefaultsToDenyAndAuditsEveryCheck(t *testing.T) {
 	}
 
 	unknown, err := store.CheckAIAgentCapability(ctx, "agent-1", "shell.root",
-		"https://api.example.test/v2?token=at-rest-secret#private-fragment", now)
+		"https://user:pass@api.example.test/v2#private-fragment", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestAgentCapabilityApprovalCreatesExactGrantAndCanBeRevoked(t *testing.T) {
 		t.Fatalf("revoked grant still permits access: %+v", afterRevoke)
 	}
 
-	grants, err := store.ListAIAgentCapabilityGrants(ctx, "agent-2", true)
+	grants, err = store.ListAIAgentCapabilityGrants(ctx, "agent-2", true)
 	if err != nil {
 		t.Fatal(err)
 	}
