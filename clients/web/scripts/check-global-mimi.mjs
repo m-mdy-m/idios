@@ -28,6 +28,13 @@ assert.ok(companion.includes('Cloud-first'), 'Global Mimi must explain the serve
 assert.ok(companion.includes('no web-search or browser tool enabled'), 'Global Mimi must not imply it has general internet browsing access');
 assert.ok(companion.includes('Only records you explicitly attach'), 'Global Mimi must disclose its explicit workspace-context boundary');
 assert.ok(companion.includes('mimiSettings.temperature') && companion.includes('mimiSettings.max_tokens') && companion.includes('mimiSettings.reasoning_effort'), 'Global Mimi generation controls must affect real model requests');
+assert.ok(companion.includes('MIMI_SKILLS_KEY') && companion.includes('READING_SKILLS'), 'Global Mimi must expose and persist registered skills independently');
+assert.ok(companion.includes('activeMimiSkillInstructions') && companion.includes('GLOBAL MIMI SKILLS'), 'Enabled skills must be included in the actual Mimi system prompt');
+assert.ok(companion.includes('MIMI_MANDATORY_SKILL_IDS'), 'the required core reliability skill must not be disableable');
+assert.ok(companion.includes('Manage Mimi skills') && companion.includes('View instructions'), 'Global Mimi must let users inspect and enable/disable registered skills');
+assert.ok(companion.includes('listMimiWorkspaceContextSources') && companion.includes("openContextPicker('workspace')"), 'Global Mimi must browse knowledge sources across the workspace');
+assert.ok(companion.includes('Browse entire workspace') && companion.includes('Browse current section'), 'Global Mimi must expose both workspace-wide and module-specific knowledge scopes');
+assert.ok(context.includes('Promise.allSettled') && context.includes('sources: [...sources.values()].slice(0, 500)'), 'workspace knowledge inventory must be partial-failure tolerant and bounded');
 assert.ok(companion.includes('provider_id: route.provider_id') && companion.includes('model: route.model'), 'global Mimi must send an explicit selected provider/model route');
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
 assert.ok(companion.includes('preferredProviderOrder'), 'global Mimi must try the explicitly configured chat provider before fallback providers');
@@ -52,6 +59,7 @@ for (const item of [
 
 for (const method of [
   'listMimiContextSources',
+  'listMimiWorkspaceContextSources',
   'api.shelf',
   'api.shelfBook',
   'api.shelfAnnotations',
