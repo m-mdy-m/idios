@@ -63,6 +63,13 @@ const json = (method: string, body?: unknown): RequestInit => ({
 });
 
 
+export type AIStreamEvent = {
+  type: 'start' | 'reasoning' | 'delta' | 'done';
+  text?: string;
+  provider_id?: string;
+  model?: string;
+};
+
 type AIChatRequest = {
   provider_id?: string;
   model?: string;
@@ -78,7 +85,7 @@ type AIChatRequest = {
 
 async function streamAIChat(
   body: AIChatRequest,
-  onDelta: (text: string) => void,
+  onEvent: (event: AIStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<{ provider_id: string; model: string; content: string; duration_ms: number }> {
   const startedAt = performance.now();
@@ -128,8 +135,16 @@ async function streamAIChat(
     }
     if (typeof payload.provider_id === 'string') providerID = payload.provider_id;
     if (typeof payload.model === 'string') model = payload.model;
-    if (payload.type === 'delta' && typeof payload.text === 'string' && payload.text) onDelta(payload.text);
-    if (eventName === 'done' || payload.type === 'done') completed = true;
+    const type = typeof payload.type === 'string' ? payload.type : eventName;
+    if (type === 'start' || type === 'reasoning' || type === 'delta' || type === 'done') {
+      onEvent({
+        type,
+        ...(typeof payload.text === 'string' ? { text: payload.text } : {}),
+        ...(typeof payload.provider_id === 'string' ? { provider_id: payload.provider_id } : {}),
+        ...(typeof payload.model === 'string' ? { model: payload.model } : {}),
+      });
+    }
+    if (type === 'done') completed = true;
   };
 
   try {
