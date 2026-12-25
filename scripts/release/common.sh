@@ -10,9 +10,9 @@ idios_release_tag() {
   # Only semantic version tags are release versions. Pull-request refs and branch
   # names (for example "idios-113/merge") use a stable, safe preview version.
   if [[ "$candidate" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
-    printf '%s\\n' "$candidate"
+    printf '%s\n' "$candidate"
   else
-    printf 'v0.0.0\\n'
+    printf 'v0.0.0\n'
   fi
 }
 
