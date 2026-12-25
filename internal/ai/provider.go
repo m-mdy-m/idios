@@ -843,8 +843,7 @@ func testOllamaModel(ctx context.Context, cfg ProviderConfig, modelID string) (i
 		Done    bool   `json:"done"`
 		Error   string `json:"error"`
 		Message struct {
-			Content  string `json:"content"`
-			Thinking string `json:"thinking"`
+			Content string `json:"content"`
 		} `json:"message"`
 		TotalDuration      int64 `json:"total_duration"`
 		LoadDuration       int64 `json:"load_duration"`
@@ -880,7 +879,7 @@ func testOllamaModel(ctx context.Context, cfg ProviderConfig, modelID string) (i
 			}
 			return time.Since(started).Milliseconds(), nil, &Error{Code: "provider_request_failed", Message: message}
 		}
-		if firstTokenAt.IsZero() && (chunk.Message.Content != "" || chunk.Message.Thinking != "") {
+		if firstTokenAt.IsZero() && chunk.Message.Content != "" {
 			firstTokenAt = time.Now()
 		}
 		if chunk.Model != "" {
