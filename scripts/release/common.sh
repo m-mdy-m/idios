@@ -3,6 +3,21 @@ set -euo pipefail
 
 IDIOS_RELEASE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
+# GitHub pull_request refs and feature branches are not release tags. Never
+# interpolate their slashes into artifact paths or Debian/RPM versions.
+idios_release_tag() {
+  local candidate="${PIPELINE_RELEASE_TAG:-${GITHUB_REF_NAME:-v${IDIOS_VERSION:-3.2.2}}}"
+  if [[ "$candidate" =~ ^v[0-9]+([.][0-9]+)*([+-][0-9A-Za-z.-]+)?$ ]]; then
+    printf '%s\\n' "$candidate"
+    return
+  fi
+  local safe="${candidate//[^a-zA-Z0-9.-]/-}"
+  while [[ "$safe" == -* ]]; do safe="${safe#-}"; done
+  while [[ "$safe" == *- ]]; do safe="${safe%-}"; done
+  [[ -n "$safe" ]] || safe=preview
+  printf 'v0.0.0-%s\\n' "$safe"
+}
+
 idios_prepare_target() {
   local target="${1:?target required}"
   export CGO_ENABLED=1
@@ -57,7 +72,8 @@ idios_prepare_web() {
 
 idios_build_binary() {
   local target="${1:?target required}"
-  local release_tag="${PIPELINE_RELEASE_TAG:-${GITHUB_REF_NAME:-v${VERSION:-3.2.2}}}"
+  local release_tag
+  release_tag="$(idios_release_tag)"
   local version="${release_tag#v}"
   local suffix=""
   local ldflags='-s -w'
