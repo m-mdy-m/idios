@@ -1,14 +1,12 @@
-import { Fragment, type ReactNode } from 'react';
-
-type InlinePart = string | ReactNode;
+import type { ReactNode } from 'react';
 
 function safeLinkTarget(value: string): string | null {
   const target = value.trim();
-  return /^(https?:\\/\\/|mailto:)/i.test(target) ? target : null;
+  return /^(https?:\/\/|mailto:)/i.test(target) ? target : null;
 }
 
 function renderInline(value: string, keyPrefix: string): ReactNode[] {
-  const pattern = /(`[^`]+\`|\\*\\*[^*]+\\*\\*|__[^_]+__|~~[^~]+~~|\\*[^*]+\\*|_[^_]+_|\\[[^\\]]+\\]\\([^)]+\\))/g;
+  const pattern = /(`[^`]+\`|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*|_[^_]+_|\[[^\]]+\]\([^)]+\))/g;
   const output: ReactNode[] = [];
   let cursor = 0;
   let index = 0;
@@ -28,7 +26,7 @@ function renderInline(value: string, keyPrefix: string): ReactNode[] {
     } else if ((token.startsWith('*') && token.endsWith('*')) || (token.startsWith('_') && token.endsWith('_'))) {
       output.push(<em key={key}>{renderInline(token.slice(1, -1), key)}</em>);
     } else {
-      const link = /^\\[([^\\]]+)\\]\\(([^)]+)\\)$/.exec(token);
+      const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
       const href = link ? safeLinkTarget(link[2]) : null;
       if (link && href) {
         output.push(<a href={href} key={key} target="_blank" rel="noreferrer noopener">{link[1]}</a>);
@@ -44,36 +42,36 @@ function renderInline(value: string, keyPrefix: string): ReactNode[] {
 }
 
 function splitTableRow(line: string): string[] {
-  return line.trim().replace(/^\\|/, '').replace(/\\|$/, '').split('|').map((cell) => cell.trim());
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
 }
 
 function isTableSeparator(line: string | undefined): boolean {
-  return Boolean(line && /^\\s*\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)+\\|?\\s*$/.test(line));
+  return Boolean(line && /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line));
 }
 
 function isHorizontalRule(line: string): boolean {
-  return /^\\s*(?:-{3,}|_{3,}|\\*{3,})\\s*$/.test(line);
+  return /^\s*(?:-{3,}|_{3,}|\*{3,})\s*$/.test(line);
 }
 
 function listStart(line: string): { ordered: boolean; marker: string; text: string } | null {
-  const ordered = /^\\s*(\\d+)\\.\\s+(.*)$/.exec(line);
+  const ordered = /^\s*(\d+)\.\s+(.*)$/.exec(line);
   if (ordered) return { ordered: true, marker: ordered[1], text: ordered[2] };
-  const unordered = /^\\s*[-*+]\\s+(.*)$/.exec(line);
+  const unordered = /^\s*[-*+]\s+(.*)$/.exec(line);
   return unordered ? { ordered: false, marker: '', text: unordered[1] } : null;
 }
 
 function isBlockStart(lines: string[], index: number): boolean {
   const line = lines[index] ?? '';
-  return /^\\s{0,3}#{1,6}\\s+/.test(line)
-    || /^\\s{0,3}(`{3,}|~{3,})/.test(line)
-    || /^\\s*>/.test(line)
+  return /^\s{0,3}#{1,6}\s+/.test(line)
+    || /^\s{0,3}(`{3,}|~{3,})/.test(line)
+    || /^\s*>/.test(line)
     || isHorizontalRule(line)
     || Boolean(listStart(line))
     || isTableSeparator(lines[index + 1] ?? '');
 }
 
 function renderBlocks(value: string, keyPrefix = 'mimi-md'): ReactNode[] {
-  const lines = value.replace(/\\r\\n?/g, '\\n').split('\\n');
+  const lines = value.replace(/\r\n?/g, '\n').split('\n');
   const output: ReactNode[] = [];
   let index = 0;
   let blockIndex = 0;
@@ -86,21 +84,21 @@ function renderBlocks(value: string, keyPrefix = 'mimi-md'): ReactNode[] {
       continue;
     }
 
-    const fence = /^\\s{0,3}(`{3,}|~{3,})\\s*([\\w+-]*)\\s*$/.exec(line);
+    const fence = /^\s{0,3}(`{3,}|~{3,})\s*([\w+-]*)\s*$/.exec(line);
     if (fence) {
       const marker = fence[1];
       const codeLines: string[] = [];
       index += 1;
-      while (index < lines.length && !new RegExp(`^\\\\s{0,3}${marker[0]}{${marker.length},}\\\\s*$`).test(lines[index])) {
+      while (index < lines.length && !new RegExp(`^\\s{0,3}${marker[0]}{${marker.length},}\\s*$`).test(lines[index])) {
         codeLines.push(lines[index]);
         index += 1;
       }
       if (index < lines.length) index += 1;
-      output.push(<pre className="global-mimi__code-block" key={key}><code className={fence[2] ? `language-${fence[2]}` : undefined}>{codeLines.join('\\n')}</code></pre>);
+      output.push(<pre className="global-mimi__code-block" key={key}><code className={fence[2] ? `language-${fence[2]}` : undefined}>{codeLines.join('\n')}</code></pre>);
       continue;
     }
 
-    const heading = /^\\s{0,3}(#{1,6})\\s+(.*?)(?:\\s+#+)?\\s*$/.exec(line);
+    const heading = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/.exec(line);
     if (heading) {
       const level = heading[1].length;
       const content = renderInline(heading[2], key);
@@ -121,13 +119,13 @@ function renderBlocks(value: string, keyPrefix = 'mimi-md'): ReactNode[] {
       continue;
     }
 
-    if (/^\\s*>/.test(line)) {
+    if (/^\s*>/.test(line)) {
       const quoted: string[] = [];
-      while (index < lines.length && /^\\s*>/.test(lines[index])) {
-        quoted.push(lines[index].replace(/^\\s*>\\s?/, ''));
+      while (index < lines.length && /^\s*>/.test(lines[index])) {
+        quoted.push(lines[index].replace(/^\s*>\s?/, ''));
         index += 1;
       }
-      output.push(<blockquote className="global-mimi__markdown-quote" key={key}>{renderBlocks(quoted.join('\\n'), key)}</blockquote>);
+      output.push(<blockquote className="global-mimi__markdown-quote" key={key}>{renderBlocks(quoted.join('\n'), key)}</blockquote>);
       continue;
     }
 
@@ -156,7 +154,7 @@ function renderBlocks(value: string, keyPrefix = 'mimi-md'): ReactNode[] {
       while (index < lines.length) {
         const item = listStart(lines[index]);
         if (!item || item.ordered !== list.ordered) break;
-        const task = /^\\[([ xX])\\]\\s*(.*)$/.exec(item.text);
+        const task = /^\[([ xX])\]\s*(.*)$/.exec(item.text);
         items.push(task ? { text: task[2], checked: task[1].toLowerCase() === 'x' } : { text: item.text });
         index += 1;
       }
