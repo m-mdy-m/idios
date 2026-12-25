@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, LockKeyhole, RefreshCw, Shield, ShieldAlert, X } from 'lucide-react';
+import { Check, LockKeyhole, Shield, ShieldAlert, X } from 'lucide-react';
 import {
   api,
   type AgentCapabilityApproval,
@@ -188,8 +188,8 @@ export function AgentCapabilityPanel({ agentId }: Props) {
           <small>Requested {formatTime(item.created_at)}</small>
         </div>
         <div className="agent-capability-panel__actions">
-          <Button size="sm" disabled={Boolean(busy)} loading={busy === item.id} onClick={() => void decideApproval(item, true)}><Check size={13} /> Approve</Button>
-          <Button size="sm" variant="secondary" disabled={Boolean(busy)} onClick={() => void decideApproval(item, false)}><X size={13} /> Deny</Button>
+          <Button className="agents-button--small" disabled={Boolean(busy)} loading={busy === item.id} onClick={() => void decideApproval(item, true)}><Check size={13} /> Approve</Button>
+          <Button className="agents-button--small" variant="secondary" disabled={Boolean(busy)} onClick={() => void decideApproval(item, false)}><X size={13} /> Deny</Button>
         </div>
       </article>) : <p className="agents-memory-empty">No pending permission requests.</p>}
     </section>
