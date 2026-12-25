@@ -25,4 +25,13 @@ $cliLdflags = "-s -w -X idios/clients/cli.Version=$version -X idios/internal/upd
 go build -tags=embed_web -trimpath -ldflags "$cliLdflags" -o "dist/idios.exe" ./cmd/idios
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "Built IDIOS v${version}: embedded Web UI + dist/idios.exe"
+$desktopLdflags = "-s -w -X main.appVersion=$version"
+Push-Location cmd/idios-desktop
+try {
+    go build -tags=production -trimpath -ldflags "$desktopLdflags" -o "../../dist/idios-desktop.exe" .
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+} finally {
+    Pop-Location
+}
+
+Write-Host "Built IDIOS v${version}: CLI + embedded Web UI + native dist/idios-desktop.exe"
