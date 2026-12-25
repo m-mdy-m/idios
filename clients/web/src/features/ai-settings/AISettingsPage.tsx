@@ -44,6 +44,8 @@ const roleModelRecommendations: Record<string, string[]> = {
   'context-keeper': ['qwen2.5:3b', 'qwen3:0.6b', 'qwen2.5:7b'],
   'example-builder': ['qwen2.5:3b', 'qwen2.5:7b'],
   'note-writer': ['qwen2.5:3b', 'qwen2.5:7b'],
+  'project-steward': ['qwen2.5:7b', 'qwen2.5:3b'],
+  'repository-engineer': ['qwen2.5-coder:latest', 'qwen2.5:7b', 'qwen2.5:3b'],
 };
 function autoRouteDescription(agentID: string, models: AIModel[], providers: AIProvider[]): string {
   const candidates = roleModelRecommendations[agentID] ?? [];

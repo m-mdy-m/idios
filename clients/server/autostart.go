@@ -27,7 +27,7 @@ func InstallAutostart(binary string) error {
 			return fmt.Errorf("per-user autostart requires systemd and systemctl on Linux")
 		}
 		path := filepath.Join(userConfigHome(), "systemd", "user", serviceName)
-		content := "[Unit]\nDescription=IDIOS local workspace server\nAfter=default.target\n\n[Service]\nType=simple\nExecStart=\"" + systemdQuote(absolute) + "\" serve\nRestart=on-failure\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n"
+		content := systemdServiceUnit(absolute)
 		if err := writeFile(path, content, 0o600); err != nil {
 			return err
 		}
@@ -67,8 +67,7 @@ func InstallAutostart(binary string) error {
 		return nil
 	case "windows":
 		scriptPath := filepath.Join(localAppDataDir(), "IDIOS", "start-server.vbs")
-		command := `"` + absolute + `" serve`
-		script := "Set shell = CreateObject(\"WScript.Shell\")\r\nshell.Run " + vbScriptString(command) + ", 0, False\r\n"
+		script := windowsStartupScript(absolute)
 		if err := writeFile(scriptPath, script, 0o600); err != nil {
 			return err
 		}
@@ -202,6 +201,15 @@ func writeFile(path, content string, mode os.FileMode) error {
 	return nil
 }
 
+func systemdServiceUnit(binary string) string {
+	return "[Unit]\nDescription=IDIOS local workspace server\nAfter=default.target\n\n[Service]\nType=simple\nExecStart=\"" + systemdQuote(binary) + "\" serve --no-open\nRestart=on-failure\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n"
+}
+
+func windowsStartupScript(binary string) string {
+	command := `"` + binary + `" serve --no-open`
+	return "Set shell = CreateObject(\"WScript.Shell\")\r\nshell.Run " + vbScriptString(command) + ", 0, False\r\n"
+}
+
 func systemdQuote(value string) string {
 	value = strings.ReplaceAll(value, `\`, `\\`)
 	return strings.ReplaceAll(value, `"`, `\"`)
@@ -212,7 +220,7 @@ func launchAgentPlist(binary, logPath string) string {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>Label</key><string>` + xmlEscape(launchAgentLabel) + `</string>
-<key>ProgramArguments</key><array><string>` + xmlEscape(binary) + `</string><string>serve</string></array>
+<key>ProgramArguments</key><array><string>` + xmlEscape(binary) + `</string><string>serve</string><string>--no-open</string></array>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>StandardOutPath</key><string>` + xmlEscape(logPath) + `</string>
 <key>StandardErrorPath</key><string>` + xmlEscape(logPath) + `</string>

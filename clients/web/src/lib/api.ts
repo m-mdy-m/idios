@@ -19,8 +19,8 @@ import type {
   Branch, CompletionRecord, Concept, Label, Milestone, PullRequest, ProtocolCatalog, ProtocolOption, LogPayload, Quote, RepositorySetting, RepositoryFile, RepositoryTag, RepositoryTagComparison, ScheduledJob, WorkspacePin, UpdateCheck, UpdateStatus, FeatureCatalog, MonitoringSnapshot, ShelfState, ShelfBook, ShelfBookRelation, ShelfAsk, ShelfAnnotation, ShelfAnnotationRect, ShelfReadingSession,
   HubStatus, HubConnection, HubRepository, HubCollection, HubRepositoryPreferences, HubRepositoryRelation,
   LocalGitStatus, LocalGitBranch, LocalGitCommit, LocalGitTag,
-  HubDiscoveredRepository, HubDiscoveryResult, HubPublicExploreResult, HubRepositoryPreview, HubBranch, HubTreePage, HubFile, HubCommit, HubIssue, HubChangeRequest, HubProvider, HubProjectRepository,
-  HubSyncOperation, HubReleasePage, HubTagPage, HubTagComparison,
+  HubDiscoveryResult, HubSyncOperation, HubRepositoryPreview, HubPublicExploreResult, HubDiscoveredRepository, HubBranch, HubTreePage, HubFile, HubCommit, HubIssue, HubChangeRequest, HubProvider, HubProjectRepository,
+  HubReleasePage, HubTagPage, HubTagComparison,
 } from '@/types/idios';
 import { redactLocalPaths } from '@/lib/privacy';
 
@@ -180,9 +180,19 @@ export type AIModelPerformance = { measured_at?: string; response_duration_ms?: 
 export type AIModel = { provider_id: string; id: string; name?: string; architecture?: string; family?: string; parameter_size?: string; quantization_level?: string; format?: string; size_bytes?: number; modified_at?: string; metadata?: Record<string, unknown>; capabilities?: Record<string, boolean>; reasoning?: boolean; supported_parameters?: string[]; context_size?: number; loaded?: boolean; discovered_at?: string; availability?: 'unknown' | 'available' | 'unavailable' | 'blocked' | string; availability_message?: string; probe_checked_at?: string; probe_latency_ms?: number; performance?: AIModelPerformance };
 export type AIStatus = { mode: AIExecutionMode; allow_local_fallback: boolean; allow_cloud_fallback: boolean; providers: AIProvider[]; models: AIModel[]; default_model?: string; running_tasks: number; queued_tasks: number; last_refresh?: string; resource_limits: AIRuntimeConfig };
 export type AIAgent = { id: string; name: string; description?: string; role: string; instructions: string; tasks?: string[]; preferred_model?: string; skill_ids?: string[]; skill_instructions?: string; output_format?: string; max_tokens?: number; enabled: boolean };
+export type AIAgentMemory = { id: string; agent_id: string; content: string; created_at: string; updated_at: string };
+export type AIAgentConversation = {
+  id: string;
+  agent_id: string;
+  title: string;
+  scope: 'workspace' | 'books' | 'repositories' | 'notes' | 'knowledge-graph' | 'projects';
+  messages: Array<{ id: string; role: 'user' | 'assistant'; content: string; created_at: string }>;
+  created_at: string;
+  updated_at: string;
+};
 export type AIAPIError = { code: string; message: string };
 export type AIAgentContribution = { round?: number; agent_id: string; agent_name: string; provider_id?: string; model?: string; local: boolean; status: string; content?: string; source_ids?: string[]; warnings?: string[]; error?: AIAPIError };
-export type AITask = { id: string; kind: string; status: 'pending' | 'running' | 'completed' | 'partially_completed' | 'failed' | 'cancelled'; created_at: string; updated_at: string; provider_id?: string; model?: string; result?: { provider_id: string; model: string; content: string; duration_ms: number }; workflow?: { book_id: string; question: string; contributions: AIAgentContribution[]; synthesis?: string; disagreements?: string[]; warnings?: string[] }; error?: AIAPIError };
+export type AITask = { id: string; kind: string; agent_id?: string; status: 'pending' | 'running' | 'completed' | 'partially_completed' | 'failed' | 'cancelled'; created_at: string; updated_at: string; provider_id?: string; model?: string; result?: { provider_id: string; model: string; content: string; duration_ms: number }; workflow?: { book_id: string; question: string; contributions: AIAgentContribution[]; synthesis?: string; disagreements?: string[]; warnings?: string[] }; error?: AIAPIError };
 export type AIDiscussionRequest = { book_id: string; book_title: string; page_start?: number; page_end?: number; question: string; context: Array<{ id: string; book_id?: string; page?: number; start?: number; end?: number; text: string }>; agent_ids?: string[]; parallel?: boolean; rounds?: number; reasoning_effort?: 'low' | 'medium' | 'high'; skip_synthesis?: boolean; previous_contributions?: AIAgentContribution[] };
 
 async function runCommand<T>(command: string, input: Record<string, unknown> = {}): Promise<T> {
@@ -438,7 +448,16 @@ export const api = {
   aiAgents: () => request<AIAgent[]>('/api/ai/agents'),
   saveAIAgent: (agent: AIAgent) => agent.id ? request<AIAgent>(`/api/ai/agents/${encodeURIComponent(agent.id)}`, json('PUT', agent)) : request<AIAgent>('/api/ai/agents', json('POST', agent)),
   deleteAIAgent: (id: string) => request<{ deleted: boolean }>(`/api/ai/agents/${encodeURIComponent(id)}`, json('DELETE')),
+  aiAgentMemories: (agentID?: string) => request<AIAgentMemory[]>(`/api/ai/agent-memories${agentID ? `?agent_id=${encodeURIComponent(agentID)}` : ''}`),
+  createAIAgentMemory: (body: { agent_id: string; content: string }) => request<AIAgentMemory>('/api/ai/agent-memories', json('POST', body)),
+  updateAIAgentMemory: (id: string, content: string) => request<AIAgentMemory>(`/api/ai/agent-memories/${encodeURIComponent(id)}`, json('PUT', { content })),
+  deleteAIAgentMemory: (id: string) => request<{ deleted: boolean }>(`/api/ai/agent-memories/${encodeURIComponent(id)}`, json('DELETE')),
+  aiAgentConversations: (agentID: string) => request<AIAgentConversation[]>(`/api/ai/agent-conversations?agent_id=${encodeURIComponent(agentID)}`),
+  saveAIAgentConversation: (body: AIAgentConversation) => request<AIAgentConversation>('/api/ai/agent-conversations', json('PUT', body)),
+  deleteAIAgentConversation: (id: string, agentID: string) => request<{ deleted: boolean }>(`/api/ai/agent-conversations/${encodeURIComponent(id)}?agent_id=${encodeURIComponent(agentID)}`, json('DELETE')),
   startAIAgentRun: (body: AIDiscussionRequest) => request<AITask>('/api/ai/agents/runs', json('POST', body)),
+  aiAgentRuns: (agentID: string) => request<AITask[]>(`/api/ai/agents/runs?agent_id=${encodeURIComponent(agentID)}`),
+  startAIAgentChatRun: (body: { agent_id: string; request: { provider_id?: string; model?: string; task?: string; messages: Array<{ role: "system" | "user" | "assistant"; content: string }>; max_tokens?: number; reasoning_effort?: "low" | "medium" | "high" } }) => request<AITask>('/api/ai/agents/runs/chat', json('POST', body)),
   aiAgentRun: (id: string) => request<AITask>(`/api/ai/agents/runs/${encodeURIComponent(id)}`),
   cancelAIAgentRun: (id: string) => request<{ status: string }>(`/api/ai/agents/runs/${encodeURIComponent(id)}/cancel`, json('POST')),
   shelfAIModels: (body: { base_url: string; api_key?: string; probe?: boolean }) => request<{ data?: Array<{ id?: string; name?: string; availability?: 'available' | 'unavailable'; latency_ms?: number; error?: string; capabilities?: { reasoning?: boolean } }>; tested?: boolean }>('/api/shelf/ai/models', json('POST', body)),
