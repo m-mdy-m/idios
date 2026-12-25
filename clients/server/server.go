@@ -473,6 +473,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("DELETE /api/mimi/workspace", s.revokeMimiWorkspace)
 	mux.HandleFunc("GET /api/mimi/workspace/tree", s.listMimiWorkspaceDirectory)
 	mux.HandleFunc("GET /api/mimi/workspace/file", s.readMimiWorkspaceFile)
+	mux.HandleFunc("PUT /api/mimi/workspace/file", s.writeMimiWorkspaceFile)
 	mux.HandleFunc("GET /api/mimi/workspace/search", s.searchMimiWorkspace)
 	mux.HandleFunc("GET /api/mimi/broker/{session}/tree", s.mimiBrokerTree)
 	mux.HandleFunc("GET /api/mimi/broker/{session}/file", s.mimiBrokerFile)
