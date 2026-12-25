@@ -115,6 +115,41 @@ func TestRootRejectsSymlinkEscape(t *testing.T) {
 	}
 }
 
+func TestRootRejectsInternalSymlinksAndHiddenTargetAliases(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink creation may require elevated Windows permissions")
+	}
+	dir := t.TempDir()
+	hidden := filepath.Join(dir, ".private")
+	if err := os.Mkdir(hidden, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hidden, "private.md"), []byte("private content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(hidden, filepath.Join(dir, "docs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(hidden, "private.md"), filepath.Join(dir, "README-link.md")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	if _, err := root.Read("docs/private.md"); !errors.Is(err, ErrPathRejected) {
+		t.Fatalf("Read through internal directory symlink error = %v, want ErrPathRejected", err)
+	}
+	if _, err := root.List("docs"); !errors.Is(err, ErrPathRejected) {
+		t.Fatalf("List through internal directory symlink error = %v, want ErrPathRejected", err)
+	}
+	if _, err := root.Read("README-link.md"); !errors.Is(err, ErrPathRejected) {
+		t.Fatalf("Read through final symlink alias error = %v, want ErrPathRejected", err)
+	}
+}
+
 func TestRootAllowsSafeProjectMetadata(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o700); err != nil {
