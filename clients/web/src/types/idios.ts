@@ -323,6 +323,33 @@ export interface AppConfig {
   mimi: { root: string; name: string; read_enabled: boolean }
 }
 
+export interface MimiWorkspaceState {
+  configured: boolean
+  root?: string
+  name?: string
+  read_enabled: boolean
+}
+export interface MimiWorkspaceEntry {
+  name: string
+  path: string
+  directory: boolean
+  symlink: boolean
+  previewable: boolean
+  size: number
+  modified_at: string
+}
+export interface MimiWorkspaceTree {
+  path: string
+  entries: MimiWorkspaceEntry[]
+  limit: number
+}
+export interface MimiWorkspaceFile {
+  path: string
+  size: number
+  modified_at: string
+  content: string
+}
+
 export interface HealthPayload {
   status: 'ok' | string
   version: string
