@@ -223,6 +223,13 @@ func (s *Server) deliverPendingNativeNotificationsAt(ctx context.Context, now ti
 		now = time.Now()
 	}
 	now = now.UTC()
+	// QueueDesktopNotification persists its enqueue timestamp using wall-clock time.
+	// A scheduler tick captured just before that write can otherwise miss the item
+	// by a few milliseconds. Clamp old ticks forward to wall time while preserving
+	// deliberately advanced logical ticks used for retry recovery and deterministic tests.
+	if wallNow := time.Now().UTC(); now.Before(wallNow) {
+		now = wallNow
+	}
 	s.migrateLegacyNativeNotificationQueue(ctx)
 	pending, err := s.app.ListDesktopNotificationsPendingAt(ctx, 200, now)
 	if err != nil {
