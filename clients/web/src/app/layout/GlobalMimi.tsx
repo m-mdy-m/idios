@@ -86,6 +86,45 @@ function createMessage(role: MimiMessage['role'], content: string): MimiMessage 
   };
 }
 
+async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: string }> {
+  const status = await api.aiStatus();
+  const localProviders = status.providers.filter((provider) => provider.enabled && (provider.local || provider.type === 'ollama'));
+  if (!localProviders.length) {
+    throw new Error('Mimi needs an enabled local AI provider. Open Settings → AI Runtime, configure a local provider, and refresh its model catalogue.');
+  }
+
+  const defaultRef = (status.default_model || '').trim();
+  const separator = defaultRef.indexOf('/');
+  if (separator > 0) {
+    const providerID = defaultRef.slice(0, separator);
+    const modelID = defaultRef.slice(separator + 1);
+    const provider = localProviders.find((item) => item.id === providerID);
+    const model = status.models.find((item) => item.provider_id === providerID && item.id === modelID);
+    if (provider && model && model.availability !== 'unavailable' && model.availability !== 'blocked') {
+      return { provider_id: providerID, model: modelID };
+    }
+  }
+
+  for (const provider of localProviders) {
+    let models = status.models.filter((item) => item.provider_id === provider.id);
+    if (!models.length) {
+      try {
+        const refreshed = await api.refreshAIModels(provider.id);
+        models = refreshed.models;
+      } catch {
+        continue;
+      }
+    }
+    const preferred = (provider.default_model || '').trim();
+    const selected = models.find((item) => item.id === preferred && item.availability !== 'unavailable' && item.availability !== 'blocked')
+      || models.find((item) => item.availability === 'available')
+      || models.find((item) => item.availability !== 'unavailable' && item.availability !== 'blocked');
+    if (selected) return { provider_id: provider.id, model: selected.id };
+  }
+
+  throw new Error('Mimi could not find a usable local model. Refresh the model catalogue in Settings → AI Runtime and test a local model before chatting.');
+}
+
 function moduleLabel(pathname: string): string {
   if (pathname === '/') return 'Overview';
   const labels: Array<[string, string]> = [
@@ -226,7 +265,10 @@ export function GlobalMimi() {
     setBusy(true);
 
     try {
+      // Resolve an exact, currently catalogued local model instead of relying on a stale global default.
+      const route = await resolveMimiModelRoute();
       const response = await api.aiChat({
+        ...route,
         privacy_sensitive: true,
         reasoning_effort: 'medium',
         max_tokens: 1400,
