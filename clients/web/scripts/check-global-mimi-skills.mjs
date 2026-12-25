@@ -27,6 +27,7 @@ const valid = {
 assert.equal(validateCustomMimiSkillDraft(valid).ok, true);
 assert.equal(validateCustomMimiSkillDraft({ ...valid, name: ' ' }).ok, false);
 assert.equal(validateCustomMimiSkillDraft({ ...valid, content: 'too short' }).ok, false);
+assert.equal(sanitizeCustomMimiSkills([valid, { ...valid, id: 'bad-id' }]).length, 1);
 assert.equal(validateCustomMimiSkillDraft({ ...valid, content: 'x'.repeat(5000) }).value.content.length, 4000);
 
 const storage = new MemoryStorage();
