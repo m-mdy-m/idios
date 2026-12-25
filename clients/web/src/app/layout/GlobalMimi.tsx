@@ -427,7 +427,7 @@ export function GlobalMimi() {
         {messages.map((message) => <article key={message.id} className={`global-mimi__message global-mimi__message--${message.role}`}>
           <span>{message.role === 'assistant' ? 'Mimi' : 'You'}</span>
           {message.role === 'assistant' && message.reasoning && <details className="global-mimi__reasoning" open={streamingMessageID === message.id}>
-            <summary><Sparkles size={12} /> Thinking <small>{streamingMessageID === message.id ? 'In progress' : 'Completed'}</small></summary>
+            <summary><Sparkles size={12} /> Thinking <small>{streamingMessageID === message.id ? 'In progress' : 'Expand'}</small></summary>
             <p>{message.reasoning}</p>
           </details>}
           {message.content ? <p>{message.content}</p> : (message.role === 'assistant' && streamingMessageID === message.id ? <div className="global-mimi__answer-pending">Preparing the final answer…</div> : null)}
