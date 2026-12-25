@@ -89,7 +89,7 @@ func newDesktopApp() (*desktopApp, error) {
 	options := application.Options{
 		Name:        "IDIOS",
 		Description: "Local-first personal workspace",
-		Icon:        icons.ApplicationDarkMode256,
+		Icon:        idiosDesktopIcon,
 		Assets:      application.AlphaAssets,
 		ErrorHandler: func(err error) {
 			log.Printf("Wails: %v", err)
@@ -129,9 +129,13 @@ func newDesktopApp() (*desktopApp, error) {
 
 	d.tray = d.app.SystemTray.New()
 	if runtime.GOOS == "darwin" {
-		d.tray.SetTemplateIcon(icons.SystrayMacTemplate)
+		templateIcon := idiosTrayTemplateIcon
+		if len(templateIcon) == 0 {
+			templateIcon = icons.SystrayMacTemplate
+		}
+		d.tray.SetTemplateIcon(templateIcon)
 	} else {
-		d.tray.SetIcon(icons.SystrayDark)
+		d.tray.SetIcon(idiosDesktopIcon)
 	}
 	d.tray.SetTooltip("IDIOS — local workspace")
 	d.tray.SetMenu(d.createTrayMenu())

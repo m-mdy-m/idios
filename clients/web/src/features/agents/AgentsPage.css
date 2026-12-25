@@ -150,3 +150,102 @@
     margin-left: 0;
   }
 }
+
+/* Give the agent workbench the rhythm of a workspace, not a telemetry console. */
+.agents-layout {
+  grid-template-columns: minmax(230px, 270px) minmax(0, 1fr) minmax(255px, 300px);
+  gap: 22px;
+}
+.agents-roster,
+.agents-profile,
+.agents-chat,
+.agents-memory,
+.agents-runtime-card {
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 1px 0 rgb(255 255 255 / 2%);
+}
+.agents-main-column,
+.agents-memory-column { gap: 18px; }
+.agents-panel-heading h2,
+.agents-chat-heading h2,
+.agents-profile h2 { font-size: 16px; }
+.agents-panel-heading .eyebrow,
+.agents-panel-heading + .eyebrow,
+.agents-profile .eyebrow,
+.agents-chat .eyebrow { letter-spacing: .08em; }
+.agents-roster-list { gap: 7px; margin-top: 20px; }
+.agents-roster-row { gap: 7px; padding: 6px; border-radius: 9px; }
+.agents-roster-select { gap: 11px; padding: 7px 5px; }
+.agents-avatar { width: 36px; height: 36px; flex-basis: 36px; border-radius: 9px; }
+.agents-avatar--large { width: 48px; height: 48px; flex-basis: 48px; }
+.agents-roster-copy { gap: 5px; }
+.agents-roster-copy strong { font-size: 12px; }
+.agents-roster-copy small { font-size: 11px; }
+.agents-state-dot { width: 8px; height: 8px; flex-basis: 8px; }
+.agents-roster-foot { gap: 12px 16px; margin-top: 17px; padding-top: 14px; font-size: 11px; }
+.agents-settings-link,
+.agents-runtime-card > a { margin-top: 16px; padding-top: 14px; font-size: 11px; }
+.agents-profile-identity { gap: 15px; }
+.agents-profile-identity p,
+.agents-chat-heading p { font-size: 12px; line-height: 1.65; }
+.agents-profile-actions,
+.agents-chat-heading-actions,
+.agents-editor-actions { gap: 9px; }
+.agents-editor { gap: 16px; margin-top: 20px; padding-top: 18px; }
+.agents-editor-grid { gap: 13px; }
+.agents-skill-heading strong { font-size: 12px; }
+.agents-skill-heading p { font-size: 11px; }
+.agents-skill-grid { gap: 9px; max-height: 310px; }
+.agents-skill-option { gap: 10px; padding: 10px; border-radius: 8px; }
+.agents-skill-option strong { font-size: 11px; }
+.agents-skill-option small { font-size: 10px; line-height: 1.55; }
+.agents-enable-toggle { font-size: 11px; }
+.agents-chat { gap: 17px; }
+.agents-chat-heading { padding-bottom: 16px; }
+.agents-chat-heading-actions select,
+.agents-context-bar select,
+.agents-editor select { min-height: 36px; padding: 6px 9px; border-radius: 8px; font-size: 11px; }
+.agents-context-bar { gap: 12px; padding: 12px; border-radius: 9px; }
+.agents-context-bar label { gap: 8px; font-size: 11px; }
+.agents-context-note { font-size: 10px; }
+.agents-panel-roster { gap: 9px; font-size: 11px; }
+.agents-context-input { min-height: 90px; }
+.agents-message-list {
+  gap: 16px;
+  max-height: 660px;
+  min-height: 300px;
+  padding: 8px 4px;
+}
+.agents-message { padding: 14px 16px; border-radius: 10px; }
+.agents-message-label { margin-bottom: 8px; font-size: 10px; }
+.agents-message-content { font-size: 13px; line-height: 1.8; }
+.agents-empty-chat { min-height: 260px; padding: 30px; }
+.agents-empty-chat strong { font-size: 14px; }
+.agents-empty-chat p { font-size: 12px; line-height: 1.7; }
+.agents-composer { gap: 12px; padding-top: 16px; }
+.agents-composer textarea { min-height: 92px; }
+.agents-storage-note { margin-top: -7px; font-size: 10px; }
+.agents-memory > p { margin: 16px 0; font-size: 11px; line-height: 1.7; }
+.agents-memory-form { gap: 10px; }
+.agents-memory-form textarea { min-height: 86px; }
+.agents-memory-list { gap: 9px; max-height: 500px; margin-top: 16px; }
+.agents-memory-item { padding: 12px; border-radius: 9px; }
+.agents-memory-item p { font-size: 11px; line-height: 1.7; }
+.agents-memory-item > div { margin-top: 10px; }
+.agents-runtime-stat { padding: 11px 0; font-size: 11px; }
+.agents-runtime-stat strong { font-size: 12px; }
+@media (max-width: 1180px) {
+  .agents-layout { grid-template-columns: minmax(210px, 250px) minmax(0, 1fr); gap: 18px; }
+  .agents-memory-column { gap: 16px; }
+}
+@media (max-width: 760px) {
+  .agents-layout { gap: 14px; }
+  .agents-roster,
+  .agents-profile,
+  .agents-chat,
+  .agents-memory,
+  .agents-runtime-card { padding: 15px; }
+  .agents-message-list { min-height: 220px; }
+}
