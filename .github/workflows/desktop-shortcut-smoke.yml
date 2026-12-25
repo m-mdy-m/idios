@@ -5,10 +5,14 @@ on:
     paths:
       - ".github/workflows/desktop-shortcut-smoke.yml"
       - "cmd/idios/**"
+      - "cmd/idios-desktop/**"
       - "clients/server/**"
       - "internal/**"
       - "packaging/**"
       - "scripts/release/**"
+      - "scripts/build.ps1"
+      - "scripts/install-local.ps1"
+      - "scripts/test-install-local.ps1"
       - "scripts/package-macos.sh"
       - "go.mod"
       - "go.sum"
@@ -19,6 +23,7 @@ on:
     paths:
       - ".github/workflows/desktop-shortcut-smoke.yml"
       - "cmd/idios/**"
+      - "cmd/idios-desktop/**"
       - "clients/server/**"
       - "internal/**"
       - "packaging/**"
@@ -46,30 +51,30 @@ jobs:
         include:
           - target: linux-amd64
             runner: ubuntu-24.04
-            shell: bash
           - target: linux-arm64
             runner: ubuntu-24.04-arm
-            shell: bash
           - target: darwin-amd64
             runner: macos-15-intel
-            shell: bash
           - target: darwin-arm64
             runner: macos-15
-            shell: bash
           - target: windows-amd64
             runner: windows-2025
-            shell: bash
+            msys2_msystem: UCRT64
+            msys2_packages: mingw-w64-ucrt-x86_64-gcc
           - target: windows-arm64
             runner: windows-11-arm
-            shell: bash
+            msys2_msystem: CLANGARM64
+            msys2_packages: mingw-w64-clang-aarch64-clang
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -81,18 +86,22 @@ jobs:
           version: 9.15.4
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
           cache-dependency-path: clients/web/pnpm-lock.yaml
 
-      - name: Install Linux packaging tools
+      - name: Install Linux desktop and packaging dependencies
         if: runner.os == 'Linux'
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install --yes rpm fakeroot
+          # Wails v3 links its Linux WebView against GTK4 and WebKitGTK.
+          # The artifact smoke runs on both amd64 and arm64 Ubuntu runners,
+          # so install the native development packages before go test/build.
+          sudo apt-get install --yes build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libsoup-3.0-dev rpm fakeroot
+          pkg-config --modversion glib-2.0 gobject-2.0 gtk4 webkitgtk-6.0 gio-unix-2.0 libsoup-3.0
 
       - name: Install macOS disk-image tooling
         if: runner.os == 'macOS'
@@ -106,20 +115,52 @@ jobs:
         run: |
           choco install innosetup --yes --no-progress
 
-      - name: Prepare and verify native target
-        shell: ${{ matrix.shell }}
+      - name: Set up MSYS2 native toolchain
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msys2_msystem }}
+          path-type: inherit
+          update: false
+          install: ${{ matrix.msys2_packages }}
+
+      - name: Prepare and verify native target (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
         env:
           IDIOS_TARGET: ${{ matrix.target }}
+          IDIOS_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: bash scripts/release/verify.sh "${{ matrix.target }}"
 
-      - name: Build native installer and archive
-        shell: ${{ matrix.shell }}
+      - name: Prepare and verify native target (Windows MSYS2)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        env:
+          IDIOS_TARGET: ${{ matrix.target }}
+          IDIOS_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/release/verify.sh "${{ matrix.target }}"
+
+      - name: Build native installer and archive (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
         env:
           IDIOS_TARGET: ${{ matrix.target }}
         run: bash scripts/release/build.sh "${{ matrix.target }}"
 
+      - name: Build native installer and archive (Windows MSYS2)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        env:
+          IDIOS_TARGET: ${{ matrix.target }}
+        run: bash scripts/release/build.sh "${{ matrix.target }}"
+
+      - name: Smoke-test the local Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-install-local.ps1
+
       - name: Upload built artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: idios-desktop-${{ matrix.target }}
           path: dist/release/*
@@ -127,7 +168,7 @@ jobs:
           retention-days: 1
 
       - name: Download artifacts for native smoke test
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: idios-desktop-${{ matrix.target }}
           path: artifacts/${{ matrix.target }}
