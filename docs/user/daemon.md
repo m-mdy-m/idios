@@ -1,0 +1,26 @@
+# Resident IDIOS service
+
+The IDIOS local server is a resident, headless process. It owns the HTTP API, SQLite workspace connection, scheduled-job poller, native notification adapter, and local AI Runtime. **The browser is only a client**: closing the IDIOS tab or browser does not stop the local server or its scheduler.
+
+## Control the service
+
+```sh
+idios daemon start
+idios daemon status
+idios daemon stop
+```
+
+Install or remove per-user startup on login:
+
+```sh
+idios daemon install
+idios daemon uninstall
+```
+
+The existing aliases remain available: `idios server …` and `idios serve start|stop|status|install|uninstall`.
+
+## Important lifecycle boundary
+
+The current resident process is the IDIOS local server itself, not a second independently supervised agent daemon. The scheduler continues while the browser is closed, but it stops when the server process is stopped or the OS logs the user out. Native tray/window integration, independent agent-run supervision, recovery of in-flight model work, and per-agent permission grants are still part of [issue #86](https://github.com/m-mdy-m/idios).
+
+The service binds to loopback only. Its database and configuration remain local to the current user profile; uninstalling autostart does not delete workspace data.

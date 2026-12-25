@@ -54,3 +54,18 @@ func TestOpenRunningServerReportsBrowserFailure(t *testing.T) {
 		t.Fatalf("handled=%v err=%v, want handled and original browser error", handled, err)
 	}
 }
+
+
+func TestDaemonCommandUsesResidentServerControlAlias(t *testing.T) {
+	if !isServerCommand("daemon") {
+		t.Fatal("daemon should be recognized as a top-level service command")
+	}
+	var output strings.Builder
+	var errors strings.Builder
+	if code := runServerCommand([]string{"daemon"}, &output, &errors); code != 0 {
+		t.Fatalf("daemon help exit code = %d, stderr = %q", code, errors.String())
+	}
+	if !strings.Contains(output.String(), "idios daemon start|stop|status|install|uninstall") {
+		t.Fatalf("daemon help is missing the control commands: %q", output.String())
+	}
+}
