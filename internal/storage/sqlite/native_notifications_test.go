@@ -121,3 +121,48 @@ func TestNativeNotificationDeliveryRecoversExpiredLease(t *testing.T) {
 		t.Fatalf("recovered attempts = %+v", items[0].Attempts)
 	}
 }
+
+func TestFailedNativeNotificationCanBeManuallyRetried(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(filepath.Join(t.TempDir(), "native-manual-retry.sqlite3"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	if _, err := store.CreateReminderNotification(ctx, domain.NativeNotificationDraft{
+		DedupeKey: "manual-retry:one", SourceType: "test", Title: "Retry manually",
+		NativeEnabled: true, CreatedAt: now,
+	}); err != nil { t.Fatal(err) }
+
+	var deliveryID string
+	for attempt := 1; attempt <= nativeDeliveryMaxAttempts; attempt++ {
+		claimed, err := store.ClaimNativeNotificationDeliveries(ctx, now, 1)
+		if err != nil || len(claimed) != 1 {
+			t.Fatalf("claim attempt %d = %+v, err=%v", attempt, claimed, err)
+		}
+		deliveryID = claimed[0].ID
+		if claimed[0].AttemptCount != attempt {
+			t.Fatalf("attempt count = %d, want %d", claimed[0].AttemptCount, attempt)
+		}
+		if err := store.CompleteNativeNotificationDelivery(ctx, deliveryID, claimed[0].CurrentAttemptID, "temporary OS error", now); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(nativeDeliveryRetryDelay(attempt))
+	}
+	items, err := store.ListNativeNotificationDeliveries(ctx, 10)
+	if err != nil { t.Fatal(err) }
+	if len(items) != 1 || items[0].Status != "failed" || items[0].AttemptCount != nativeDeliveryMaxAttempts {
+		t.Fatalf("terminal failed delivery = %+v", items)
+	}
+
+	if err := store.RetryNativeNotificationDelivery(ctx, deliveryID, now); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := store.ClaimNativeNotificationDeliveries(ctx, now, 1)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("manual retry claim = %+v, err=%v", claimed, err)
+	}
+	if claimed[0].AttemptCount != 1 {
+		t.Fatalf("manual retry attempt count = %d, want 1", claimed[0].AttemptCount)
+	}
+}
