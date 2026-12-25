@@ -277,17 +277,36 @@ export function GlobalMimi() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
   const [streamingMessageID, setStreamingMessageID] = useState('');
+  const [mimiSettings, setMimiSettings] = useState<MimiModelPreferences>(readMimiSettings);
+  const [runtimeSettingsOpen, setRuntimeSettingsOpen] = useState(false);
+  const [runtimeStatus, setRuntimeStatus] = useState<AIStatus | null>(null);
+  const [loadingRuntimeStatus, setLoadingRuntimeStatus] = useState(false);
+  const [refreshingMimiProvider, setRefreshingMimiProvider] = useState(false);
+  const [testingMimiProvider, setTestingMimiProvider] = useState(false);
+  const [activeRoute, setActiveRoute] = useState<{ provider_id: string; model: string; local: boolean } | null>(null);
   const activeModule = useMemo(() => moduleLabel(location.pathname), [location.pathname]);
   const visibleContextSources = useMemo(() => {
     const query = contextQuery.trim().toLocaleLowerCase();
     return query ? contextSources.filter((item) => `${item.label} ${item.summary}`.toLocaleLowerCase().includes(query)) : contextSources;
   }, [contextSources, contextQuery]);
+  const mimiProviders = runtimeStatus?.providers ?? [];
+  const mimiModels = runtimeStatus?.models ?? [];
+  const selectedMimiProvider = mimiProviders.find((provider) => provider.id === mimiSettings.provider_id);
+  const selectedMimiModel = mimiModels.find((model) => model.provider_id === mimiSettings.provider_id && model.id === mimiSettings.model);
+  const cloudBlockedForMimi = Boolean(runtimeStatus && runtimeStatus.mode !== 'cloud-first');
+  const selectedMimiProviderLocal = Boolean(selectedMimiProvider?.local || selectedMimiProvider?.type === 'ollama');
+
   // The PDF reader already hosts the page-aware Mimi companion. Avoid rendering a second floating Mimi there.
 
   useEffect(() => {
     try { localStorage.setItem('idios.mimi.global-context.v1', JSON.stringify(attachedContexts.slice(0, MAX_ATTACHED_CONTEXTS))); }
     catch { /* Attachments remain available in memory for this session. */ }
   }, [attachedContexts]);
+  useEffect(() => {
+    try { localStorage.setItem(MIMI_SETTINGS_KEY, JSON.stringify(mimiSettings)); }
+    catch { /* Runtime preferences remain available in memory for this session. */ }
+  }, [mimiSettings]);
+
 
   useEffect(() => {
     setShowContextPicker(false);
@@ -316,6 +335,75 @@ export function GlobalMimi() {
   useEffect(() => {
     if (open) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, busy, open]);
+
+
+  async function loadMimiRuntimeStatus() {
+    setLoadingRuntimeStatus(true);
+    setError('');
+    try {
+      const status = await api.aiStatus();
+      setRuntimeStatus(status);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load Mimi runtime status.');
+    } finally {
+      setLoadingRuntimeStatus(false);
+    }
+  }
+
+  async function toggleMimiSettings() {
+    if (runtimeSettingsOpen) {
+      setRuntimeSettingsOpen(false);
+      return;
+    }
+    setRuntimeSettingsOpen(true);
+    if (!runtimeStatus) await loadMimiRuntimeStatus();
+  }
+
+  async function refreshMimiProvider() {
+    const target = mimiSettings.provider_id
+      || mimiProviders.find((provider) => provider.enabled && (runtimeStatus?.mode === 'cloud-first' || provider.local || provider.type === 'ollama'))?.id
+      || '';
+    if (!target) {
+      setError('Choose an enabled provider in AI Runtime settings before refreshing models.');
+      return;
+    }
+    const provider = mimiProviders.find((item) => item.id === target);
+    if (provider && !provider.local && provider.type !== 'ollama' && runtimeStatus?.mode !== 'cloud-first') {
+      setError('Mimi is privacy-sensitive. Cloud provider catalogues are available here only in Cloud-first mode.');
+      return;
+    }
+    setRefreshingMimiProvider(true);
+    setError('');
+    try {
+      await api.refreshAIModels(target);
+      setRuntimeStatus(await api.aiStatus());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not refresh the selected provider catalogue.');
+    } finally {
+      setRefreshingMimiProvider(false);
+    }
+  }
+
+  async function testMimiProvider() {
+    const providerID = mimiSettings.provider_id
+      || mimiProviders.find((provider) => provider.enabled && (runtimeStatus?.mode === 'cloud-first' || provider.local || provider.type === 'ollama'))?.id
+      || '';
+    if (!providerID) {
+      setError('Choose an enabled provider before testing its connection.');
+      return;
+    }
+    setTestingMimiProvider(true);
+    setError('');
+    try {
+      const health = await api.testAIProvider(providerID);
+      setRuntimeStatus(await api.aiStatus());
+      setError(health.state === 'healthy' ? '' : `${mimiProviders.find((provider) => provider.id === providerID)?.name ?? providerID}: ${health.message || health.state}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The provider connection test failed.');
+    } finally {
+      setTestingMimiProvider(false);
+    }
+  }
 
   async function openContextPicker() {
     if (showContextPicker) { setShowContextPicker(false); return; }
