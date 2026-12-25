@@ -64,8 +64,8 @@ type Manager struct {
 
 const (
 	maxConfiguredAgents             = 256
-	maxAgentMemories                 = 500
-	maxAgentMemoryRunes              = 4000
+	maxAgentMemories                = 500
+	maxAgentMemoryRunes             = 4000
 	maxPreviousDiscussionTurns      = 40
 	maxPreviousDiscussionTurnBytes  = 5000
 	maxPreviousDiscussionTotalBytes = 48000
@@ -1899,12 +1899,12 @@ func (m *Manager) appendTaskEventLocked(task Task, eventType, message string, at
 		prefix = "agent:" + task.AgentID
 	}
 	event := TaskEvent{
-		ID: fmt.Sprintf("%s:%d:%d", prefix, at.UnixNano(), len(m.state.TaskEvents)),
-		TaskID: task.ID,
-		AgentID: task.AgentID,
-		Type: eventType,
-		Status: task.Status,
-		Message: message,
+		ID:        fmt.Sprintf("%s:%d:%d", prefix, at.UnixNano(), len(m.state.TaskEvents)),
+		TaskID:    task.ID,
+		AgentID:   task.AgentID,
+		Type:      eventType,
+		Status:    task.Status,
+		Message:   message,
 		CreatedAt: at.UTC(),
 	}
 	m.state.TaskEvents = append(m.state.TaskEvents, event)
