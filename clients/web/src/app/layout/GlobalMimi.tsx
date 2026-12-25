@@ -710,13 +710,16 @@ export function GlobalMimi() {
               const required = MIMI_MANDATORY_SKILL_IDS.includes(skill.id);
               return <article className={enabled ? 'global-mimi__skill is-enabled' : 'global-mimi__skill'} key={skill.id}>
                 <label className="global-mimi__skill-toggle">
-                  <input type="checkbox" checked={enabled} disabled={required} onChange={(event) => setActiveSkillIDs((current) => {
-                    const next = new Set(current);
-                    if (event.target.checked) next.add(skill.id);
-                    else if (!required) next.delete(skill.id);
-                    next.add('core-reliability');
-                    return [...next];
-                  })} />
+                  <input type="checkbox" checked={enabled} disabled={required} onChange={(event) => {
+                    const checked = event.target.checked;
+                    setActiveSkillIDs((current) => {
+                      const next = new Set(current);
+                      if (checked) next.add(skill.id);
+                      else if (!required) next.delete(skill.id);
+                      next.add('core-reliability');
+                      return [...next];
+                    });
+                  }} />
                   <span><strong>{skill.name}</strong><small>{skill.description}</small><em>{skill.category}{required ? ' · required' : ''}</em></span>
                 </label>
                 <details className="global-mimi__skill-preview">
