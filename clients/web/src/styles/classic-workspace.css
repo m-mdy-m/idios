@@ -481,3 +481,107 @@ body { font-size: 13px; }
 }
 .command-card:hover { transform: none !important; }
 .progress-track, .legend-dot, .status-light { border-radius: 1px; }
+
+
+/* Cohesive visual foundation: calmer surfaces, readable type, deliberate breathing room. */
+:root {
+  color-scheme: dark;
+  --bg: #111613;
+  --bg-elevated: #161d19;
+  --surface: #1b241f;
+  --surface-raised: #242f29;
+  --surface-hover: #2d3a32;
+  --surface-subtle: #151c18;
+  --text: #e8eee8;
+  --text-soft: #c6d1c7;
+  --muted: #9aa89d;
+  --muted-2: #748278;
+  --border: #303d35;
+  --border-strong: #48594d;
+  --accent: #b7c8ad;
+  --accent-strong: #94ad86;
+  --accent-soft: rgb(151 181 133 / 13%);
+  --green: #91c09b;
+  --amber: #d3b77f;
+  --red: #d68f8b;
+  --violet: #b7a9c5;
+  --radius-sm: 5px;
+  --radius: 9px;
+  --radius-lg: 12px;
+  --shadow: 0 16px 42px rgb(0 0 0 / 19%);
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #111613; --bg-elevated: #161d19; --surface: #1b241f; --surface-raised: #242f29; --surface-hover: #2d3a32; --surface-subtle: #151c18;
+  --text: #e8eee8; --text-soft: #c6d1c7; --muted: #9aa89d; --muted-2: #748278; --border: #303d35; --border-strong: #48594d;
+  --accent: #b7c8ad; --accent-strong: #94ad86; --accent-soft: rgb(151 181 133 / 13%); --green: #91c09b; --amber: #d3b77f; --red: #d68f8b; --violet: #b7a9c5;
+}
+:root[data-theme='midnight'] {
+  color-scheme: dark;
+  --bg: #111722; --bg-elevated: #171f2c; --surface: #1c2736; --surface-raised: #263448; --surface-hover: #31435a; --surface-subtle: #161e2a;
+  --text: #e8edf4; --text-soft: #c4cfdd; --muted: #9aa9bc; --muted-2: #76869b; --border: #344357; --border-strong: #4b607b;
+  --accent: #b2c2d5; --accent-strong: #91a9c5; --accent-soft: rgb(145 170 200 / 14%); --green: #8ebba6; --amber: #d3b987; --red: #d99598; --violet: #b6adce;
+}
+:root[data-theme='forest'] {
+  color-scheme: dark;
+  --bg: #101814; --bg-elevated: #151f19; --surface: #1a2820; --surface-raised: #23352a; --surface-hover: #2c4234; --surface-subtle: #141d17;
+  --text: #e6eee7; --text-soft: #c4d4c6; --muted: #96aa9a; --muted-2: #718678; --border: #2c4234; --border-strong: #45634e;
+  --accent: #a9c3aa; --accent-strong: #83aa8a; --accent-soft: rgb(131 170 138 / 14%); --green: #91c49a; --amber: #d0b782; --red: #d68e8a; --violet: #b6b0c9;
+}
+:root[data-theme='violet'] {
+  color-scheme: dark;
+  --bg: #17151c; --bg-elevated: #1e1b25; --surface: #272330; --surface-raised: #332e40; --surface-hover: #40394f; --surface-subtle: #1c1923;
+  --text: #efebf3; --text-soft: #d2cbdc; --muted: #aaa1b7; --muted-2: #81788f; --border: #3c354a; --border-strong: #594f6b;
+  --accent: #c1b2cf; --accent-strong: #a995bd; --accent-soft: rgb(169 149 189 / 15%); --green: #91bda7; --amber: #d2b988; --red: #d99499; --violet: #c1b2cf;
+}
+:root[data-theme='rose'] {
+  color-scheme: dark;
+  --bg: #1a1516; --bg-elevated: #221b1d; --surface: #2b2225; --surface-raised: #392b30; --surface-hover: #47353b; --surface-subtle: #20191b;
+  --text: #f0e9e9; --text-soft: #dacbcb; --muted: #b09d9f; --muted-2: #877578; --border: #49363b; --border-strong: #654a52;
+  --accent: #d0aba9; --accent-strong: #b98e8d; --accent-soft: rgb(185 142 141 / 15%); --green: #8db9a0; --amber: #d3b17d; --red: #df9291; --violet: #b9a7c7;
+}
+:root[data-theme='oled'] {
+  color-scheme: dark;
+  --bg: #000; --bg-elevated: #050606; --surface: #090c0a; --surface-raised: #121714; --surface-hover: #1c241f; --surface-subtle: #030504;
+  --text: #eef2ee; --text-soft: #ccd5ce; --muted: #9ca8a0; --muted-2: #737f77; --border: #252e28; --border-strong: #3d4b41;
+  --accent: #b8c5b7; --accent-strong: #91a791; --accent-soft: rgb(145 167 145 / 14%); --green: #8fc39c; --amber: #d1b579; --red: #d98e8e; --violet: #b8adc5;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f1f3ee; --bg-elevated: #f8f9f5; --surface: #ffffff; --surface-raised: #f0f3ed; --surface-hover: #e7ece4; --surface-subtle: #f5f7f2;
+  --text: #202820; --text-soft: #465348; --muted: #68776a; --muted-2: #849084; --border: #d6ded4; --border-strong: #b6c3b4;
+  --accent: #587052; --accent-strong: #405b3b; --accent-soft: rgb(88 112 82 / 11%); --green: #35784d; --amber: #936a2e; --red: #a84c4c; --violet: #78678c;
+  --shadow: 0 14px 36px rgb(40 56 40 / 8%);
+}
+
+/* Stop the last-mile theme overrides from flattening every surface into square tiles. */
+html, body, #root { min-height: 100%; }
+body { font-size: 14px; line-height: 1.55; }
+.unix-page-content { max-width: 1680px; padding: clamp(32px, 3vw, 52px) clamp(24px, 3.4vw, 58px) 60px; }
+.unix-sidebar { padding: 22px 15px 16px; }
+.unix-brand-row { margin-bottom: 5px; }
+.unix-nav-link { min-height: 40px; margin-block: 3px; padding-inline: 11px; border-radius: 9px; font-size: 13px; }
+.unix-nav-link.is-active { padding-left: 9px; border-radius: 9px; }
+.unix-topbar { min-height: 64px; padding-inline: clamp(20px, 3vw, 42px); }
+.page-stack { gap: 25px; }
+.page-heading { gap: 26px; padding-bottom: 19px; }
+.page-heading h1 { font-family: var(--font-sans); font-size: clamp(25px, 2.2vw, 31px); font-weight: 650; letter-spacing: -.05em; }
+.page-description { margin-top: 8px; font-size: 13px; line-height: 1.75; }
+.section-heading { padding: 19px 21px 14px; }
+.section-heading h2, .settings-card__heading h2 { font-size: 15px; letter-spacing: -.02em; }
+.panel, .tile, .card { border-radius: 11px !important; }
+.button { min-height: 37px; border-radius: 8px; font-size: 12px; }
+.unix-search-trigger, .unix-icon-button, .unix-profile-button { border-radius: 9px; }
+.unix-engine-tile { border-radius: 9px; }
+.theme-preview--dark { background: #111613; color: #b7c8ad; }
+.theme-preview--midnight { background: #111722; color: #b2c2d5; }
+.theme-preview--forest { background: #101814; color: #a9c3aa; }
+.theme-preview--violet { background: #17151c; color: #c1b2cf; }
+.theme-preview--rose { background: #1a1516; color: #d0aba9; }
+.theme-preview--oled { background: #000; color: #b8c5b7; }
+.theme-preview--light { background: #f1f3ee; color: #587052; }
+.theme-preview--system { background: linear-gradient(90deg, #111613 50%, #f1f3ee 50%); color: #90a28e; }
+@media (max-width: 760px) {
+  .unix-page-content { padding: 25px 16px 42px; }
+  .page-stack { gap: 18px; }
+}
