@@ -207,7 +207,7 @@ export function GlobalMimi() {
         </div>
       </form>
       <footer className="global-mimi__footer">
-        <span><i /> Private request · IDIOS AI Runtime</span>
+        <span><i /> Configured IDIOS AI Runtime</span>
         <button type="button" onClick={() => { setOpen(false); navigate('/settings/ai'); }}><Settings2 size={12} /> AI settings</button>
       </footer>
     </section> : <button type="button" className="global-mimi__launcher" onClick={() => setOpen(true)} aria-label="Open Mimi assistant" title="Talk to Mimi">
