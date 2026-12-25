@@ -79,7 +79,6 @@ func safeCapabilityAuditCSVCell(value string) string {
 	}
 }
 
-
 var capabilityAuditFilterPattern = regexp.MustCompile(`^[a-z0-9._-]{1,64}$`)
 
 func readCapabilityAuditFilters(w http.ResponseWriter, r *http.Request) (string, string, bool) {
