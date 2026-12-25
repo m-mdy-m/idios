@@ -182,6 +182,7 @@ export function RepositoriesPage() {
   const [projectsBusy, setProjectsBusy] = useState(false);
   const [projectBusy, setProjectBusy] = useState(false);
   const projectActionLock = useRef(false);
+  const fileLoadSequenceRef = useRef(0);
   const [projectToLink, setProjectToLink] = useState('');
   const [projectCreateOpen, setProjectCreateOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
@@ -495,6 +496,7 @@ export function RepositoriesPage() {
   }
   async function openRepositoryFile(path: string) {
     if (!selected) return;
+    const requestID = ++fileLoadSequenceRef.current;
     setFilePath(path);
     setFileContent('');
     setFileEditorOpen(true);
@@ -502,7 +504,7 @@ export function RepositoriesPage() {
     setFileLoading(true);
     try {
       const file = await api.repositoryFile(selected.id, path);
-      if (selected.id === file.repository_id && filePath === path) setFileContent(file.content);
+      if (selected.id === file.repository_id && fileLoadSequenceRef.current === requestID) setFileContent(file.content);
     } catch (cause) {
       setFileMessage(cause instanceof Error ? cause.message : 'Could not load this file.');
     } finally {
@@ -652,7 +654,7 @@ export function RepositoriesPage() {
       {tab === 'Git' && <LocalGitWorkspace repository={selected} />}
       {tab === 'Files' && <div className="simrepo-files-workspace"><div className="simrepo-section-intro"><div><p className="eyebrow">FILES</p><h3>{selected.name}</h3><p>Browse the repository's local file snapshot.</p></div><div className="repository-detail-toolbar__actions"><Button variant="secondary" onClick={() => selectTab('Branches')}><GitBranch size={14}/> Branches</Button><Button variant="secondary" onClick={() => selectTab('Tags')}><Tags size={14}/> Tags</Button><Button onClick={()=>{setFilePath('');setFileContent('');setFileEditorOpen(true);setFileMessage('');}}><Plus size={14}/> New file</Button></div></div>{fileMessage&&<div className="notice notice--info">{fileMessage}</div>}
         <div className="simrepo-file-layout"><div className="simrepo-file-tree"><div className="simrepo-file-tree__head"><Box size={15}/><strong>{selected.name}</strong><Badge>{files.length} files</Badge></div>{fileTree.length ? renderFileTree(fileTree) : <p className="simrepo-muted">No files in this virtual repository.</p>}</div>
-          <section className="simrepo-file-editor">{fileEditorOpen?<form onSubmit={saveFile}><div className="simrepo-file-editor__head"><div><p className="eyebrow">FILE EDITOR</p><h4>{filePath||'New file'}</h4></div><div><Button type="button" variant="ghost" onClick={()=>setFileEditorOpen(false)}>Cancel</Button><Button type="submit" disabled={fileBusy||fileLoading||!filePath.trim()}>{fileBusy?'Saving…':fileLoading?'Loading…':'Save file'}</Button></div></div><Field label="Path"><input value={filePath} onChange={(event)=>setFilePath(event.target.value)} disabled={fileBusy || fileLoading} placeholder="src/main.c" required maxLength={512}/></Field><Field label="Content">{fileLoading ? <p className="simrepo-muted">Loading file…</p> : <textarea className="simrepo-code-editor" value={fileContent} onChange={(event)=>setFileContent(event.target.value)} disabled={fileBusy} rows={18} spellCheck={false} />}</Field>{files.some((file)=>file.path===filePath)&&<Button type="button" variant="danger" onClick={()=>{const file=files.find((item)=>item.path===filePath);if(file)void removeFile(file);setFileEditorOpen(false);}}>Delete file</Button>}</form>:<div className="simrepo-file-editor__empty"><Box size={28}/><strong>Select a file to inspect it</strong><p>Or create a new virtual file. Tags snapshot the current file tree so each release can be downloaded later.</p></div>}</section></div>
+          <section className="simrepo-file-editor">{fileEditorOpen?<form onSubmit={saveFile}><div className="simrepo-file-editor__head"><div><p className="eyebrow">FILE EDITOR</p><h4>{filePath||'New file'}</h4></div><div><Button type="button" variant="ghost" onClick={()=>{ fileLoadSequenceRef.current += 1; setFileEditorOpen(false); setFileLoading(false); }}>Cancel</Button><Button type="submit" disabled={fileBusy||fileLoading||!filePath.trim()}>{fileBusy?'Saving…':fileLoading?'Loading…':'Save file'}</Button></div></div><Field label="Path"><input value={filePath} onChange={(event)=>setFilePath(event.target.value)} disabled={fileBusy || fileLoading} placeholder="src/main.c" required maxLength={512}/></Field><Field label="Content">{fileLoading ? <p className="simrepo-muted">Loading file…</p> : <textarea className="simrepo-code-editor" value={fileContent} onChange={(event)=>setFileContent(event.target.value)} disabled={fileBusy} rows={18} spellCheck={false} />}</Field>{files.some((file)=>file.path===filePath)&&<Button type="button" variant="danger" onClick={()=>{const file=files.find((item)=>item.path===filePath);if(file)void removeFile(file);setFileEditorOpen(false);}}>Delete file</Button>}</form>:<div className="simrepo-file-editor__empty"><Box size={28}/><strong>Select a file to inspect it</strong><p>Or create a new virtual file. Tags snapshot the current file tree so each release can be downloaded later.</p></div>}</section></div>
       </div>}
       {tab === 'Tags' && <div className="simrepo-tags-workspace"><div className="simrepo-section-intro"><div><p className="eyebrow">RELEASE SNAPSHOTS</p><h3>Tags & versions</h3><p>Create a named snapshot like <code>0.0.0</code> or <code>0.1.0</code>. Every tag snapshots the latest merged commit, keeps its own file tree, and records simulated commits since the previous tag. Unmerged file edits are not released.</p></div><Badge>{tags.length} tags</Badge></div>
         <form className="simrepo-tag-form" onSubmit={createTag}><Field label="Tag name"><input value={tagName} onChange={(event)=>setTagName(event.target.value)} placeholder={tags.length?'0.1.0':'0.0.0'} required pattern="[A-Za-z0-9][A-Za-z0-9._+-]{0,99}" maxLength={100}/></Field><Field label="Release notes"><input value={tagMessage} onChange={(event)=>setTagMessage(event.target.value)} placeholder="First public milestone" maxLength={10000}/></Field><Button type="submit" disabled={tagBusy}>{tagBusy?'Creating…':'Create tag snapshot'}</Button></form>
