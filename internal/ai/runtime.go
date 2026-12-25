@@ -2657,7 +2657,7 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 			response, err := generateAttempt(messages)
 			if err == nil {
 				response.Content = ensureRequiredDiscussionSourceMarker(response.Content, req.Context, agent.ID, finalTurn)
-				response.Content = ensureChairPeerAttributions(response.Content, priorTurns, agent.ID, chairTurn)
+				response.Content = ensureRequiredPeerAttribution(response.Content, priorTurns, agent.ID, chairTurn)
 			}
 			repairFailure := ""
 			var contributionWarnings []string
@@ -2675,7 +2675,7 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 					repaired, repairErr := generateAttempt(repairMessages)
 					if repairErr == nil {
 						repaired.Content = ensureRequiredDiscussionSourceMarker(repaired.Content, req.Context, agent.ID, finalTurn)
-						repaired.Content = ensureChairPeerAttributions(repaired.Content, priorTurns, agent.ID, chairTurn)
+						repaired.Content = ensureRequiredPeerAttribution(repaired.Content, priorTurns, agent.ID, chairTurn)
 					}
 					if repairErr == nil {
 						// Re-run the complete validator after correction. Checking only
@@ -2860,7 +2860,7 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 	if ctx.Err() != nil {
 		return result, ctx.Err()
 	}
-	if len(successful) < len(chosen) && !pausedForReader {
+	if discussionNeedsIncompleteTurnWarning(len(successful), len(chosen), result.Contributions, pausedForReader) {
 		result.Warnings = append(result.Warnings, "Some agents did not produce a usable contribution; the final synthesis uses successful contributions from the latest successful rounds.")
 	}
 	if req.SkipSynthesis {
@@ -3073,8 +3073,9 @@ func discussionQualityWarnings(content string, allowedSources map[string]bool, p
 	if words := len(strings.Fields(trimmed)); words > maxWords {
 		warnings = append(warnings, fmt.Sprintf("This contribution is complete but exceeds the %d-word style budget (%d words); the text was preserved rather than discarded.", maxWords, words))
 	}
-	needsCitation := discussionAnswerNeedsCitation(trimmed) || agentID == "reader"
-	if len(passages) > 0 && len(allowedSources) > 0 && !sourceMarker.MatchString(trimmed) && needsCitation && !evidenceLimitationCue.MatchString(trimmed) {
+	needsCitation := discussionAnswerNeedsCitation(trimmed) ||
+		(agentID == "reader" && !evidenceLimitationCue.MatchString(trimmed))
+	if len(passages) > 0 && len(allowedSources) > 0 && !sourceMarker.MatchString(trimmed) && needsCitation {
 		warnings = append(warnings, "This contribution was retained after repair, but it lacks an exact source marker. Treat claims about the supplied text as unverified until another agent grounds them.")
 	}
 	if peerProblem := discussionPeerResponseProblem(trimmed, previous, agentID, finalTurn); peerProblem != "" {
@@ -3106,13 +3107,27 @@ func discussionResponseProblem(content string, allowedSources map[string]bool, h
 }
 
 var sourceClaimCue = regexp.MustCompile(`(?i)\b(?:the|this|that|these|those)\s+(?:passage|text|page|excerpt|author|book|theory|argument|section|chapter)\b|\b(?:according to|as stated in|the author (?:says|argues|claims|emphasizes|discusses)|the passage (?:says|argues|claims|emphasizes|discusses|shows|suggests)|the text (?:says|argues|claims|emphasizes|discusses|shows|suggests)|the page (?:says|shows|mentions|discusses|suggests)|explicitly states|the book (?:argues|claims|emphasizes|discusses|presents))\b`)
-var evidenceLimitationCue = regexp.MustCompile(`(?i)\b(?:i|we)\s+(?:cannot|can't|can not|do not know whether|can't determine|cannot determine|can't verify|cannot verify|can't infer|cannot infer|can't conclude|cannot conclude|can't identify|cannot identify|can't find|cannot find|don't see|do not see|don't find|do not find)\b|\b(?:not enough|insufficient)\s+(?:evidence|context|information|basis)\b|\bno (?:direct |clear |grounded )?connection\b|\b(?:from|within) the (?:supplied|available|current) (?:page|passage|excerpt|context)(?: alone)?\b|\bthe supplied context does not establish\b|\bnot established by the (?:supplied|available|current) (?:text|passage|context)\b`)
+var evidenceLimitationCue = regexp.MustCompile(`(?i)\b(?:i|we)\s+(?:cannot|can't|can not|do not know whether|can't determine|cannot determine|can't verify|cannot verify|can't infer|cannot infer|can't conclude|cannot conclude|can't identify|cannot identify|can't find|cannot find|don't see|do not see|don't find|do not find)\b|\b(?:one|a single)\s+page\s+(?:is\s+)?not\s+enough\s+to\s+(?:assess|judge|evaluate|determine)\b|\b(?:not enough|insufficient)\s+(?:evidence|context|information|basis)\b|\bno (?:direct |clear |grounded )?connection\b|\b(?:from|within) the (?:supplied|available|current) (?:page|passage|excerpt|context)(?: alone)?\b|\bthe supplied context does not establish\b|\bnot established by the (?:supplied|available|current) (?:text|passage|context)\b`)
+
+var discussionClaimClauseBoundary = regexp.MustCompile(`(?i)[,;.!?]|\b(?:though|although|but|however|whereas|while)\b`)
 
 func discussionAnswerNeedsCitation(content string) bool {
+	// Check each clause independently. A pure evidence limitation must not be
+	// mistaken for a source claim merely because it mentions "the page"; a separate
+	// factual clause must still retain its citation requirement/warning.
+	clauses := []string{content}
 	if evidenceLimitationCue.MatchString(content) {
-		return false
+		clauses = discussionClaimClauseBoundary.Split(content, -1)
 	}
-	return sourceClaimCue.MatchString(content)
+	for _, clause := range clauses {
+		if evidenceLimitationCue.MatchString(clause) {
+			continue
+		}
+		if sourceClaimCue.MatchString(clause) {
+			return true
+		}
+	}
+	return false
 }
 
 var sectionSymbolReference = regexp.MustCompile(`§{1,2}\s*(\d+)(?:\s*[-–—]\s*(\d+))?`)
@@ -3237,7 +3252,14 @@ func ensureRequiredDiscussionSourceMarker(content string, passages []ContextPass
 	if trimmed == "" || len(passages) != 1 || sourceMarker.MatchString(trimmed) || incompleteDiscussionResponse(trimmed) {
 		return content
 	}
-	requiresMarker := agentID == "evidence-auditor" || (agentID == "discussion-chair" && finalTurn)
+	// With one supplied passage there is no ambiguity about which source supports
+	// a substantive page claim, so attach its exact marker even for compact agents
+	// that repeatedly forget the citation rule. Pure peer-logic critiques and
+	// transparent evidence limitations remain uncited.
+	requiresMarker := discussionAnswerNeedsCitation(trimmed) && !evidenceLimitationCue.MatchString(trimmed)
+	if agentID == "evidence-auditor" || (agentID == "discussion-chair" && finalTurn) {
+		requiresMarker = true
+	}
 	if agentID == "reader" && !evidenceLimitationCue.MatchString(trimmed) {
 		requiresMarker = true
 	}
@@ -3292,6 +3314,42 @@ func ensureChairPeerAttributions(content string, previous []AgentContribution, a
 	return trimmed + "\n\n" + ledgerText
 }
 
+func ensureRequiredPeerAttribution(content string, previous []AgentContribution, agentID string, chairTurn bool) string {
+	if agentID == "discussion-chair" && chairTurn {
+		return ensureChairPeerAttributions(content, previous, agentID, chairTurn)
+	}
+	problem := discussionPeerResponseProblem(content, previous, agentID, false)
+	if !strings.Contains(problem, "does not identify its role-relevant completed peer by participant name") {
+		return content
+	}
+	targets := discussionTargetPeers(previous, agentID, 1)
+	if len(targets) == 0 {
+		return content
+	}
+	target := targets[0]
+	excerpt := compactDiscussionExcerpt(target.Content, 110)
+	if excerpt == "" {
+		return content
+	}
+	return strings.TrimSpace(content) + fmt.Sprintf("\n\nPeer position reviewed: %s — “%s”", strings.TrimSpace(target.AgentName), excerpt)
+}
+
+// discussionNeedsIncompleteTurnWarning keeps user-input pauses independent from
+// failures that already occurred in the discussion. A Chair question may pause
+// later work, but it must never hide an earlier failed specialist contribution.
+func discussionNeedsIncompleteTurnWarning(successfulAgents, chosenAgents int, contributions []AgentContribution, pausedForReader bool) bool {
+	return discussionHasFailedTurn(contributions) || (successfulAgents < chosenAgents && !pausedForReader)
+}
+
+func discussionHasFailedTurn(contributions []AgentContribution) bool {
+	for _, contribution := range contributions {
+		if contribution.Status == "failed" {
+			return true
+		}
+	}
+	return false
+}
+
 func discussionPeerResponseProblem(content string, previous []AgentContribution, agentID string, finalTurn bool) string {
 	usable := make([]AgentContribution, 0, len(previous))
 	for _, turn := range previous {
@@ -3320,11 +3378,8 @@ func discussionPeerResponseProblem(content string, previous []AgentContribution,
 	targets := discussionTargetPeers(usable, agentID, required)
 	mentioned := make(map[string]bool)
 	for _, turn := range targets {
-		for _, alias := range discussionSpeakerAliases(turn) {
-			if alias != "" && strings.Contains(strings.ToLower(content), strings.ToLower(alias)) {
-				mentioned[turn.AgentID] = true
-				break
-			}
+		if discussionSpeakerMentioned(content, turn) {
+			mentioned[turn.AgentID] = true
 		}
 	}
 	if len(targets) < required || len(mentioned) < len(targets) {
@@ -3341,17 +3396,34 @@ func discussionSpeakerAliases(turn AgentContribution) []string {
 	if turn.AgentID == "reader-input" {
 		return []string{"your reply", "your answer", "your point", "you said"}
 	}
+	// Role labels such as "Reader", "Tutor", or "Chair" are ordinary words in
+	// discussion prose and must not count as naming a participant. Accept the
+	// full displayed name and the distinctive personal-name prefix only.
 	aliases := []string{name}
-	if strings.Contains(name, "·") {
-		parts := strings.Split(name, "·")
-		if len(parts) > 0 {
-			aliases = append(aliases, strings.TrimSpace(parts[len(parts)-1]))
-		}
-		if len(parts) > 1 {
-			aliases = append(aliases, strings.TrimSpace(parts[0]))
+	if separator := strings.Index(name, "·"); separator >= 0 {
+		if first := strings.TrimSpace(name[:separator]); first != "" {
+			aliases = append(aliases, first)
 		}
 	}
 	return aliases
+}
+
+func discussionSpeakerMentioned(content string, turn AgentContribution) bool {
+	for _, alias := range discussionSpeakerAliases(turn) {
+		if alias != "" && strings.Contains(strings.ToLower(content), strings.ToLower(alias)) {
+			return true
+		}
+	}
+	// A role label alone (Reader, Tutor, Chair) is a common noun in ordinary
+	// prose. Retain the conventional capitalized participant shorthand used in
+	// discussion replies, but do not match its lowercase use ("the reader's
+	// preference") as though it named the participant.
+	name := strings.TrimSpace(turn.AgentName)
+	if separator := strings.Index(name, "·"); separator >= 0 {
+		role := strings.TrimSpace(name[separator+len("·"):])
+		return role != "" && strings.Contains(content, role)
+	}
+	return false
 }
 
 func validateDiscussionOutputWithoutCitationRequirement(content string, allowedSources map[string]bool, passages []ContextPassage, finalTurn bool) string {

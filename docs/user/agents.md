@@ -20,6 +20,22 @@ Choose an agent and a working scope (whole workspace, books, repositories, notes
 
 The parallel review panel sends the same prompt and selected context snapshot to each selected enabled agent. Each direct run is submitted to the Go AI Runtime queue, has a persistent task ID, status, model/provider result, and can be cancelled. The **Recent runs** panel lists the latest 20 runs for the selected agent, including results after the browser is reopened. Closing the browser does not stop a run while the local IDIOS server remains running; if the server itself restarts during a run, that task is marked interrupted and must be started again. Outputs are independent perspectives, not an automatic consensus or correctness check. Context is capped at 32,000 characters per request. For source-grounded multi-round page discussions, continue to use the Shelf discussion workflow.
 
+## Agent lifecycle and run history
+
+Agent profiles run as bounded tasks inside the shared local Go AI Runtime. They are not separate operating-system processes. The profile controls expose **Start**, **Stop**, and **Restart**:
+
+- Stop disables the profile, cancels queued runs, and requests cancellation of active runs.
+- Restart re-enables the profile after requesting cancellation of its active runs; it does not resume or replay a partial model response.
+- Disabling a profile in its configuration has the same stop behavior as the lifecycle control.
+
+Each run keeps an explicit status. When the runtime starts after an unclean stop, pending and running tasks are changed to **interrupted**, with a persistent `task.interrupted` event. Interrupted runs are not automatically replayed; submit a new run to continue. The event timeline records queue/start/finish/failure/cancellation and agent profile lifecycle changes. It stores operational metadata, not prompt bodies, provider credentials or model output. The runtime keeps a bounded history of the latest 2,000 events in its protected `ai-runtime.json` state.
+
+## Capability permissions
+
+The capability panel starts with a **deny-by-default** policy. A permission request names a capability and one exact resource (for example, one specific file path or endpoint URL); wildcard resources are rejected. An approval must be explicitly confirmed, can be denied, and can later be revoked. Access checks, decisions and revocations are recorded in the local SQLite audit ledger.
+
+Important limitation: the current Workbench does not provide shell execution, arbitrary filesystem writes, browser control or unrestricted network tools. The capability broker stores and checks authorization records, but a grant does not create or activate a tool that the runtime does not implement. Existing agents continue to use explicitly selected, read-only workspace context. This panel is the permission foundation for future tools, not a way to bypass the current read-only boundary.
+
 ## Memory and privacy
 
 Conversation history currently lives in this browser's local storage. Agent memory notes are saved by the local Go AI Runtime in its protected `ai-runtime.json` state file, so they survive browser restarts and are available to other browser sessions attached to the same local IDIOS workspace. Memory supports list/create/update/delete and is bounded by the runtime. Neither conversations nor memory notes are currently stored in the workspace SQLite database or synchronized to remote devices. Do not store credentials, API keys, or other secrets in agent memories.

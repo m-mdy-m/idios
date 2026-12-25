@@ -1,0 +1,162 @@
+.agent-capability-panel {
+  display: grid;
+  gap: 12px;
+}
+.agent-capability-panel__intro {
+  margin: -4px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.agent-capability-panel__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  background: var(--surface-raised);
+  font-size: 9px;
+  line-height: 1.5;
+}
+.agent-capability-panel__notice svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--amber);
+}
+.agent-capability-panel__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 9px;
+  align-items: end;
+}
+.agent-capability-panel__form label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 9px;
+}
+.agent-capability-panel__form select,
+.agent-capability-panel__form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 10px;
+}
+.agent-capability-panel__form .agent-capability-panel__reason {
+  grid-column: 1 / 2;
+}
+.agent-capability-panel__section {
+  display: grid;
+  gap: 7px;
+  margin-top: 5px;
+}
+.agent-capability-panel__section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.agent-capability-panel__section-title h3 {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 10px;
+}
+.agent-capability-panel__item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+.agent-capability-panel__copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.agent-capability-panel__copy strong {
+  color: var(--text-soft);
+  font-size: 10px;
+}
+.agent-capability-panel__copy code,
+.agent-capability-panel__copy small {
+  color: var(--muted);
+  font-size: 9px;
+  overflow-wrap: anywhere;
+}
+.agent-capability-panel__grant-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-capability-panel__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.agent-capability-panel__audit {
+  display: grid;
+}
+.agent-capability-panel__audit-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.agent-capability-panel__audit-row > div:first-child {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.agent-capability-panel__audit-row strong {
+  color: var(--text-soft);
+  font-size: 9px;
+  text-transform: capitalize;
+}
+.agent-capability-panel__audit-row small {
+  color: var(--muted);
+  font-size: 8px;
+  overflow-wrap: anywhere;
+}
+.agent-capability-panel__audit-row > div:last-child {
+  display: grid;
+  flex: 0 0 auto;
+  justify-items: end;
+  gap: 4px;
+}
+.agent-capability-panel__audit-row time {
+  color: var(--muted-2);
+  font-size: 8px;
+}
+@media (max-width: 760px) {
+  .agent-capability-panel__form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agent-capability-panel__form .agent-capability-panel__reason {
+    grid-column: auto;
+  }
+  .agent-capability-panel__item,
+  .agent-capability-panel__audit-row {
+    flex-direction: column;
+  }
+  .agent-capability-panel__actions {
+    justify-content: flex-start;
+  }
+  .agent-capability-panel__audit-row > div:last-child {
+    justify-items: start;
+  }
+}

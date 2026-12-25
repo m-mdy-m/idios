@@ -3,6 +3,7 @@ import { Bot, BrainCircuit, ChevronRight, CirclePlus, MessageSquare, Pencil, Plu
 import { api, type AIAgent, type AIAgentConversation, type AIAgentMemory, type AIAgentRuntimeStatus, type AIAgentTaskEvent, type AIStatus, type AITask, type AIRuntimeConfig } from '@/lib/api';
 import { READING_SKILLS } from '@/features/reading-skills';
 import { Badge, Button, Card, EmptyState, Field, LoadingState, PageHeading } from '@/design-system';
+import { AgentCapabilityPanel } from './AgentCapabilityPanel';
 import './AgentsPage.css';
 
 type Scope = 'workspace' | 'books' | 'repositories' | 'notes' | 'knowledge-graph' | 'projects';
@@ -795,6 +796,8 @@ export function AgentsPage() {
               <div className="agents-editor-actions"><label className="agents-enable-toggle"><input type="checkbox" checked={selectedAgent.enabled} onChange={(event) => updateAgent({ enabled: event.target.checked })} /> Agent enabled</label><Button onClick={() => void saveAgent()} loading={saving}><Save size={14} /> Save agent</Button>{selectedAgent.id.startsWith('custom-') && <Button variant="danger" onClick={() => void deleteAgent()}><Trash2 size={14} /> Delete</Button>}</div>
             </div>}
           </Card>
+
+          <AgentCapabilityPanel agentId={selectedAgent.id} />
 
           <Card className="agents-chat">
             <div className="agents-chat-heading"><div><span className="eyebrow">WORKSPACE SESSION</span><h2>{activeConversation?.title || 'New conversation'}</h2><p>{activeConversation ? 'Saved to workspace · updated ' + new Date(activeConversation.updated_at).toLocaleString() : 'Start a new thread with this agent.'}</p></div><div className="agents-chat-heading-actions"><Button className="agents-button--small" variant="secondary" onClick={newConversation}><Plus size={14} /> New thread</Button><select aria-label="Conversation history" value={conversationID} onChange={(event) => { const nextID = event.target.value; setConversationID(nextID); const next = conversations.find((item) => item.id === nextID); if (next) setScope(next.scope); }}><option value="">Current / new</option>{conversations.filter((item) => item.agent_id === selectedAgent.id).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></div></div>

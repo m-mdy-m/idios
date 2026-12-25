@@ -22,16 +22,24 @@ func TestNewManagerMarksInFlightTasksInterruptedAndPersistsEvents(t *testing.T) 
 		},
 	}
 	raw, err := json.Marshal(state)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(t.TempDir(), "ai-runtime.json")
-	if err := os.WriteFile(path, raw, 0600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	manager, err := NewManager(path)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 
 	statuses := make(map[string]TaskStatus)
-	for _, task := range manager.Tasks() { statuses[task.ID] = task.Status }
+	for _, task := range manager.Tasks() {
+		statuses[task.ID] = task.Status
+	}
 	if statuses["running-task"] != TaskInterrupted || statuses["queued-task"] != TaskInterrupted {
 		t.Fatalf("recovered statuses = %#v; running and pending tasks must be interrupted", statuses)
 	}
@@ -49,9 +57,13 @@ func TestNewManagerMarksInFlightTasksInterruptedAndPersistsEvents(t *testing.T) 
 	}
 
 	persisted, err := os.ReadFile(path)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	var saved persistedState
-	if err := json.Unmarshal(persisted, &saved); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(persisted, &saved); err != nil {
+		t.Fatal(err)
+	}
 	if len(saved.TaskEvents) != 2 {
 		t.Fatalf("persisted event count = %d, want 2", len(saved.TaskEvents))
 	}
@@ -59,11 +71,15 @@ func TestNewManagerMarksInFlightTasksInterruptedAndPersistsEvents(t *testing.T) 
 
 func TestAgentControlStopsQueuedRunsAndRequestsActiveCancellation(t *testing.T) {
 	manager, err := NewManager("")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 
 	agents := manager.Agents()
-	if len(agents) == 0 { t.Fatal("expected built-in agent profiles") }
+	if len(agents) == 0 {
+		t.Fatal("expected built-in agent profiles")
+	}
 	agent := agents[0]
 	now := time.Now().UTC()
 	var cancelled atomic.Bool
@@ -76,27 +92,42 @@ func TestAgentControlStopsQueuedRunsAndRequestsActiveCancellation(t *testing.T) 
 	manager.mu.Unlock()
 
 	stopped, err := manager.ControlAgent(agent.ID, "stop")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if stopped.Agent.Enabled || stopped.State != "stopping" {
 		t.Fatalf("stop state = %+v, want disabled/stopping while active run winds down", stopped)
 	}
-	if !cancelled.Load() { t.Fatal("active task cancellation was not requested") }
-	if len(manager.pending) != 0 { t.Fatalf("queued run remains in pending queue: %+v", manager.pending) }
+	if !cancelled.Load() {
+		t.Fatal("active task cancellation was not requested")
+	}
+	if len(manager.pending) != 0 {
+		t.Fatalf("queued run remains in pending queue: %+v", manager.pending)
+	}
 	if task, ok := manager.Task("queued-run"); !ok || task.Status != TaskCancelled {
 		t.Fatalf("queued task after stop = %+v, exists=%v", task, ok)
 	}
 
 	started, err := manager.ControlAgent(agent.ID, "start")
-	if err != nil { t.Fatal(err) }
-	if !started.Agent.Enabled { t.Fatal("start did not enable the profile") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !started.Agent.Enabled {
+		t.Fatal("start did not enable the profile")
+	}
 
-	if _, err := manager.ControlAgent(agent.ID, "restart"); err != nil { t.Fatal(err) }
+	if _, err := manager.ControlAgent(agent.ID, "restart"); err != nil {
+		t.Fatal(err)
+	}
 	foundStop, foundStart, foundRestart := false, false, false
 	for _, event := range manager.AgentEvents(agent.ID) {
 		switch event.Type {
-		case "agent.stopped": foundStop = true
-		case "agent.started": foundStart = true
-		case "agent.restarted": foundRestart = true
+		case "agent.stopped":
+			foundStop = true
+		case "agent.started":
+			foundStart = true
+		case "agent.restarted":
+			foundRestart = true
 		}
 	}
 	if !foundStop || !foundStart || !foundRestart {
@@ -106,7 +137,9 @@ func TestAgentControlStopsQueuedRunsAndRequestsActiveCancellation(t *testing.T) 
 
 func TestUpsertAgentDisableStopsExistingRuns(t *testing.T) {
 	manager, err := NewManager("")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 
 	agent := manager.Agents()[0]
@@ -119,20 +152,32 @@ func TestUpsertAgentDisableStopsExistingRuns(t *testing.T) {
 
 	agent.Enabled = false
 	updated, err := manager.UpsertAgent(agent)
-	if err != nil { t.Fatal(err) }
-	if updated.Enabled { t.Fatal("profile remained enabled") }
-	if !cancelled.Load() { t.Fatal("profile edit did not request active-run cancellation") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Enabled {
+		t.Fatal("profile remained enabled")
+	}
+	if !cancelled.Load() {
+		t.Fatal("profile edit did not request active-run cancellation")
+	}
 	events := manager.AgentEvents(agent.ID)
 	found := false
 	for _, event := range events {
-		if event.Type == "agent.stopped" { found = true }
+		if event.Type == "agent.stopped" {
+			found = true
+		}
 	}
-	if !found { t.Fatal("profile disable did not append an agent.stopped event") }
+	if !found {
+		t.Fatal("profile disable did not append an agent.stopped event")
+	}
 }
 
 func TestTaskEventsRejectUnknownTask(t *testing.T) {
 	manager, err := NewManager("")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 	if events, ok := manager.TaskEvents("missing"); ok || len(events) != 0 {
 		t.Fatalf("unknown task events = %#v, ok=%v", events, ok)
