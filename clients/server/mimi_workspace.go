@@ -41,7 +41,7 @@ func (s *Server) openMimiWorkspace() (*workspace.Root, error) {
 	if strings.TrimSpace(cfg.Root) == "" || !cfg.ReadEnabled {
 		return nil, errors.New("Mimi workspace is not configured for reading")
 	}
-	root, err := workspace.Open(cfg.Root)
+	root, err := workspace.OpenCanonical(cfg.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -102,6 +102,8 @@ func (s *Server) revokeMimiWorkspace(w http.ResponseWriter, _ *http.Request) {
 
 func workspaceRequestError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, workspace.ErrInvalidRoot):
+		writeJSON(w, http.StatusGone, map[string]string{"error": "the selected workspace folder is no longer available at its original path; reconnect it to continue"})
 	case errors.Is(err, workspace.ErrPathRejected):
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "that path is outside the selected workspace or is not allowed"})
 	case errors.Is(err, workspace.ErrNotText):
