@@ -2,6 +2,9 @@ package server
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"strings"
+	"time"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -253,3 +256,104 @@ func TestGenericSettingsSaveCannotChangeMimiWorkspaceGrant(t *testing.T) {
 		cfg = loaded
 	}
 }
+
+
+func TestMimiWorkspaceBrokerTokenIsSessionAndGrantScoped(t *testing.T) {
+	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	rootPath := filepath.Join(t.TempDir(), "workspace")
+	if err := os.Mkdir(rootPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rootPath, "README.md"), []byte("# Brokered workspace"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{cfg: config.DefaultAppConfig()}
+	defer s.closeMimiWorkspace()
+
+	configureBody, _ := json.Marshal(map[string]any{
+		"path": rootPath, "name": "Broker test", "confirm_read": true,
+	})
+	configureResponse := httptest.NewRecorder()
+	s.configureMimiWorkspace(configureResponse, httptest.NewRequest(http.MethodPost, "/api/mimi/workspace", bytes.NewReader(configureBody)))
+	if configureResponse.Code != http.StatusOK {
+		t.Fatalf("configure status = %d, body = %s", configureResponse.Code, configureResponse.Body.String())
+	}
+
+	credentials, err := s.createMimiWorkspaceBrokerSession("mimi-session-1")
+	if err != nil {
+		t.Fatalf("create broker session: %v", err)
+	}
+	if credentials.Token == "" || credentials.GrantID == "" || credentials.Endpoint == "" {
+		t.Fatalf("incomplete broker credentials: %+v", credentials)
+	}
+	if strings.Contains(credentials.Token, credentials.SessionID) {
+		t.Fatal("broker token must be independent from the session ID")
+	}
+
+	unauthorized := httptest.NewRecorder()
+	s.mimiBrokerFile(unauthorized, httptest.NewRequest(http.MethodGet, "/api/mimi/broker/mimi-session-1/file?path=README.md", nil))
+	if unauthorized.Code != http.StatusUnauthorized {
+		t.Fatalf("request without token status = %d, want 401", unauthorized.Code)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/mimi/broker/mimi-session-1/file?path=README.md", nil)
+	request.Header.Set("Authorization", "Bearer "+credentials.Token)
+	authorized := httptest.NewRecorder()
+	s.mimiBrokerFile(authorized, request)
+	if authorized.Code != http.StatusOK || !bytes.Contains(authorized.Body.Bytes(), []byte("Brokered workspace")) {
+		t.Fatalf("authorized broker file read status = %d, body = %s", authorized.Code, authorized.Body.String())
+	}
+
+	secondSession, err := s.createMimiWorkspaceBrokerSession("mimi-session-2")
+	if err != nil {
+		t.Fatalf("create second broker session: %v", err)
+	}
+	if credentials.Token == secondSession.Token || credentials.SessionID == secondSession.SessionID {
+		t.Fatal("each Nodecode session must receive a distinct broker token and session identity")
+	}
+
+	if err := s.replaceMimiWorkspace(config.MimiWorkspaceConfig{}, nil); err != nil {
+		t.Fatalf("revoke workspace: %v", err)
+	}
+	for _, item := range []mimiWorkspaceBrokerCredentials{credentials, secondSession} {
+		request := httptest.NewRequest(http.MethodGet, "/api/mimi/broker/"+item.SessionID+"/file?path=README.md", nil)
+		request.Header.Set("Authorization", "Bearer "+item.Token)
+		response := httptest.NewRecorder()
+		s.mimiBrokerFile(response, request)
+		if response.Code != http.StatusUnauthorized {
+			t.Fatalf("broker request after grant revoke status = %d, want 401", response.Code)
+		}
+	}
+}
+
+func TestMimiWorkspaceBrokerRejectsExpiredAndCrossSessionTokens(t *testing.T) {
+	s := &Server{cfg: config.DefaultAppConfig()}
+	s.mimiBrokerSessions = map[string]mimiWorkspaceBrokerSession{
+		"session-a": {
+			sessionID: "session-a", grantID: "grant-a",
+			tokenHash: sha256.Sum256([]byte("token-a")),
+			expiresAt: time.Now().Add(time.Hour),
+		},
+		"session-expired": {
+			sessionID: "session-expired", grantID: "grant-a",
+			tokenHash: sha256.Sum256([]byte("token-expired")),
+			expiresAt: time.Now().Add(-time.Second),
+		},
+	}
+	wrongToken := httptest.NewRequest(http.MethodGet, "/api/mimi/broker/session-a/file?path=README.md", nil)
+	wrongToken.Header.Set("Authorization", "Bearer token-b")
+	response := httptest.NewRecorder()
+	s.mimiBrokerFile(response, wrongToken)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("cross-session token status = %d, want 401", response.Code)
+	}
+
+	expired := httptest.NewRequest(http.MethodGet, "/api/mimi/broker/session-expired/file?path=README.md", nil)
+	expired.Header.Set("Authorization", "Bearer token-expired")
+	response = httptest.NewRecorder()
+	s.mimiBrokerFile(response, expired)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("expired token status = %d, want 401", response.Code)
+	}
+}
+
