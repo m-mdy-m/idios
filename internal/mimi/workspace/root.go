@@ -23,6 +23,7 @@ var (
 const (
 	MaxPreviewBytes = 1 << 20
 	MaxDirectoryEntries = 500
+	MaxDirectoryScanEntries = 2000
 )
 
 type Entry struct {
@@ -185,33 +186,46 @@ func (r *Root) List(relative string) ([]Entry, error) {
 	if err != nil {
 		return nil, err
 	}
-	directories, err := r.root.ReadDir(clean)
+	directory, err := r.root.Open(clean)
 	if err != nil {
-		return nil, fmt.Errorf("read workspace directory: %w", err)
+		return nil, fmt.Errorf("open workspace directory: %w", err)
 	}
-	result := make([]Entry, 0, min(len(directories), MaxDirectoryEntries))
-	for _, item := range directories {
-		name := item.Name()
-		if (strings.HasPrefix(name, ".") && !allowedHiddenName(name)) || blockedName(name) {
-			continue
+	defer directory.Close()
+
+	result := make([]Entry, 0, MaxDirectoryEntries)
+	scanned := 0
+	for len(result) < MaxDirectoryEntries && scanned < MaxDirectoryScanEntries {
+		batch, readErr := directory.ReadDir(128)
+		for _, item := range batch {
+			scanned++
+			name := item.Name()
+			if (strings.HasPrefix(name, ".") && !allowedHiddenName(name)) || blockedName(name) {
+				continue
+			}
+			info, infoErr := item.Info()
+			if infoErr != nil {
+				continue
+			}
+			symlink := info.Mode()&os.ModeSymlink != 0
+			rel := name
+			if clean != "." {
+				rel = filepath.ToSlash(filepath.Join(clean, name))
+			}
+			entry := Entry{
+				Name: name, Path: rel, Directory: info.IsDir() && !symlink,
+				Symlink: symlink, Previewable: !symlink && info.Mode().IsRegular() && textFile(name),
+				Size: info.Size(), ModifiedAt: info.ModTime().UTC(),
+			}
+			result = append(result, entry)
+			if len(result) >= MaxDirectoryEntries || scanned >= MaxDirectoryScanEntries {
+				break
+			}
 		}
-		info, infoErr := item.Info()
-		if infoErr != nil {
-			continue
-		}
-		symlink := info.Mode()&os.ModeSymlink != 0
-		rel := name
-		if clean != "." {
-			rel = filepath.ToSlash(filepath.Join(clean, name))
-		}
-		entry := Entry{
-			Name: name, Path: rel, Directory: info.IsDir() && !symlink,
-			Symlink: symlink, Previewable: !symlink && info.Mode().IsRegular() && textFile(name),
-			Size: info.Size(), ModifiedAt: info.ModTime().UTC(),
-		}
-		result = append(result, entry)
-		if len(result) >= MaxDirectoryEntries {
-			break
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				break
+			}
+			return nil, fmt.Errorf("read workspace directory: %w", readErr)
 		}
 	}
 	return result, nil
