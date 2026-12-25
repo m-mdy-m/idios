@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { Bot, Check, Minimize2, Paperclip, Send, Settings2, Sparkles, Trash2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { listMimiContextSources, type MimiContextSource } from './global-mimi-context';
+import { GlobalMimiMarkdown } from './GlobalMimiMarkdown';
 import './GlobalMimi.css';
 
 type MimiMessage = {
@@ -430,7 +431,7 @@ export function GlobalMimi() {
             <summary><Sparkles size={12} /> Thinking <small>{streamingMessageID === message.id ? 'In progress' : 'Expand'}</small></summary>
             <p>{message.reasoning}</p>
           </details>}
-          {message.content ? <p>{message.content}</p> : (message.role === 'assistant' && streamingMessageID === message.id ? <div className="global-mimi__answer-pending">Preparing the final answer…</div> : null)}
+          {message.content ? (message.role === 'assistant' ? <GlobalMimiMarkdown content={message.content} /> : <p>{message.content}</p>) : (message.role === 'assistant' && streamingMessageID === message.id ? <div className="global-mimi__answer-pending">Preparing the final answer…</div> : null)}
         </article>)}
         {busy && <div className="global-mimi__thinking"><span /><span /><span /> Mimi is generating…</div>}
         <div ref={messagesEndRef} />
