@@ -20,7 +20,7 @@ import type {
   HubStatus, HubConnection, HubRepository, HubCollection, HubRepositoryPreferences, HubRepositoryRelation,
   LocalGitStatus, LocalGitBranch, LocalGitCommit, LocalGitTag,
   HubDiscoveryResult, HubSyncOperation, HubRepositoryPreview, HubPublicExploreResult, HubDiscoveredRepository, HubBranch, HubTreePage, HubFile, HubCommit, HubIssue, HubChangeRequest, HubProvider, HubProjectRepository,
-  HubReleasePage, HubTagPage, HubTagComparison, MimiWorkspaceState, MimiWorkspaceTree, MimiWorkspaceFile, MimiWorkspaceSearchReport, MimiWorkspaceWriteResult,
+  HubReleasePage, HubTagPage, HubTagComparison, MimiWorkspaceState, MimiWorkspaceTree, MimiWorkspaceFile, MimiWorkspaceSearchReport,
 } from '@/types/idios';
 import { redactLocalPaths } from '@/lib/privacy';
 
@@ -546,7 +546,6 @@ export const api = {
   revokeMimiWorkspace: () => request<{ revoked: boolean }>('/api/mimi/workspace', json('DELETE')),
   mimiWorkspaceTree: (path = '') => request<MimiWorkspaceTree>('/api/mimi/workspace/tree?' + new URLSearchParams({ path })),
   mimiWorkspaceSearch: (query: string) => request<MimiWorkspaceSearchReport>('/api/mimi/workspace/search?' + new URLSearchParams({ q: query })),
-  writeMimiWorkspaceFile: (body: { path: string; content: string; expected_sha256: string; confirm_write: true }) => request<MimiWorkspaceWriteResult>('/api/mimi/workspace/file', json('PUT', body)),
   mimiWorkspaceFile: (path: string) => request<MimiWorkspaceFile>('/api/mimi/workspace/file?' + new URLSearchParams({ path })),
   aiAgentMemories: (agentID?: string) => request<AIAgentMemory[]>(`/api/ai/agent-memories${agentID ? `?agent_id=${encodeURIComponent(agentID)}` : ''}`),
   createAIAgentMemory: (body: { agent_id: string; content: string }) => request<AIAgentMemory>('/api/ai/agent-memories', json('POST', body)),
