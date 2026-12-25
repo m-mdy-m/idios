@@ -407,7 +407,9 @@ func TestAIAgentConversationEndpointsPersistCRUD(t *testing.T) {
 		t.Fatalf("save conversation status = %d: %s", saved.Code, saved.Body.String())
 	}
 	var conversation sqlite.AIConversation
-	if err := json.Unmarshal(saved.Body.Bytes(), &conversation); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(saved.Body.Bytes(), &conversation); err != nil {
+		t.Fatal(err)
+	}
 	if conversation.ID != "conversation-http-test" || conversation.AgentID != "reader" || len(conversation.Messages) != 2 {
 		t.Fatalf("unexpected saved conversation: %#v", conversation)
 	}
@@ -465,7 +467,9 @@ func TestAgentMemoryMigratesFromRuntimeJSONIntoWorkspaceSQLite(t *testing.T) {
 	if remaining := manager.AgentMemories(""); len(remaining) != 0 {
 		t.Fatalf("legacy runtime JSON memory was not cleared after import: %#v", remaining)
 	}
-	if err := store.Close(); err != nil { t.Fatal(err) }
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
 	first.aiStore = nil
 	manager.Close()
 	first.aiRuntime = nil
@@ -516,7 +520,9 @@ func TestAIAgentChatRunEndpointsCreateAndReadPersistentTask(t *testing.T) {
 		t.Fatalf("create agent run status = %d: %s", created.Code, created.Body.String())
 	}
 	var task ai.Task
-	if err := json.Unmarshal(created.Body.Bytes(), &task); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(created.Body.Bytes(), &task); err != nil {
+		t.Fatal(err)
+	}
 	if task.ID == "" || task.Kind != "agent_run" || task.AgentID != agent.ID {
 		t.Fatalf("created task = %#v", task)
 	}
