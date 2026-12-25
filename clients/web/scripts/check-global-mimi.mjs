@@ -139,4 +139,16 @@ assert.ok(context.includes('visitedDirectories < 24') && context.includes('depth
 assert.ok(context.includes("repository.capabilities.includes('code.read')"), 'remote file context must respect explicit provider read capability');
 assert.ok(companion.includes('visibleContextSources') && companion.includes('Filter files, notes, issues'), 'large context source lists must be searchable');
 
-console.log('PASS: global Mimi is mounted at the application root; selected workspace context is explicit, bounded, searchable, removable, read-only, and capability-checked.');
+
+/* Focused keyboard and screen-reader contract for the refreshed chat + Memory panel. */
+assert.ok(companion.includes('aria-labelledby="global-mimi-dialog-title"') && companion.includes('id="global-mimi-dialog-title"'), 'Mimi dialog must have a programmatic heading');
+assert.ok(companion.includes('role="log"') && companion.includes('aria-relevant="additions"') && companion.includes('aria-atomic="false"'), 'conversation must expose appended messages without repeatedly announcing the entire history');
+assert.ok(companion.includes('composerRef.current?.focus()') && companion.includes('launcherRef.current?.focus()'), 'opening and closing Mimi must move and restore keyboard focus');
+assert.ok(companion.includes('event.key !== \'Escape\'') && companion.includes('setOpen(false)'), 'Escape must close the assistant even while a response is generating');
+assert.ok(companion.includes('aria-controls="global-mimi-memory-panel"') && companion.includes('role="region" aria-labelledby="global-mimi-memory-title"'), 'Memory toggle and panel must have a labelled relationship');
+assert.ok(companion.includes('memoryDraftRef.current?.focus()') && companion.includes('memoryToggleRef.current?.focus()'), 'opening and closing Memory must move and restore keyboard focus');
+assert.ok(companion.includes('aria-describedby="global-mimi-memory-counter"'), 'Memory editor must expose its character limit to assistive technology');
+assert.ok(companion.includes('Remove memory note: ${item.content.slice(0, 80)}'), 'each Memory delete control must have a distinguishable accessible name');
+assert.ok(styles.includes('.global-mimi :is(button, input, select, textarea, summary, a, [tabindex]:not([tabindex="-1"])):focus-visible'), 'all keyboard-operable Mimi controls must retain a visible focus indicator');
+
+console.log('PASS: Global Mimi accessibility contracts, persistent history and explicit workspace context at the application root; selected workspace context is explicit, bounded, searchable, removable, read-only, and capability-checked.');
