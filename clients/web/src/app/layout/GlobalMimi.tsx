@@ -581,7 +581,7 @@ export function GlobalMimi() {
               <option value="">Automatic · follow AI Runtime chat route</option>
               {mimiProviders.map((provider) => {
                 const local = provider.local || provider.type === 'ollama';
-                const blocked = !local && runtimeStatus?.mode !== 'cloud-first';
+                const blocked = !local && cloudBlockedForMimi;
                 return <option key={provider.id} value={provider.id} disabled={!provider.enabled || blocked}>
                   {provider.name} · {local ? 'Local' : 'Cloud'}{!provider.enabled ? ' · disabled' : blocked ? ' · blocked by Mimi privacy policy' : ''}
                 </option>;
@@ -606,6 +606,7 @@ export function GlobalMimi() {
         </div>
 
         {selectedMimiProvider && <div className="global-mimi__runtime-provider">
+          <div><span>Selected model</span><strong>{selectedMimiModel?.name || selectedMimiModel?.id || selectedMimiProvider.default_model || 'Provider default'}</strong></div>
           <div><span>Endpoint</span><code>{selectedMimiProvider.base_url}</code></div>
           <div><span>Authentication</span><strong>{selectedMimiProvider.has_api_key ? 'API key configured · hidden' : 'No API key stored'}</strong></div>
           <div><span>Provider health</span><strong>{selectedMimiProvider.health?.state || 'unknown'}{selectedMimiProvider.health?.latency_ms ? ` · ${selectedMimiProvider.health.latency_ms} ms` : ''}</strong></div>
@@ -634,7 +635,7 @@ export function GlobalMimi() {
           </label>
         </div>
 
-        {runtimeStatus?.mode !== 'cloud-first' && <p className="global-mimi__runtime-note is-warning">
+        {cloudBlockedForMimi && <p className="global-mimi__runtime-note is-warning">
           Cloud inference is blocked for Mimi while the runtime is {runtimeStatus?.mode || 'not loaded'}. This chat sends privacy-sensitive requests; enabling the general cloud-fallback switch alone does not override that server policy. Choose Cloud-first in AI Runtime to use a cloud model.
         </p>}
         <p className="global-mimi__runtime-note">
