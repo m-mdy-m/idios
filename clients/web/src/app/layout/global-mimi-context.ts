@@ -81,6 +81,11 @@ async function localRepositoryFileSources(repository: Repository): Promise<MimiC
 
 async function connectedRepositoryFileSources(repository: HubRepository): Promise<MimiContextSource[]> {
   const branch = repository.default_branch || 'main';
+  const metadata = source('hub-repository:' + repository.id, repository.full_path,
+    repository.provider + ' · ' + branch + ' · ' + (repository.language || 'connected repository'),
+    async () => ({ repository, branch, codeReadAvailable: repository.capabilities.includes('code.read'),
+      note: 'Read-only repository metadata. Select an individual file below to attach its contents.' }));
+  if (!repository.capabilities.includes('code.read')) return [metadata];
   const entries = new Map<string, HubTreeEntry>();
   const root = await api.hubTree(repository.id, branch, '', '', 1);
   root.items.forEach((item) => entries.set(item.path, item));
@@ -113,11 +118,6 @@ async function connectedRepositoryFileSources(repository: HubRepository): Promis
       }
     }
   }
-  const metadata = source('hub-repository:' + repository.id, repository.full_path,
-    repository.provider + ' · ' + branch + ' · ' + entries.size + ' paths discovered',
-    async () => ({ repository, branch, discoveredPathCount: entries.size,
-      note: 'Metadata and file paths only. Choose individual file entries below to attach contents; traversal is bounded to 24 directories and three levels.' }));
-  if (!repository.capabilities.includes('code.read')) return [metadata];
   const fileSources = [...entries.values()]
     .filter((item) => item.type === 'blob' && item.size >= 0 && item.size <= 96000)
     .sort((a, b) => a.path.localeCompare(b.path))
@@ -135,6 +135,7 @@ async function connectedRepositorySource(repository: HubRepository): Promise<Mim
     [repository.provider, repository.default_branch || 'default branch unknown', repository.language, repository.visibility].filter(Boolean).join(' · '),
     async () => {
       const branch = repository.default_branch || 'main';
+      if (!repository.capabilities.includes('code.read')) return { repository, branch, note: 'This provider connection does not grant code.read access.' };
       const firstPage = await api.hubTree(repository.id, branch, '', '', 1);
       const tree = [...firstPage.items];
       let page = firstPage;
