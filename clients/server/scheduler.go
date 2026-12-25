@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	schedulerLeaseKey                = "scheduler"
-	schedulerLeaseTTL                = 45 * time.Second
-	schedulerLeaseRetryInterval      = 10 * time.Second
-	schedulerLeaseHeartbeatInterval  = 10 * time.Second
+	schedulerLeaseKey               = "scheduler"
+	schedulerLeaseTTL               = 45 * time.Second
+	schedulerLeaseRetryInterval     = 10 * time.Second
+	schedulerLeaseHeartbeatInterval = 10 * time.Second
 )
 
 func (s *Server) runScheduler(ctx context.Context) {
@@ -26,11 +26,15 @@ func (s *Server) runScheduler(ctx context.Context) {
 		acquired, err := s.app.TryAcquireSchedulerLease(ctx, schedulerLeaseKey, s.schedulerOwnerID, now, now.Add(schedulerLeaseTTL))
 		if err != nil {
 			diagnostics.Write("WARN", "acquire scheduler lease: "+err.Error(), s.debugEnabled())
-			if !waitForSchedulerLeaseRetry(ctx) { return }
+			if !waitForSchedulerLeaseRetry(ctx) {
+				return
+			}
 			continue
 		}
 		if !acquired {
-			if !waitForSchedulerLeaseRetry(ctx) { return }
+			if !waitForSchedulerLeaseRetry(ctx) {
+				return
+			}
 			continue
 		}
 
@@ -60,7 +64,9 @@ func (s *Server) runScheduler(ctx context.Context) {
 			diagnostics.Write("WARN", "release scheduler lease: "+err.Error(), s.debugEnabled())
 		}
 		releaseCancel()
-		if ctx.Err() != nil { return }
+		if ctx.Err() != nil {
+			return
+		}
 		// The lease was lost or expired. Re-enter the acquisition loop instead of allowing
 		// this process to continue scheduled work as an unowned secondary instance.
 	}
@@ -138,7 +144,9 @@ func (s *Server) processSchedulerTick(ctx context.Context, now time.Time) {
 	if reminders.Due(cfg.Notifications.QuoteReminders, now) {
 		s.processQuoteReminder(ctx, now)
 	}
-	if cfg.Notifications.Enabled { s.deliverPendingNativeNotificationsAt(ctx, now) }
+	if cfg.Notifications.Enabled {
+		s.deliverPendingNativeNotificationsAt(ctx, now)
+	}
 }
 
 // notificationSnapshot identifies inbox records created by the current scheduled-job pass.
@@ -157,7 +165,11 @@ func (s *Server) notificationSnapshot(ctx context.Context) map[string]struct{} {
 }
 
 const pendingNativeNotificationsSetting = "notifications.native_pending.v1"
-type pendingNativeNotification struct { ID string `json:"id"`; Title string `json:"title"`; Body string `json:"body"` }
+type pendingNativeNotification struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+}
 
 // queueNewNotifications moves only records produced by this scheduler pass into the SQLite delivery state machine.
 func (s *Server) queueNewNotifications(ctx context.Context, previous map[string]struct{}, now time.Time) {
@@ -274,4 +286,3 @@ func compactNativeNotificationText(value string, maxRunes int) string {
 	}
 	return value
 }
-
