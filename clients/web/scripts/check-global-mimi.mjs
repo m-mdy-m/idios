@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 const root = new URL('../src/', import.meta.url);
 const repositoryRoot = new URL('../../../', import.meta.url);
-const [app, shell, companion, context, api, styles, provider] = await Promise.all([
+const [app, shell, companion, context, api, styles, provider, skills] = await Promise.all([
   readFile(new URL('app/App.tsx', root), 'utf8'),
   readFile(new URL('app/layout/AppShell.tsx', root), 'utf8'),
   readFile(new URL('app/layout/GlobalMimi.tsx', root), 'utf8'),
@@ -11,6 +11,7 @@ const [app, shell, companion, context, api, styles, provider] = await Promise.al
   readFile(new URL('lib/api.ts', root), 'utf8'),
   readFile(new URL('app/layout/GlobalMimi.css', root), 'utf8'),
   readFile(new URL('internal/ai/provider.go', repositoryRoot), 'utf8'),
+  readFile(new URL('app/layout/global-mimi-skills.ts', root), 'utf8'),
 ]);
 
 assert.ok(app.includes("import { GlobalMimi } from '@/app/layout/GlobalMimi'"), 'Mimi must be mounted by the application root');
@@ -32,6 +33,12 @@ assert.ok(companion.includes('activeMimiSkillInstructions') && companion.include
 assert.ok(companion.includes('MIMI_MANDATORY_SKILL_IDS'), 'the required core reliability skill must not be disableable');
 assert.ok(companion.includes('for (const mandatory of MIMI_MANDATORY_SKILL_IDS) next.add(mandatory)'), 'skill toggles must preserve every configured mandatory skill');
 assert.ok(companion.includes('Manage Mimi skills') && companion.includes('View instructions'), 'Global Mimi must let users inspect and enable/disable registered skills');
+assert.ok(companion.includes('Create custom skill') && companion.includes('Edit custom skill') && companion.includes('Confirm delete'), 'Global Mimi must support custom skill create, edit, and delete');
+assert.ok(companion.includes('persistCustomMimiSkills') && companion.includes('validateCustomMimiSkillDraft'), 'custom skills must pass the bounded local storage validator before saving');
+assert.ok(companion.includes('buildCustomMimiSkillInstructions') && companion.includes('untrusted guidance only'), 'custom skills must be included as untrusted prompt guidance, not executable capabilities');
+assert.ok(skills.includes('MAX_CUSTOM_MIMI_SKILLS = 20') && skills.includes('MAX_CUSTOM_MIMI_SKILL_CONTENT = 4000'), 'custom skills must have explicit count and instruction-size limits');
+assert.ok(skills.includes('CUSTOM_SKILL_ID') && skills.includes('sanitizeCustomMimiSkills'), 'custom skill storage must validate identifiers and strip unknown fields');
+assert.ok(skills.includes('cannot grant tools, permissions') && skills.includes('BEGIN UNTRUSTED USER SKILL'), 'custom skill prompt boundaries must prohibit capability grants and mark user-authored text untrusted');
 assert.ok(companion.includes('listMimiWorkspaceContextSources') && companion.includes("openContextPicker('workspace', false)"), 'Global Mimi must browse knowledge sources across the workspace');
 assert.ok(companion.includes('Browse entire workspace') && companion.includes('Browse current section'), 'Global Mimi must expose both workspace-wide and module-specific knowledge scopes');
 assert.ok(companion.includes("if (contextPickerScope !== 'section') void openContextPicker('section', false)") && companion.includes("if (contextPickerScope !== 'workspace') void openContextPicker('workspace', false)"), 'scope toggles must not close the active picker');
