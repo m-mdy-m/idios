@@ -28,7 +28,6 @@ function readAttachedContexts(): AttachedContext[] {
       && typeof (item as AttachedContext).id === 'string'
       && typeof (item as AttachedContext).label === 'string'
       && typeof (item as AttachedContext).content === 'string'))
-      .slice(0, MAX_ATTACHED_CONTEXTS)
       .slice(0, MAX_ATTACHED_CONTEXTS);
     let remaining = MAX_ATTACHED_CONTEXT_CHARACTERS;
     return valid.map((item) => {
@@ -41,7 +40,8 @@ function readAttachedContexts(): AttachedContext[] {
 
 function boundedAttachmentContent(value: string, remaining: number): string {
   if (remaining <= 0) return '';
-  return value.length > remaining ? value.slice(0, remaining) + '\n…[attachment truncated]' : value;
+  const marker = '\n…[attachment truncated]';
+  return value.length > remaining ? value.slice(0, Math.max(0, remaining - marker.length)) + marker : value;
 }
 
 const systemInstruction = [
@@ -241,7 +241,7 @@ export function GlobalMimi() {
     }
   }
 
-  if (/^\\/shelf\\/[^/]+\\/read$/.test(location.pathname)) return null;
+  if (location.pathname.startsWith('/shelf/') && location.pathname.endsWith('/read') && location.pathname.split('/').filter(Boolean).length === 3) return null;
 
   return <div className="global-mimi">
     {open ? <section className="global-mimi__panel" role="dialog" aria-modal="false" aria-label="Mimi assistant">
