@@ -1,0 +1,152 @@
+package sqlite
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"idios/internal/domain"
+)
+
+func TestAgentCapabilityBrokerDefaultsToDenyAndAuditsEveryCheck(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(filepath.Join(t.TempDir(), "agent-capabilities.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	now := time.Date(2026, 12, 25, 13, 0, 0, 0, time.UTC)
+	denied, err := store.CheckAIAgentCapability(ctx, "agent-1", domain.AgentCapabilityFilesystemRead, "/workspace/project-a", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if denied.Allowed || denied.AuditID == "" || denied.GrantID != "" {
+		t.Fatalf("ungranted resource decision = %+v, want deny + audit", denied)
+	}
+
+	unknown, err := store.CheckAIAgentCapability(ctx, "agent-1", "shell.root", "/", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unknown.Allowed || unknown.AuditID == "" || unknown.Reason == "" {
+		t.Fatalf("unknown capability decision = %+v, want deny + audit", unknown)
+	}
+
+	if _, err := store.CheckAIAgentCapability(ctx, "agent-1", domain.AgentCapabilityFilesystemRead, "/workspace/*", now); err == nil {
+		t.Fatal("wildcard resource should be rejected")
+	}
+
+	audit, err := store.ListAIAgentCapabilityAudit(ctx, "agent-1", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(audit) != 2 || audit[0].Decision != "denied" || audit[1].Decision != "denied" {
+		t.Fatalf("audit entries = %+v, want two denied decisions", audit)
+	}
+}
+
+func TestAgentCapabilityApprovalCreatesExactGrantAndCanBeRevoked(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(filepath.Join(t.TempDir(), "agent-capability-approval.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	now := time.Date(2026, 12, 25, 13, 30, 0, 0, time.UTC)
+	request := domain.AgentCapabilityApproval{
+		AgentID: "agent-2", Capability: domain.AgentCapabilityNetworkRequest,
+		Resource: "https://api.example.test/v1", Reason: "Fetch the approved reference endpoint",
+		CreatedAt: now,
+	}
+	pending, err := store.CreateAIAgentCapabilityApproval(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	duplicate, err := store.CreateAIAgentCapabilityApproval(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending.ID == "" || duplicate.ID != pending.ID {
+		t.Fatalf("duplicate pending approvals = %q and %q, want same request", pending.ID, duplicate.ID)
+	}
+
+	approvals, err := store.ListAIAgentCapabilityApprovals(ctx, "agent-2", "pending", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(approvals) != 1 {
+		t.Fatalf("pending approvals = %d, want 1", len(approvals))
+	}
+
+	approved, err := store.DecideAIAgentCapabilityApproval(ctx, "agent-2", pending.ID, true, "local-user", now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if approved.Status != "approved" || approved.DecidedBy != "local-user" {
+		t.Fatalf("approval decision = %+v", approved)
+	}
+	decision, err := store.CheckAIAgentCapability(ctx, "agent-2", domain.AgentCapabilityNetworkRequest, "https://api.example.test/v1", now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !decision.Allowed || decision.GrantID == "" {
+		t.Fatalf("exact approved resource decision = %+v", decision)
+	}
+
+	otherResource, err := store.CheckAIAgentCapability(ctx, "agent-2", domain.AgentCapabilityNetworkRequest, "https://api.example.test/v2", now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if otherResource.Allowed {
+		t.Fatalf("grant leaked to another resource: %+v", otherResource)
+	}
+
+	if err := store.RevokeAIAgentCapabilityGrant(ctx, "agent-2", decision.GrantID, "local-user", now.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	afterRevoke, err := store.CheckAIAgentCapability(ctx, "agent-2", domain.AgentCapabilityNetworkRequest, "https://api.example.test/v1", now.Add(4*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterRevoke.Allowed {
+		t.Fatalf("revoked grant still permits access: %+v", afterRevoke)
+	}
+
+	grants, err := store.ListAIAgentCapabilityGrants(ctx, "agent-2", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(grants) != 1 || grants[0].RevokedAt == nil {
+		t.Fatalf("revoked grant history = %+v", grants)
+	}
+}
+
+func TestAgentCapabilityApprovalCannotBeDecidedTwiceOrAcrossAgents(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(filepath.Join(t.TempDir(), "agent-capability-one-shot.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	now := time.Now().UTC()
+	item, err := store.CreateAIAgentCapabilityApproval(ctx, domain.AgentCapabilityApproval{
+		AgentID: "agent-3", Capability: domain.AgentCapabilityFilesystemRead,
+		Resource: "/workspace/docs", CreatedAt: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DecideAIAgentCapabilityApproval(ctx, "agent-other", item.ID, true, "local-user", now); err == nil {
+		t.Fatal("approval from another agent must not be grantable")
+	}
+	if _, err := store.DecideAIAgentCapabilityApproval(ctx, "agent-3", item.ID, false, "local-user", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DecideAIAgentCapabilityApproval(ctx, "agent-3", item.ID, true, "local-user", now.Add(time.Second)); err == nil {
+		t.Fatal("second approval decision should be rejected")
+	}
+}

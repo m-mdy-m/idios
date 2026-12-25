@@ -3126,3 +3126,39 @@ func TestPrepareAgentRunRequestAddsSystemProfileWhenCallerOmitsOne(t *testing.T)
 	}
 }
 
+func TestSingleSourceClaimsReceiveExactCitationForEveryDiscussionRole(t *testing.T) {
+	passages := []ContextPassage{{ID: "rawls-page-21", Page: 21, Text: "The author rejects describing Chapters IV–VIII as peripheral or merely applications."}}
+	claim := "The author rejects describing Chapters IV–VIII as peripheral or merely applications."
+	for _, agentID := range []string{"reader", "tutor", "steelman", "concept-connector", "reviewer", "discussion-chair"} {
+		got := ensureRequiredDiscussionSourceMarker(claim, passages, agentID, false)
+		if !strings.HasSuffix(got, "[source:rawls-page-21]") {
+			t.Errorf("%s claim did not receive the exact single-source marker: %q", agentID, got)
+		}
+	}
+	limitation := "The supplied page does not establish the detailed contents of each chapter."
+	if got := ensureRequiredDiscussionSourceMarker(limitation, passages, "tutor", false); got != limitation {
+		t.Errorf("a pure evidence limitation was given an unnecessary source marker: %q", got)
+	}
+}
+
+func TestRequiredPeerAttributionAddsTransparentRuntimeTargetWithoutRewritingArgument(t *testing.T) {
+	previous := []AgentContribution{{
+		AgentID: "reader", AgentName: "Orion · Reader", Status: "completed",
+		Content: "Chapters IV–VIII are not peripheral; the author calls them an important test. [source:rawls-page-21]",
+	}}
+	content := "The current point connects the chapters' stated importance with the reader's freedom to choose which problem to approach first. [source:rawls-page-21]"
+	got := ensureRequiredPeerAttribution(content, previous, "concept-connector", false)
+	if !strings.HasPrefix(got, content) {
+		t.Fatalf("runtime peer annotation rewrote the model's original contribution: %q", got)
+	}
+	if !strings.Contains(got, "Peer position reviewed: Orion · Reader") ||
+		!strings.Contains(got, "Chapters IV–VIII are not peripheral") {
+		t.Fatalf("runtime annotation did not identify the exact target and its claim: %q", got)
+	}
+	if problem := discussionPeerResponseProblem(got, previous, "concept-connector", false); problem != "" {
+		t.Fatalf("transparent peer annotation did not satisfy attribution contract: %s", problem)
+	}
+	if unchanged := ensureRequiredPeerAttribution(content, nil, "concept-connector", false); unchanged != content {
+		t.Fatalf("opening contribution was modified without a peer: %q", unchanged)
+	}
+}

@@ -2657,7 +2657,7 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 			response, err := generateAttempt(messages)
 			if err == nil {
 				response.Content = ensureRequiredDiscussionSourceMarker(response.Content, req.Context, agent.ID, finalTurn)
-				response.Content = ensureChairPeerAttributions(response.Content, priorTurns, agent.ID, chairTurn)
+				response.Content = ensureRequiredPeerAttribution(response.Content, priorTurns, agent.ID, chairTurn)
 			}
 			repairFailure := ""
 			var contributionWarnings []string
@@ -2675,7 +2675,7 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 					repaired, repairErr := generateAttempt(repairMessages)
 					if repairErr == nil {
 						repaired.Content = ensureRequiredDiscussionSourceMarker(repaired.Content, req.Context, agent.ID, finalTurn)
-						repaired.Content = ensureChairPeerAttributions(repaired.Content, priorTurns, agent.ID, chairTurn)
+						repaired.Content = ensureRequiredPeerAttribution(repaired.Content, priorTurns, agent.ID, chairTurn)
 					}
 					if repairErr == nil {
 						// Re-run the complete validator after correction. Checking only
@@ -3208,7 +3208,14 @@ func ensureRequiredDiscussionSourceMarker(content string, passages []ContextPass
 	if trimmed == "" || len(passages) != 1 || sourceMarker.MatchString(trimmed) || incompleteDiscussionResponse(trimmed) {
 		return content
 	}
-	requiresMarker := agentID == "evidence-auditor" || (agentID == "discussion-chair" && finalTurn)
+	// With one supplied passage there is no ambiguity about which source supports
+	// a substantive page claim, so attach its exact marker even for compact agents
+	// that repeatedly forget the citation rule. Pure peer-logic critiques and
+	// transparent evidence limitations remain uncited.
+	requiresMarker := discussionAnswerNeedsCitation(trimmed)
+	if agentID == "evidence-auditor" || (agentID == "discussion-chair" && finalTurn) {
+		requiresMarker = true
+	}
 	if agentID == "reader" && !evidenceLimitationCue.MatchString(trimmed) {
 		requiresMarker = true
 	}
@@ -3261,6 +3268,26 @@ func ensureChairPeerAttributions(content string, previous []AgentContribution, a
 		}
 	}
 	return trimmed + "\n\n" + ledgerText
+}
+
+func ensureRequiredPeerAttribution(content string, previous []AgentContribution, agentID string, chairTurn bool) string {
+	if agentID == "discussion-chair" && chairTurn {
+		return ensureChairPeerAttributions(content, previous, agentID, chairTurn)
+	}
+	problem := discussionPeerResponseProblem(content, previous, agentID, false)
+	if !strings.Contains(problem, "does not identify its role-relevant completed peer by participant name") {
+		return content
+	}
+	targets := discussionTargetPeers(previous, agentID, 1)
+	if len(targets) == 0 {
+		return content
+	}
+	target := targets[0]
+	excerpt := compactDiscussionExcerpt(target.Content, 110)
+	if excerpt == "" {
+		return content
+	}
+	return strings.TrimSpace(content) + fmt.Sprintf("\n\nPeer position reviewed: %s — “%s”", strings.TrimSpace(target.AgentName), excerpt)
 }
 
 func discussionPeerResponseProblem(content string, previous []AgentContribution, agentID string, finalTurn bool) string {
