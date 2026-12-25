@@ -13,20 +13,91 @@ import (
 	"idios/internal/reminders"
 )
 
-func (s *Server) runScheduler(ctx context.Context) {
-	// Process overdue work immediately on startup. Otherwise a reminder whose due time
-	// passed while IDIOS was stopped waits for the first ticker event unnecessarily.
-	s.processSchedulerTick(ctx, time.Now())
+const (
+	schedulerLeaseKey                = "scheduler"
+	schedulerLeaseTTL                = 45 * time.Second
+	schedulerLeaseRetryInterval      = 10 * time.Second
+	schedulerLeaseHeartbeatInterval  = 10 * time.Second
+)
 
-	ticker := time.NewTicker(15 * time.Second)
+func (s *Server) runScheduler(ctx context.Context) {
+	for ctx.Err() == nil {
+		now := time.Now().UTC()
+		acquired, err := s.app.TryAcquireSchedulerLease(ctx, schedulerLeaseKey, s.schedulerOwnerID, now, now.Add(schedulerLeaseTTL))
+		if err != nil {
+			diagnostics.Write("WARN", "acquire scheduler lease: "+err.Error(), s.debugEnabled())
+			if !waitForSchedulerLeaseRetry(ctx) { return }
+			continue
+		}
+		if !acquired {
+			if !waitForSchedulerLeaseRetry(ctx) { return }
+			continue
+		}
+
+		// The owner starts a heartbeat independently from reminder processing. This keeps a
+		// slow provider/OS notification call from allowing a second process to claim the lease.
+		leaseCtx, cancelLease := context.WithCancel(ctx)
+		heartbeatDone := make(chan struct{})
+		go s.heartbeatSchedulerLease(leaseCtx, cancelLease, heartbeatDone)
+
+		s.processSchedulerTick(leaseCtx, time.Now())
+		ticker := time.NewTicker(15 * time.Second)
+		owned := true
+		for owned {
+			select {
+			case <-leaseCtx.Done():
+				owned = false
+			case now := <-ticker.C:
+				s.processSchedulerTick(leaseCtx, now)
+			}
+		}
+		ticker.Stop()
+		cancelLease()
+		<-heartbeatDone
+
+		releaseCtx, releaseCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if err := s.app.ReleaseSchedulerLease(releaseCtx, schedulerLeaseKey, s.schedulerOwnerID); err != nil {
+			diagnostics.Write("WARN", "release scheduler lease: "+err.Error(), s.debugEnabled())
+		}
+		releaseCancel()
+		if ctx.Err() != nil { return }
+		// The lease was lost or expired. Re-enter the acquisition loop instead of allowing
+		// this process to continue scheduled work as an unowned secondary instance.
+	}
+}
+
+func (s *Server) heartbeatSchedulerLease(ctx context.Context, cancel context.CancelFunc, done chan<- struct{}) {
+	defer close(done)
+	ticker := time.NewTicker(schedulerLeaseHeartbeatInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			s.processSchedulerTick(ctx, now)
+			renewed, err := s.app.RenewSchedulerLease(ctx, schedulerLeaseKey, s.schedulerOwnerID, now.UTC(), now.UTC().Add(schedulerLeaseTTL))
+			if err != nil {
+				diagnostics.Write("WARN", "renew scheduler lease: "+err.Error(), s.debugEnabled())
+				cancel()
+				return
+			}
+			if !renewed {
+				diagnostics.Write("WARN", "scheduler lease ownership was lost; pausing scheduled work", s.debugEnabled())
+				cancel()
+				return
+			}
 		}
+	}
+}
+
+func waitForSchedulerLeaseRetry(ctx context.Context) bool {
+	timer := time.NewTimer(schedulerLeaseRetryInterval)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return ctx.Err() == nil
 	}
 }
 

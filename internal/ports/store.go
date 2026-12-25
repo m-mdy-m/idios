@@ -207,6 +207,12 @@ type ShelfStore interface {
 	AnswerShelfAsk(context.Context, string, string) (domain.ShelfAsk, error)
 }
 
+type SchedulerLeaseStore interface {
+	TryAcquireSchedulerLease(context.Context, string, string, time.Time, time.Time) (bool, error)
+	RenewSchedulerLease(context.Context, string, string, time.Time, time.Time) (bool, error)
+	ReleaseSchedulerLease(context.Context, string, string) error
+}
+
 type Store interface {
 	CoreStore
 	RepositoryHubStore
@@ -226,6 +232,7 @@ type Store interface {
 	JobsStore
 	PlanStore
 	NotificationStore
+	SchedulerLeaseStore
 	SettingsStore
 	ShelfStore
 }

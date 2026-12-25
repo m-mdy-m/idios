@@ -40,6 +40,7 @@ type Server struct {
 	opts              Options
 	startedAt         time.Time
 	listenAddr        string
+	schedulerOwnerID  string
 	mu                sync.RWMutex
 	aiMu              sync.Mutex
 	aiRuntime         *ai.Manager
@@ -63,7 +64,7 @@ type Server struct {
 
 // New creates an HTTP adapter over the existing Application service.
 func New(app *application.Service, opts Options) *Server {
-	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send, sendDesktopNotificationWithAction: desktopnotify.SendWithAction}
+	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send, sendDesktopNotificationWithAction: desktopnotify.SendWithAction, schedulerOwnerID: domain.NewID()}
 }
 
 // Address returns the configured loopback address.
@@ -147,8 +148,15 @@ func (s *Server) Run(ctx context.Context) error {
 		_ = err
 	}
 	runCtx, cancelRun := context.WithCancel(ctx)
-	defer cancelRun()
-	go s.runScheduler(runCtx)
+	schedulerDone := make(chan struct{})
+	go func() {
+		defer close(schedulerDone)
+		s.runScheduler(runCtx)
+	}()
+	defer func() {
+		cancelRun()
+		<-schedulerDone
+	}()
 	serverExited := make(chan struct{})
 	go func() {
 		select {
@@ -162,6 +170,7 @@ func (s *Server) Run(ctx context.Context) error {
 	err = s.http.Serve(listener)
 	close(serverExited)
 	cancelRun()
+	<-schedulerDone
 	s.closeAIRuntime()
 	s.closeAIWorkspaceStore()
 	if errors.Is(err, http.ErrServerClosed) {
