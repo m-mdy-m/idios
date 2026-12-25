@@ -142,7 +142,8 @@ type StreamEvent struct {
 	Error      *Error `json:"error,omitempty"`
 }
 
-// ProviderStreamEvent preserves provider-native content and reasoning channels.
+// ProviderStreamEvent preserves user-facing content and explicitly labelled
+// provider-generated progress summaries. Raw chain-of-thought fields are never emitted.
 // Custom adapters that only implement Provider.Stream remain compatible; the
 // runtime wraps their text chunks as ordinary content deltas.
 type ProviderStreamEvent struct {

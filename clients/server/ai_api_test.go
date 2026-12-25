@@ -275,7 +275,10 @@ func TestAIChatStreamDeliversProviderTranslationDeltas(t *testing.T) {
 			return
 		}
 		reasoningPayload, err := json.Marshal(map[string]any{
-			"choices": []any{map[string]any{"delta": map[string]string{"reasoning_content": "I should preserve the source meaning."}}},
+			"choices": []any{map[string]any{"delta": map[string]string{
+				"reasoning_content": "PRIVATE RAW CHAIN OF THOUGHT",
+				"reasoning_summary": "I should preserve the source meaning.",
+			}}},
 		})
 		if err != nil {
 			return
@@ -325,13 +328,15 @@ func TestAIChatStreamDeliversProviderTranslationDeltas(t *testing.T) {
 		t.Fatalf("stream status = %d, want 200: %s", response.Code, response.Body.String())
 	}
 	stream := response.Body.String()
-	for _, expected := range []string{"event: start", "event: reasoning", "I should preserve the source meaning.", "event: delta", "event: done", "سرعنوان‌های بخش‌ها", "راهنمایی می‌کنند"} {
+	for _, expected := range []string{"event: start", "event: reasoning_summary", "I should preserve the source meaning.", "event: delta", "event: done", "سرعنوان‌های بخش‌ها", "راهنمایی می‌کنند"} {
 		if !strings.Contains(stream, expected) {
 			t.Fatalf("stream does not contain %q: %s", expected, stream)
 		}
 	}
+	if strings.Contains(stream, "PRIVATE RAW CHAIN OF THOUGHT") || strings.Contains(stream, "event: reasoning\\n") {
+		t.Fatalf("private chain-of-thought must not be forwarded to the API client: %s", stream)
+	}
 }
-
 
 func TestAIAgentMemoryEndpointsCreateListUpdateAndDelete(t *testing.T) {
 	server := &Server{}
