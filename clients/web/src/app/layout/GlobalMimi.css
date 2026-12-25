@@ -602,3 +602,249 @@
     min-height: 100dvh;
   }
 }
+
+/* Provider/model controls are truthful runtime state, not decorative connectivity switches. */
+.global-mimi__icon-button.is-active {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.global-mimi__route-pill {
+  max-width: 126px;
+  overflow: hidden;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 9px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.global-mimi__route-pill.is-local {
+  border-color: color-mix(in srgb, var(--green) 38%, var(--border));
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 8%, var(--surface));
+}
+.global-mimi__route-pill.is-cloud {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+.global-mimi__runtime-settings {
+  display: grid;
+  max-height: min(390px, 52dvh);
+  flex: 0 0 auto;
+  gap: 10px;
+  overflow: auto;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  scrollbar-width: thin;
+}
+.global-mimi__runtime-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.global-mimi__runtime-heading > div:first-child {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.global-mimi__runtime-heading strong {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 680;
+}
+.global-mimi__runtime-heading small {
+  color: var(--muted-2);
+  font-size: 9px;
+}
+.global-mimi__runtime-heading-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 5px;
+}
+.global-mimi__runtime-heading-actions button,
+.global-mimi__runtime-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 27px;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-soft);
+  background: var(--surface);
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+.global-mimi__runtime-heading-actions button:hover:not(:disabled),
+.global-mimi__runtime-actions button:hover:not(:disabled) {
+  border-color: var(--accent-strong);
+  color: var(--text);
+}
+.global-mimi__runtime-heading-actions button:disabled,
+.global-mimi__runtime-actions button:disabled {
+  opacity: .48;
+  cursor: default;
+}
+.global-mimi__runtime-state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.global-mimi__runtime-state-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--surface);
+  font-size: 9px;
+  text-transform: capitalize;
+}
+.global-mimi__runtime-state-item i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted-2);
+}
+.global-mimi__runtime-state-item i.is-local { background: var(--green); }
+.global-mimi__runtime-state-item i.is-cloud { background: var(--accent); }
+.global-mimi__runtime-state-item i.is-offline { background: var(--muted-2); }
+.global-mimi__runtime-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.global-mimi__runtime-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.global-mimi__runtime-field > span,
+.global-mimi__runtime-generation label > span {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 600;
+}
+.global-mimi__runtime-field select,
+.global-mimi__runtime-generation select,
+.global-mimi__runtime-generation input[type="number"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+  font-size: 10px;
+}
+.global-mimi__runtime-field select:disabled { opacity: .55; }
+.global-mimi__runtime-provider {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 10px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+}
+.global-mimi__runtime-provider > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.global-mimi__runtime-provider > div:first-child { grid-column: 1 / -1; }
+.global-mimi__runtime-provider span {
+  color: var(--muted-2);
+  font-size: 8px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.global-mimi__runtime-provider strong,
+.global-mimi__runtime-provider code {
+  color: var(--text-soft);
+  font-size: 9px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.global-mimi__runtime-provider code { font-family: var(--font-mono); }
+.global-mimi__runtime-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.global-mimi__runtime-generation {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+.global-mimi__runtime-generation label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.global-mimi__runtime-generation label:first-child { grid-column: 1 / -1; }
+.global-mimi__runtime-generation label > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.global-mimi__runtime-generation label > span strong {
+  color: var(--text);
+  font: 10px var(--font-mono);
+}
+.global-mimi__runtime-generation input[type="range"] {
+  width: 100%;
+  margin: 3px 0;
+  accent-color: var(--accent);
+}
+.global-mimi__runtime-note {
+  margin: 0;
+  color: var(--muted-2);
+  font-size: 9px;
+  line-height: 1.5;
+}
+.global-mimi__runtime-note strong { color: var(--text-soft); }
+.global-mimi__runtime-note.is-warning {
+  padding: 7px 8px;
+  border: 1px solid color-mix(in srgb, var(--amber, #d6a65b) 38%, var(--border));
+  border-radius: 6px;
+  color: var(--text-soft);
+  background: color-mix(in srgb, var(--amber, #d6a65b) 8%, var(--surface));
+}
+.global-mimi__runtime-notice {
+  margin: 0;
+  padding: 7px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: 6px;
+  color: var(--text-soft);
+  background: var(--accent-soft);
+  font-size: 9px;
+  line-height: 1.5;
+}
+@media (max-width: 420px) {
+  .global-mimi__route-pill { display: none; }
+  .global-mimi__runtime-settings {
+    max-height: 48dvh;
+    padding-inline: 11px;
+  }
+  .global-mimi__runtime-fields,
+  .global-mimi__runtime-generation,
+  .global-mimi__runtime-provider { grid-template-columns: 1fr; }
+  .global-mimi__runtime-provider > div:first-child { grid-column: auto; }
+}
