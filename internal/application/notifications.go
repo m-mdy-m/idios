@@ -49,6 +49,13 @@ func (s *NotificationsService) ListDesktopNotificationsPending(ctx context.Conte
 	return s.store.ListDesktopNotificationsPending(ctx, limit)
 }
 
+func (s *NotificationsService) ListDesktopNotificationsPendingAt(ctx context.Context, limit int, at time.Time) ([]domain.Notification, error) {
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	return s.store.ListDesktopNotificationsPendingAt(ctx, limit, at.UTC())
+}
+
 func (s *NotificationsService) BeginDesktopNotificationDelivery(ctx context.Context, id string, at time.Time) error {
 	if err := invalidInput(validation.Text("notification reference", id, true, 256)); err != nil {
 		return err
@@ -80,6 +87,13 @@ func (s *NotificationsService) FailDesktopNotificationDelivery(ctx context.Conte
 		at = time.Now().UTC()
 	}
 	return s.store.FailDesktopNotificationDelivery(ctx, strings.TrimSpace(id), strings.TrimSpace(message), at)
+}
+
+func (s *NotificationsService) RetryDesktopNotificationDelivery(ctx context.Context, id string) error {
+	if err := invalidInput(validation.Text("notification reference", id, true, 256)); err != nil {
+		return err
+	}
+	return s.store.RetryDesktopNotificationDelivery(ctx, strings.TrimSpace(id), time.Now().UTC())
 }
 
 func (s *NotificationsService) DeleteNotification(ctx context.Context, id string) error {
