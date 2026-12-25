@@ -143,6 +143,22 @@ func TestValidatePublicExploreHostRejectsUntrustedGitLabOrigins(t *testing.T) {
 	}
 }
 
+func TestNormalizePublicExploreHost(t *testing.T) {
+	cases := map[string]string{
+		"github.com": "https://github.com",
+		"https://github.com": "https://github.com",
+		"sourceforge.net": "https://sourceforge.net",
+		"https://sourceforge.net/": "https://sourceforge.net",
+		"gitlab.com": "https://gitlab.com",
+		"https://git.example.test:8443/": "https://git.example.test:8443",
+	}
+	for input, want := range cases {
+		if got := normalizePublicExploreHost(input); got != want {
+			t.Errorf("normalizePublicExploreHost(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestTruncateUTF8BytesPreservesValidRuneBoundaries(t *testing.T) {
 	input := strings.Repeat("é", 5)
 	got, truncated := truncateUTF8Bytes(input, 7)

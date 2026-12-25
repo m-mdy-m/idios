@@ -654,6 +654,14 @@ func validatePublicExploreHost(provider domain.RepositoryProvider, host string) 
 	return nil
 }
 
+func normalizePublicExploreHost(host string) string {
+	host = strings.TrimRight(strings.TrimSpace(host), "/")
+	if !strings.Contains(host, "://") {
+		return "https://" + host
+	}
+	return host
+}
+
 func truncateUTF8Bytes(value string, maxBytes int) (string, bool) {
 	if maxBytes <= 0 {
 		return "", len(value) > 0
@@ -684,6 +692,7 @@ func (s *RepositoryHubService) ExplorePublicRepositories(ctx context.Context, pr
 	if err := validatePublicExploreHost(provider, host); err != nil {
 		return repositoryhub.PublicRepositorySearchPage{}, err
 	}
+	host = normalizePublicExploreHost(host)
 	client, err := repositoryhub.New(provider, host)
 	if err != nil {
 		return repositoryhub.PublicRepositorySearchPage{}, err
@@ -707,6 +716,7 @@ func (s *RepositoryHubService) PreviewPublicRepository(ctx context.Context, prov
 	if err := validatePublicExploreHost(provider, host); err != nil {
 		return repositoryhub.RepositoryPreview{}, err
 	}
+	host = normalizePublicExploreHost(host)
 	client, err := repositoryhub.New(provider, host)
 	if err != nil {
 		return repositoryhub.RepositoryPreview{}, err

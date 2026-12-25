@@ -150,6 +150,7 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
   const [explorePreview, setExplorePreview] = useState<HubRepositoryPreview | null>(null);
   const [explorePreviewBusy, setExplorePreviewBusy] = useState(false);
   const exploreRequestSequence = useRef(0);
+  const explorePreviewSequence = useRef(0);
   const [collectionFilter, setCollectionFilter] = useState('');
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [collectionName, setCollectionName] = useState('');
@@ -478,9 +479,9 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
   })).filter((group) => group.items.length > 0), [connections, filteredRepositories]);
 
   useEffect(() => {
-    const eligible = connections.filter((item) => item.provider === exploreProvider && item.status === 'connected');
+    const eligible = connections.filter((item) => item.provider === exploreProvider && item.host === exploreHost && item.status === 'connected');
     setExploreConnection((current) => eligible.some((item) => item.id === current) ? current : eligible[0]?.id ?? '');
-  }, [connections, exploreProvider]);
+  }, [connections, exploreProvider, exploreHost]);
 
   const filteredIssues = useMemo(() => {
     const query = issueSearch.trim().toLowerCase();
@@ -642,11 +643,17 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
     }
   }
   async function previewPublicRepository(remote: HubDiscoveredRepository) {
+    const requestSequence = ++explorePreviewSequence.current;
     setExplorePreviewBusy(true); setExplorePreview(null); setError('');
     try {
-      setExplorePreview(await api.previewPublicHubRepository(remote.provider, remote.full_path, remote.host));
-    } catch (err) { setError(messageFrom(err)); }
-    finally { setExplorePreviewBusy(false); }
+      const preview = await api.previewPublicHubRepository(remote.provider, remote.full_path, remote.host);
+      if (requestSequence !== explorePreviewSequence.current) return;
+      setExplorePreview(preview);
+    } catch (err) {
+      if (requestSequence === explorePreviewSequence.current) setError(messageFrom(err));
+    } finally {
+      if (requestSequence === explorePreviewSequence.current) setExplorePreviewBusy(false);
+    }
   }
 
   async function linkPublicRepository(remote: HubDiscoveredRepository) {
@@ -1077,6 +1084,8 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
             <select value={exploreProvider} disabled={exploreBusy || explorePreviewBusy} onChange={(event) => {
               const next = event.target.value as HubProvider;
               exploreRequestSequence.current += 1;
+              explorePreviewSequence.current += 1;
+              setExplorePreviewBusy(false);
               setExploreBusy(false);
               setExploreProvider(next);
               setExploreHost(next === 'github' ? 'https://github.com' : next === 'sourceforge' ? 'https://sourceforge.net' : 'https://gitlab.com');
@@ -1091,6 +1100,8 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
           {exploreProvider === 'gitlab' && <Field label="GitLab host" hint="Use GitLab.com or an origin allowed by the server administrator.">
             <input value={exploreHost} onChange={(event) => {
               exploreRequestSequence.current += 1;
+              explorePreviewSequence.current += 1;
+              setExplorePreviewBusy(false);
               setExploreBusy(false);
               setExploreHost(event.target.value);
               setExploreResults([]);
@@ -1102,6 +1113,8 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
           <Field label="Search public repositories">
             <input value={exploreSearch} onChange={(event) => {
               exploreRequestSequence.current += 1;
+              explorePreviewSequence.current += 1;
+              setExplorePreviewBusy(false);
               setExploreBusy(false);
               setExploreSearch(event.target.value);
               setExploreResults([]);
