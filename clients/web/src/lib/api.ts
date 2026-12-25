@@ -20,7 +20,7 @@ import type {
   HubStatus, HubConnection, HubRepository, HubCollection, HubRepositoryPreferences, HubRepositoryRelation,
   LocalGitStatus, LocalGitBranch, LocalGitCommit, LocalGitTag,
   HubDiscoveryResult, HubSyncOperation, HubRepositoryPreview, HubPublicExploreResult, HubDiscoveredRepository, HubBranch, HubTreePage, HubFile, HubCommit, HubIssue, HubChangeRequest, HubProvider, HubProjectRepository,
-  HubReleasePage, HubTagPage, HubTagComparison,
+  HubReleasePage, HubTagPage, HubTagComparison, MimiWorkspaceState, MimiWorkspaceTree, MimiWorkspaceFile,
 } from '@/types/idios';
 import { redactLocalPaths } from '@/lib/privacy';
 
@@ -541,6 +541,11 @@ export const api = {
   aiAgentCapabilityAudit: (id: string, limit = 100) => request<AgentCapabilityAuditEvent[]>(`/api/ai/agents/${encodeURIComponent(id)}/capability-audit?limit=${limit}`),
   saveAIAgent: (agent: AIAgent) => agent.id ? request<AIAgent>(`/api/ai/agents/${encodeURIComponent(agent.id)}`, json('PUT', agent)) : request<AIAgent>('/api/ai/agents', json('POST', agent)),
   deleteAIAgent: (id: string) => request<{ deleted: boolean }>(`/api/ai/agents/${encodeURIComponent(id)}`, json('DELETE')),
+  mimiWorkspace: () => request<MimiWorkspaceState>('/api/mimi/workspace'),
+  configureMimiWorkspace: (body: { path: string; name?: string; confirm_read: true }) => request<MimiWorkspaceState>('/api/mimi/workspace', json('POST', body)),
+  revokeMimiWorkspace: () => request<{ revoked: boolean }>('/api/mimi/workspace', json('DELETE')),
+  mimiWorkspaceTree: (path = '') => request<MimiWorkspaceTree>('/api/mimi/workspace/tree?' + new URLSearchParams({ path })),
+  mimiWorkspaceFile: (path: string) => request<MimiWorkspaceFile>('/api/mimi/workspace/file?' + new URLSearchParams({ path })),
   aiAgentMemories: (agentID?: string) => request<AIAgentMemory[]>(`/api/ai/agent-memories${agentID ? `?agent_id=${encodeURIComponent(agentID)}` : ''}`),
   createAIAgentMemory: (body: { agent_id: string; content: string }) => request<AIAgentMemory>('/api/ai/agent-memories', json('POST', body)),
   updateAIAgentMemory: (id: string, content: string) => request<AIAgentMemory>(`/api/ai/agent-memories/${encodeURIComponent(id)}`, json('PUT', { content })),
