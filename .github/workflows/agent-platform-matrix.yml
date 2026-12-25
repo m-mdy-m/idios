@@ -103,7 +103,11 @@ jobs:
           cache: true
       - name: Preserve customized agents and add workspace roles once
         run: go test ./internal/ai -run 'TestWorkspaceAgentMigrationAddsBuiltinsWithoutOverwritingCustomProfiles|TestAgentMemoryLifecyclePersistsAndScopesNotes|TestAgentMemoryRequiresKnownAgentAndBoundsContent|TestDeletingAgentAlsoDeletesItsMemory' -count=1 -v
+      - name: Verify persistent direct agent run lifecycle
+        run: go test ./internal/ai -run TestStartAgentRunUsesPersistentTaskLifecycleAndEnforcesProfile -count=1 -v
       - name: Verify SQLite conversation and memory storage
         run: go test ./internal/storage/sqlite -run 'TestAIAgentMemory|TestAIConversation' -count=1 -v
       - name: Verify agent memory migration and HTTP APIs
         run: go test ./clients/server -run 'TestAIAgentMemoryEndpointsCreateListUpdateAndDelete|TestAIAgentConversationEndpointsPersistCRUD|TestAgentMemoryMigratesFromRuntimeJSONIntoWorkspaceSQLite' -count=1 -v
+      - name: Verify persistent direct agent run HTTP API
+        run: go test ./clients/server -run TestAIAgentChatRunEndpointsCreateAndReadPersistentTask -count=1 -v

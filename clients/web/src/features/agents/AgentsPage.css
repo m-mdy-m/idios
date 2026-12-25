@@ -91,3 +91,7 @@
 .agents-context-source small { color: var(--muted); font-size: 9px; line-height: 1.4; overflow-wrap: anywhere; }
 .agents-context-browser__actions { display: flex; align-items: center; justify-content: space-between; gap: 9px; color: var(--muted); font-size: 10px; }
 @media (max-width: 760px) { .agents-context-browser__heading { flex-direction: column; align-items: stretch; } .agents-context-sources { grid-template-columns: minmax(0, 1fr); } .agents-context-browser__actions { align-items: flex-start; flex-direction: column; } }
+
+.agents-run-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.agents-run-top > strong { color: var(--text-soft); font-size: 10px; }
+.agents-run-error { color: var(--red) !important; }

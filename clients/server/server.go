@@ -424,6 +424,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("PUT /api/ai/agent-conversations", s.saveAIAgentConversation)
 	mux.HandleFunc("DELETE /api/ai/agent-conversations/{id}", s.deleteAIAgentConversation)
 	mux.HandleFunc("POST /api/ai/agents/runs", s.startAIAgentRun)
+	mux.HandleFunc("POST /api/ai/agents/runs/chat", s.startAIAgentChatRun)
+	mux.HandleFunc("GET /api/ai/agents/runs", s.listAIAgentRuns)
 	mux.HandleFunc("GET /api/ai/agents/runs/{id}", s.getAIAgentRun)
 	mux.HandleFunc("POST /api/ai/agents/runs/{id}/cancel", s.cancelAIAgentRun)
 	mux.HandleFunc("GET /api/shelf", s.getShelf)

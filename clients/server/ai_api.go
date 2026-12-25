@@ -706,6 +706,54 @@ func (s *Server) startAIAgentRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, task)
 }
 
+type aiAgentChatRunInput struct {
+	AgentID string             `json:"agent_id"`
+	Request ai.GenerateRequest `json:"request"`
+}
+
+func (s *Server) startAIAgentChatRun(w http.ResponseWriter, r *http.Request) {
+	manager, err := s.aiManager()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var input aiAgentChatRunInput
+	if !decodeJSON(w, r, &input) {
+		return
+	}
+	task, err := manager.StartAgentRun(input.AgentID, input.Request)
+	if err != nil {
+		writeAIError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, task)
+}
+
+func (s *Server) listAIAgentRuns(w http.ResponseWriter, r *http.Request) {
+	manager, err := s.aiManager()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "AI runtime configuration could not be loaded"})
+		return
+	}
+	agentID := strings.TrimSpace(r.URL.Query().Get("agent_id"))
+	if agentID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "agent_id is required"})
+		return
+	}
+	items := manager.Tasks()
+	result := make([]ai.Task, 0, 20)
+	for _, item := range items {
+		if item.Kind == "agent_run" && item.AgentID == agentID {
+			result = append(result, item)
+			if len(result) == 20 {
+				break
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (s *Server) getAIAgentRun(w http.ResponseWriter, r *http.Request) {
 	manager, err := s.aiManager()
 	if err != nil {
@@ -713,7 +761,7 @@ func (s *Server) getAIAgentRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	task, ok := manager.Task(r.PathValue("id"))
-	if !ok || task.Kind != "book_discussion" {
+	if !ok || (task.Kind != "book_discussion" && task.Kind != "agent_run") {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "AI agent run not found"})
 		return
 	}
@@ -727,7 +775,7 @@ func (s *Server) cancelAIAgentRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	task, ok := manager.Task(r.PathValue("id"))
-	if !ok || task.Kind != "book_discussion" {
+	if !ok || (task.Kind != "book_discussion" && task.Kind != "agent_run") {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "AI agent run not found"})
 		return
 	}
