@@ -2419,6 +2419,10 @@ func TestDiscussionPeerResponseRequiresNamesAndRejectsExactEcho(t *testing.T) {
 	if problem := discussionPeerResponseProblem(valid, previous, "tutor", false); problem != "" {
 		t.Fatalf("named peer response rejected: %s", problem)
 	}
+	genericNoun := "The reader's freedom to approach the page in a preferred order does not alter the claim. [source:page-1]"
+	if problem := discussionPeerResponseProblem(genericNoun, previous, "tutor", false); problem == "" {
+		t.Fatal("lowercase generic use of reader incorrectly satisfied participant attribution")
+	}
 	if problem := discussionPeerResponseProblem(previous[0].Content, previous, "tutor", false); problem == "" {
 		t.Fatal("verbatim peer echo was accepted as an independent contribution")
 	}
