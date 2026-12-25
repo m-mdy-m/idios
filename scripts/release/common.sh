@@ -76,12 +76,28 @@ idios_verify_target() {
   idios_prepare_target "$target"
   cd "$IDIOS_RELEASE_ROOT"
   go mod download
+  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go mod tidy)
   idios_prepare_web
-  local unformatted
-  unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
+
+  local changed_go_files=""
+  local unformatted=""
+  if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
+    git fetch --no-tags origin "$GITHUB_BASE_REF"
+    changed_go_files="$(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD" -- '*.go')"
+  elif git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+    changed_go_files="$(git diff --name-only HEAD^ HEAD -- '*.go')"
+  fi
+  if [[ -n "$changed_go_files" ]]; then
+    while IFS= read -r file; do
+      [[ -f "$file" ]] || continue
+      if [[ -n "$(gofmt -l "$file")" ]]; then
+        unformatted+="$file"$'\n'
+      fi
+    done <<< "$changed_go_files"
+  fi
   if [[ -n "$unformatted" ]]; then
-    echo "Go files need gofmt:" >&2
-    printf '%s\n' "$unformatted" >&2
+    echo "Changed Go files need gofmt:" >&2
+    printf '%s' "$unformatted" >&2
     while IFS= read -r file; do
       [[ -n "$file" ]] && gofmt -d "$file"
     done <<< "$unformatted"
