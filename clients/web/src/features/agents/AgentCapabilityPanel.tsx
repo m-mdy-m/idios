@@ -37,6 +37,7 @@ export function AgentCapabilityPanel({ agentId }: Props) {
   const [capability, setCapability] = useState('workspace.read');
   const [resource, setResource] = useState('');
   const [reason, setReason] = useState('');
+  const [grantTTLSeconds, setGrantTTLSeconds] = useState(86400);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -83,7 +84,7 @@ export function AgentCapabilityPanel({ agentId }: Props) {
     setError('');
     setNotice('');
     try {
-      await api.requestAIAgentCapability(agentId, capability, resource.trim(), reason.trim());
+      await api.requestAIAgentCapability(agentId, capability, resource.trim(), reason.trim(), grantTTLSeconds);
       setResource('');
       setReason('');
       await refresh();
@@ -173,6 +174,16 @@ export function AgentCapabilityPanel({ agentId }: Props) {
         Reason
         <input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Why does this agent need the permission?" maxLength={1000} />
       </label>
+      <label>
+        Grant lifetime
+        <select value={grantTTLSeconds} onChange={(event) => setGrantTTLSeconds(Number(event.target.value))}>
+          <option value={3600}>1 hour</option>
+          <option value={28800}>8 hours</option>
+          <option value={86400}>24 hours (default)</option>
+          <option value={604800}>7 days</option>
+          <option value={2592000}>30 days (maximum)</option>
+        </select>
+      </label>
       <Button className="agents-button--small" type="submit" disabled={Boolean(busy) || !capability || !resource.trim()} loading={busy === 'request'}>
         <Shield size={14} /> Request approval
       </Button>
@@ -185,7 +196,7 @@ export function AgentCapabilityPanel({ agentId }: Props) {
           <strong>{capabilityLabels[item.capability] ?? item.capability}</strong>
           <code>{item.resource}</code>
           {item.reason && <small>{item.reason}</small>}
-          <small>Requested {formatTime(item.created_at)}</small>
+          <small>Requested {formatTime(item.created_at)} · grant expires {Math.round(item.grant_ttl_seconds / 3600)}h after approval</small>
         </div>
         <div className="agent-capability-panel__actions">
           <Button className="agents-button--small" disabled={Boolean(busy)} loading={busy === item.id} onClick={() => void decideApproval(item, true)}><Check size={13} /> Approve</Button>
@@ -204,6 +215,7 @@ export function AgentCapabilityPanel({ agentId }: Props) {
           </div>
           <code>{grant.resource}</code>
           <small>{grant.revoked_at ? 'Revoked ' + formatTime(grant.revoked_at) : 'Granted ' + formatTime(grant.granted_at)}</small>
+          {!grant.revoked_at && <small>{grant.expires_at ? 'Expires ' + formatTime(grant.expires_at) : 'Legacy grant has no recorded expiry'}</small>}
         </div>
         {!grant.revoked_at && <div className="agent-capability-panel__actions">
           <Button className="agents-button--small" variant="secondary" disabled={Boolean(busy)} loading={busy === 'check:' + grant.id} onClick={() => void checkGrant(grant)}><ShieldAlert size={13} /> Check</Button>
@@ -213,7 +225,13 @@ export function AgentCapabilityPanel({ agentId }: Props) {
     </section>
 
     <section className="agent-capability-panel__section">
-      <div className="agent-capability-panel__section-title"><h3>Access audit</h3><Badge tone="neutral">{audit.length}</Badge></div>
+      <div className="agent-capability-panel__section-title">
+        <h3>Access audit</h3><Badge tone="neutral">{audit.length}</Badge>
+        <div className="agent-capability-panel__audit-export">
+          <a href={api.aiAgentCapabilityAuditExportURL(agentId, 'json')}>Export JSON</a>
+          <a href={api.aiAgentCapabilityAuditExportURL(agentId, 'csv')}>Export CSV</a>
+        </div>
+      </div>
       <div className="agent-capability-panel__audit">
         {audit.slice(0, 20).map((item) => <article className="agent-capability-panel__audit-row" key={item.id}>
           <div><strong>{item.event.replaceAll('.', ' ')}</strong><small>{item.capability} · {item.resource}</small>{item.reason && <small>{item.reason}</small>}</div>
