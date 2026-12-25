@@ -155,6 +155,49 @@ func TestMimiWorkspaceRejectsDirectoryReplacementAfterGrant(t *testing.T) {
 	}
 }
 
+func TestMimiWorkspaceLazyOpenAllowsConcurrentReaders(t *testing.T) {
+	rootPath := t.TempDir()
+	s := &Server{cfg: config.DefaultAppConfig()}
+	s.cfg.Mimi = config.MimiWorkspaceConfig{
+		Root: rootPath, Name: "Lazy workspace", GrantID: "grant-lazy", ReadEnabled: true,
+	}
+	defer s.closeMimiWorkspace()
+
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	firstDone := make(chan error, 1)
+	go func() {
+		firstDone <- s.withMimiWorkspace(func(_ *workspace.Root) error {
+			close(firstStarted)
+			<-releaseFirst
+			return nil
+		})
+	}()
+	<-firstStarted
+
+	secondDone := make(chan error, 1)
+	go func() {
+		secondDone <- s.withMimiWorkspace(func(_ *workspace.Root) error {
+			return nil
+		})
+	}()
+	select {
+	case err := <-secondDone:
+		if err != nil {
+			t.Fatalf("second reader: %v", err)
+		}
+	case <-time.After(time.Second):
+		close(releaseFirst)
+		<-firstDone
+		t.Fatal("a second workspace reader was blocked behind the first lazy-open operation")
+	}
+
+	close(releaseFirst)
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first reader: %v", err)
+	}
+}
+
 func TestMimiWorkspaceRevocationWaitsForActiveRead(t *testing.T) {
 	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "config.json"))
 	rootPath := filepath.Join(t.TempDir(), "workspace")
