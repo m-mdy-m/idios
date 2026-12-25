@@ -277,7 +277,7 @@ func runServerControl(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if running, _ := server.Probe(baseURL); !running {
-			if err := server.StartDetached(executable, "serve"); err != nil {
+			if err := server.StartDetached(executable, daemonInstallStartArgs()...); err != nil {
 				fmt.Fprintf(stderr, "startup entry installed but server could not be started: %v\n", err)
 				return 1
 			}
@@ -339,4 +339,11 @@ Usage:
   idios serve start|stop|status|install|uninstall  (aliases)
 
 The server binds to loopback only. 'install' enables per-user startup on login.`)
+}
+
+
+// daemonInstallStartArgs keeps the resident service headless on login.
+// The native desktop shell is started independently by its desktop shortcut.
+func daemonInstallStartArgs() []string {
+	return []string{"serve", "--no-open"}
 }
