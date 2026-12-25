@@ -235,3 +235,61 @@ func TestOllamaStreamEventsSeparateReasoningFromAnswer(t *testing.T) {
 		t.Fatalf("third event = %#v, want final answer delta", events[2])
 	}
 }
+
+
+type openAIStreamRoundTripper func(*http.Request) (*http.Response, error)
+
+func (roundTripper openAIStreamRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return roundTripper(request)
+}
+
+func newOpenAIStreamTestProvider(body io.ReadCloser) *openAIProvider {
+	client := &http.Client{Transport: openAIStreamRoundTripper(func(request *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       body,
+			Request:    request,
+		}, nil
+	})}
+	return &openAIProvider{cfg: ProviderConfig{ID: "openai-test", BaseURL: "http://127.0.0.1:1234/v1"}, client: client}
+}
+
+func TestOpenAIStreamEventsSeparateReasoningAndRequireDone(t *testing.T) {
+	t.Run("reasoning and answer are separate until terminal marker", func(t *testing.T) {
+		body := io.NopCloser(strings.NewReader(
+			"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"I will check the claim.\"}}]}\\n\\n" +
+				"data: {\"choices\":[{\"delta\":{\"content\":\"The claim is supported.\"}}]}\\n\\n" +
+				"data: [DONE]\\n\\n",
+		))
+		provider := newOpenAIStreamTestProvider(body)
+		var events []ProviderStreamEvent
+		err := provider.StreamEvents(context.Background(), GenerateRequest{Model: "test-model"}, func(event ProviderStreamEvent) error {
+			events = append(events, event)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("StreamEvents() error = %v, want nil", err)
+		}
+		if len(events) != 2 {
+			t.Fatalf("got %d events, want 2: %#v", len(events), events)
+		}
+		if events[0].Type != "reasoning" || events[0].Text != "I will check the claim." {
+			t.Fatalf("first event = %#v, want separate reasoning", events[0])
+		}
+		if events[1].Type != "delta" || events[1].Text != "The claim is supported." {
+			t.Fatalf("second event = %#v, want answer delta", events[1])
+		}
+	})
+
+	t.Run("truncated stream without done marker is rejected", func(t *testing.T) {
+		body := io.NopCloser(strings.NewReader(
+			"data: {\"choices\":[{\"delta\":{\"content\":\"Partial answer\"}}]}\\n\\n",
+		))
+		provider := newOpenAIStreamTestProvider(body)
+		err := provider.StreamEvents(context.Background(), GenerateRequest{Model: "test-model"}, func(ProviderStreamEvent) error {
+			return nil
+		})
+		requireOllamaStreamErrorCode(t, err, "provider_request_failed")
+	})
+}
