@@ -109,7 +109,7 @@ func newOllamaStreamTestProvider(body io.ReadCloser) *ollamaProvider {
 	return &ollamaProvider{cfg: ProviderConfig{ID: "ollama-test", BaseURL: "http://127.0.0.1:11434"}, client: client}
 }
 
-func requireOllamaStreamErrorCode(t *testing.T, err error, want string) {
+func requireAIProviderStreamErrorCode(t *testing.T, err error, want string) {
 	t.Helper()
 	if err == nil {
 		t.Fatalf("Stream() error = nil, want code %q", want)
@@ -151,7 +151,7 @@ func TestOllamaStreamRequiresTerminalDoneEvent(t *testing.T) {
 			output.WriteString(delta)
 			return nil
 		})
-		requireOllamaStreamErrorCode(t, err, "provider_request_failed")
+		requireAIProviderStreamErrorCode(t, err, "provider_request_failed")
 		if got, want := output.String(), "partial"; got != want {
 			t.Fatalf("stream preview = %q, want already-emitted partial content %q", got, want)
 		}
@@ -161,7 +161,7 @@ func TestOllamaStreamRequiresTerminalDoneEvent(t *testing.T) {
 func TestOllamaStreamRejectsMalformedNDJSON(t *testing.T) {
 	provider := newOllamaStreamTestProvider(io.NopCloser(strings.NewReader("not-json\n")))
 	err := provider.Stream(context.Background(), GenerateRequest{Model: "qwen2.5:3b"}, func(string) error { return nil })
-	requireOllamaStreamErrorCode(t, err, "provider_request_failed")
+	requireAIProviderStreamErrorCode(t, err, "provider_request_failed")
 	if !strings.Contains(err.Error(), "malformed") {
 		t.Fatalf("Stream() error = %v, want a malformed-event diagnostic", err)
 	}
@@ -183,7 +183,7 @@ func TestOllamaStreamMapsReadCancellationAndDeadline(t *testing.T) {
 			}
 			provider := newOllamaStreamTestProvider(body)
 			err := provider.Stream(context.Background(), GenerateRequest{Model: "qwen2.5:3b"}, func(string) error { return nil })
-			requireOllamaStreamErrorCode(t, err, test.code)
+			requireAIProviderStreamErrorCode(t, err, test.code)
 		})
 	}
 }
@@ -191,7 +191,7 @@ func TestOllamaStreamMapsReadCancellationAndDeadline(t *testing.T) {
 func TestOllamaStreamRejectsProviderErrorEvent(t *testing.T) {
 	provider := newOllamaStreamTestProvider(io.NopCloser(strings.NewReader("{\"error\":\"model stopped\"}\n")))
 	err := provider.Stream(context.Background(), GenerateRequest{Model: "qwen2.5:3b"}, func(string) error { return nil })
-	requireOllamaStreamErrorCode(t, err, "provider_request_failed")
+	requireAIProviderStreamErrorCode(t, err, "provider_request_failed")
 }
 
 func TestOllamaStreamCancellationTakesPrecedenceOverGenericReadError(t *testing.T) {
@@ -203,7 +203,7 @@ func TestOllamaStreamCancellationTakesPrecedenceOverGenericReadError(t *testing.
 	}
 	provider := newOllamaStreamTestProvider(body)
 	err := provider.Stream(ctx, GenerateRequest{Model: "qwen2.5:3b"}, func(string) error { return nil })
-	requireOllamaStreamErrorCode(t, err, "request_cancelled")
+	requireAIProviderStreamErrorCode(t, err, "request_cancelled")
 }
 
 
@@ -290,6 +290,6 @@ func TestOpenAIStreamEventsSeparateReasoningAndRequireDone(t *testing.T) {
 		err := provider.StreamEvents(context.Background(), GenerateRequest{Model: "test-model"}, func(ProviderStreamEvent) error {
 			return nil
 		})
-		requireOllamaStreamErrorCode(t, err, "provider_request_failed")
+		requireAIProviderStreamErrorCode(t, err, "provider_request_failed")
 	})
 }
