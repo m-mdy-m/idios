@@ -127,6 +127,7 @@ idios_verify_target() {
   idios_build_binary "$target"
   local suffix=""
   [[ "$target" == windows-* ]] && suffix='.exe'
-  local release_tag="${PIPELINE_RELEASE_TAG:-${GITHUB_REF_NAME:-v${VERSION:-3.2.2}}}"
+  local release_tag
+  release_tag="$(idios_release_tag)"
   IDIOS_EXPECT_VERSION="${release_tag#v}" IDIOS_BIN="dist/idios${suffix}" sh ./scripts/smoke-platform.sh
 }
