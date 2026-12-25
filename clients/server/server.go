@@ -11,6 +11,7 @@ import (
 	"idios/internal/desktopnotify"
 	"idios/internal/diagnostics"
 	"idios/internal/domain"
+	"idios/internal/mimi/workspace"
 	"idios/internal/reminders"
 	"idios/internal/storage/sqlite"
 	"io"
@@ -42,6 +43,8 @@ type Server struct {
 	listenAddr                        string
 	schedulerOwnerID                  string
 	mu                                sync.RWMutex
+	mimiWorkspaceMu                  sync.RWMutex
+	mimiWorkspaceRoot                *workspace.Root
 	aiMu                              sync.Mutex
 	aiRuntime                         *ai.Manager
 	aiRuntimeErr                      error
@@ -173,6 +176,7 @@ func (s *Server) Run(ctx context.Context) error {
 	<-schedulerDone
 	s.closeAIRuntime()
 	s.closeAIWorkspaceStore()
+	s.closeMimiWorkspace()
 	if errors.Is(err, http.ErrServerClosed) {
 		diagnostics.Write("INFO", "local HTTP server stopped", s.debugEnabled())
 		return nil
