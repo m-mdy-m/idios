@@ -10,6 +10,7 @@ on:
       - "internal/application/notifications.go"
       - "internal/ports/store.go"
       - "cmd/idios/**"
+      - "cmd/idios-desktop/**"
       - "clients/web/src/features/agents/**"
       - "clients/web/src/features/ai-settings/**"
       - "clients/web/src/features/settings/**"
@@ -26,6 +27,10 @@ on:
       - "docs/arch/README.md"
       - "docs/testing/themes-and-notifications.md"
       - ".github/workflows/agent-platform-matrix.yml"
+      - ".github/workflows/ci.yml"
+      - "scripts/build.ps1"
+      - "scripts/install-local.ps1"
+      - "scripts/test-install-local.ps1"
   push:
     branches: [main]
     paths:
@@ -36,6 +41,7 @@ on:
       - "internal/application/notifications.go"
       - "internal/ports/store.go"
       - "cmd/idios/**"
+      - "cmd/idios-desktop/**"
       - "clients/web/src/features/agents/**"
       - "clients/web/src/features/ai-settings/**"
       - "clients/web/src/features/settings/**"
@@ -52,6 +58,10 @@ on:
       - "docs/arch/README.md"
       - "docs/testing/themes-and-notifications.md"
       - ".github/workflows/agent-platform-matrix.yml"
+      - ".github/workflows/ci.yml"
+      - "scripts/build.ps1"
+      - "scripts/install-local.ps1"
+      - "scripts/test-install-local.ps1"
   workflow_dispatch:
 
 permissions:
@@ -66,8 +76,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -77,6 +87,14 @@ jobs:
         run: node clients/web/scripts/check-theme-contract.mjs
       - name: Verify global agent workbench contract
         run: node clients/web/scripts/check-agent-workbench.mjs
+      - name: Smoke-test Windows local desktop install and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Set-Content -NoNewline -Path dist/idios.exe -Value 'IDIOS CLI test fixture'
+          Set-Content -NoNewline -Path dist/idios-desktop.exe -Value 'IDIOS Desktop test fixture'
+          ./scripts/test-install-local.ps1
 
   scheduler-notification-retry:
     name: Scheduler notification retry and durable delivery state
@@ -92,12 +110,13 @@ jobs:
       - name: Verify durable notification backoff and interrupted-delivery recovery
         run: go test ./internal/storage/sqlite -run 'TestNotificationDeliveryTransitionsAreDurableAndRetryable|TestInterruptedDesktopDeliveryBecomesRetryableAfterLeaseExpires' -count=1 -v
 
+
   web-build:
     name: Web typecheck and production build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - uses: pnpm/action-setup@v4
@@ -114,8 +133,8 @@ jobs:
     name: Workspace agent profile migration
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true

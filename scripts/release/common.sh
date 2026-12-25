@@ -3,6 +3,19 @@ set -euo pipefail
 
 IDIOS_RELEASE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
+# GitHub pull_request refs and feature branches are not release tags. Never
+# interpolate their slashes into artifact paths or Debian/RPM versions.
+idios_release_tag() {
+  local candidate="${PIPELINE_RELEASE_TAG:-${GITHUB_REF_NAME:-v${IDIOS_VERSION:-3.2.2}}}"
+  # Only semantic version tags are release versions. Pull-request refs and branch
+  # names (for example "idios-113/merge") use a stable, safe preview version.
+  if [[ "$candidate" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
+    printf '%s\n' "$candidate"
+  else
+    printf 'v0.0.0\n'
+  fi
+}
+
 idios_prepare_target() {
   local target="${1:?target required}"
   export CGO_ENABLED=1
@@ -57,7 +70,8 @@ idios_prepare_web() {
 
 idios_build_binary() {
   local target="${1:?target required}"
-  local release_tag="${PIPELINE_RELEASE_TAG:-${GITHUB_REF_NAME:-v${VERSION:-3.2.2}}}"
+  local release_tag
+  release_tag="$(idios_release_tag)"
   local version="${release_tag#v}"
   local suffix=""
   local ldflags='-s -w'
@@ -66,7 +80,7 @@ idios_build_binary() {
   (cd "$IDIOS_RELEASE_ROOT" && go build -tags=embed_web -trimpath \
     -ldflags="$ldflags -X idios/clients/cli.Version=$version -X idios/internal/updater.Version=$version" \
     -o "dist/idios${suffix}" ./cmd/idios)
-  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go build -tags=production -trimpath \
+  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go mod tidy && GOTOOLCHAIN=auto go build -tags=production -trimpath \
     -ldflags="$ldflags -X main.appVersion=$version" \
     -o "$IDIOS_RELEASE_ROOT/dist/idios-desktop${suffix}" .)
 }
@@ -77,19 +91,39 @@ idios_verify_target() {
   cd "$IDIOS_RELEASE_ROOT"
   go mod download
   idios_prepare_web
-  local unformatted
-  unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
-  if [[ -n "$unformatted" ]]; then
-    echo "Go files need gofmt:" >&2
-    printf '%s\n' "$unformatted" >&2
-    while IFS= read -r file; do
-      [[ -n "$file" ]] && gofmt -d "$file"
-    done <<< "$unformatted"
-    exit 1
+  # Enforce formatting on Go sources changed by this PR/commit. The repository
+  # currently contains older files outside gofmt; making a packaging-only change
+  # reformat every legacy file would add unrelated churn to the release branch.
+  local base_ref="${IDIOS_BASE_SHA:-HEAD^}"
+  local changed_go_files=""
+  if git rev-parse --verify "${base_ref}^{commit}" >/dev/null 2>&1; then
+    # Compare against the actual merge base, not a particular parent number.
+    # PR branches can be synchronized with main using ordinary two-parent merge
+    # commits whose first parent is the feature branch, not main.
+    changed_go_files="$(git diff --name-only --diff-filter=ACMRT "${base_ref}...HEAD" -- '*.go')"
+  else
+    changed_go_files="$(git diff-tree --no-commit-id --name-only -r HEAD -- '*.go')"
+  fi
+  if [[ -n "$changed_go_files" ]]; then
+    local unformatted
+    unformatted="$(printf '%s\n' "$changed_go_files" | while IFS= read -r file; do
+      [[ -f "$file" ]] && gofmt -l "$file"
+    done)"
+    if [[ -n "$unformatted" ]]; then
+      echo "Changed Go files need gofmt:" >&2
+      printf '%s\n' "$unformatted" >&2
+      while IFS= read -r file; do
+        [[ -n "$file" ]] && gofmt -d "$file"
+      done <<< "$unformatted"
+      exit 1
+    fi
   fi
   go test ./...
   go vet ./...
-  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go test ./...)
+  # The desktop shell is a separate Go module. Resolve its own checksum graph
+  # before running tests; the root module's go mod download does not populate
+  # the nested module's go.sum (notably the Wails v3 module checksum).
+  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go mod tidy && GOTOOLCHAIN=auto go test ./...)
   idios_build_binary "$target"
   local suffix=""
   [[ "$target" == windows-* ]] && suffix='.exe'

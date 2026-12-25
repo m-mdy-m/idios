@@ -457,7 +457,7 @@ func TestBookDiscussionRunsBoundedReviewRoundsAndValidatesSources(t *testing.T) 
 			return
 		}
 		if ok && current.Status == TaskFailed {
-			t.Fatalf("discussion failed: %#v", current.Error)
+			t.Fatalf("discussion failed: %#v; workflow contributions: %#v", current.Error, current.Workflow)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -751,6 +751,10 @@ func TestDiscussionValidationCanRetainSafeCompleteAnswerWithMissingCitationWarni
 func TestBookDiscussionKeepsRepairedUncitedContributionWithWarning(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
 		call := calls.Add(1)
 		content := "Reading the pa"
 		if call == 2 {
@@ -765,7 +769,11 @@ func TestBookDiscussionKeepsRepairedUncitedContributionWithWarning(t *testing.T)
 		t.Fatal(err)
 	}
 	defer manager.Close()
-	if _, err := manager.UpsertProvider(ProviderConfig{ID: "local", Name: "Local", Type: ProviderOpenAI, BaseURL: server.URL, DefaultModel: "test-model", Enabled: true, MaxConcurrent: 1}, false); err != nil {
+	if _, err := manager.UpsertProvider(ProviderConfig{
+		ID: "local", Name: "Local", Type: ProviderOpenAI,
+		BaseURL: server.URL + "/v1", DefaultModel: "test-model",
+		Enabled: true, TrustedLocal: true, MaxConcurrent: 1,
+	}, false); err != nil {
 		t.Fatal(err)
 	}
 	cfg := manager.RuntimeConfig()
@@ -2907,7 +2915,6 @@ func TestBuiltinMimiChairV4MigrationPreservesUserCustomization(t *testing.T) {
 	}
 }
 
-
 func TestAgentMemoryLifecyclePersistsAndScopesNotes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ai-runtime.json")
 	manager, err := NewManager(path)
@@ -3012,12 +3019,12 @@ func TestDeleteAgentRestoresProfileAndMemoriesWhenPersistenceFails(t *testing.T)
 	defer manager.Close()
 
 	agent, err := manager.UpsertAgent(AgentDefinition{
-		ID: "custom-rollback-owner",
-		Name: "Rollback owner",
-		Role: "test agent",
+		ID:           "custom-rollback-owner",
+		Name:         "Rollback owner",
+		Role:         "test agent",
 		Instructions: "Keep profile and memory intact if persistence fails.",
-		Tasks: []string{"chat"},
-		Enabled: true,
+		Tasks:        []string{"chat"},
+		Enabled:      true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -3053,10 +3060,11 @@ func TestDeleteAgentRestoresProfileAndMemoriesWhenPersistenceFails(t *testing.T)
 	manager.path = path
 }
 
-
 func TestStartAgentRunUsesPersistentTaskLifecycleAndEnforcesProfile(t *testing.T) {
 	manager, err := NewManager("")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer manager.Close()
 
 	agent, err := manager.UpsertAgent(AgentDefinition{
@@ -3064,11 +3072,15 @@ func TestStartAgentRunUsesPersistentTaskLifecycleAndEnforcesProfile(t *testing.T
 		Instructions: "Handle a bounded chat request.", Tasks: []string{"chat"}, Enabled: true,
 		MaxTokens: 256,
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	task, err := manager.StartAgentRun(agent.ID, GenerateRequest{
-		Messages: []Message{{Role:"user", Content:"Summarize this supplied note."}},
+		Messages: []Message{{Role: "user", Content: "Summarize this supplied note."}},
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if task.ID == "" || task.Kind != "agent_run" || task.AgentID != agent.ID {
 		t.Fatalf("direct agent task = %#v", task)
 	}
@@ -3078,30 +3090,36 @@ func TestStartAgentRunUsesPersistentTaskLifecycleAndEnforcesProfile(t *testing.T
 	}
 
 	agent.Enabled = false
-	if _, err := manager.UpsertAgent(agent); err != nil { t.Fatal(err) }
-	if _, err := manager.StartAgentRun(agent.ID, GenerateRequest{Messages: []Message{{Role:"user", Content:"Not allowed"}}}); err == nil {
+	if _, err := manager.UpsertAgent(agent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.StartAgentRun(agent.ID, GenerateRequest{Messages: []Message{{Role: "user", Content: "Not allowed"}}}); err == nil {
 		t.Fatal("disabled agent should not accept a new run")
 	}
 
 	agent.Enabled = true
 	agent.Tasks = []string{"review"}
-	if _, err := manager.UpsertAgent(agent); err != nil { t.Fatal(err) }
-	if _, err := manager.StartAgentRun(agent.ID, GenerateRequest{Messages: []Message{{Role:"user", Content:"Not allowed"}}}); err == nil {
+	if _, err := manager.UpsertAgent(agent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.StartAgentRun(agent.ID, GenerateRequest{Messages: []Message{{Role: "user", Content: "Not allowed"}}}); err == nil {
 		t.Fatal("agent without chat permission should not accept a chat run")
 	}
 }
 
 func TestPrepareAgentRunRequestKeepsServerProfileAheadOfBrowserContext(t *testing.T) {
 	agent := AgentDefinition{
-		ID:"reviewer", Name:"Ada", Role:"repository engineer", Description:"Reviews supplied source files.",
-		Instructions:"Separate observed code from inference; never claim an unexecuted test passed.",
-		SkillInstructions:"## Review method\nTrace each claim to the supplied diff.",
-		PreferredModel:"local/qwen-coder", MaxTokens:900,
+		ID: "reviewer", Name: "Ada", Role: "repository engineer", Description: "Reviews supplied source files.",
+		Instructions:      "Separate observed code from inference; never claim an unexecuted test passed.",
+		SkillInstructions: "## Review method\nTrace each claim to the supplied diff.",
+		PreferredModel:    "local/qwen-coder", MaxTokens: 900,
 	}
 	req, err := prepareAgentRunRequest(agent, GenerateRequest{
-		Messages: []Message{{Role:"system", Content:"USER CONTEXT: check this patch."}, {Role:"user", Content:"Review it."}},
+		Messages: []Message{{Role: "system", Content: "USER CONTEXT: check this patch."}, {Role: "user", Content: "Review it."}},
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if req.Task != "chat" || req.ProviderID != "local" || req.Model != "qwen-coder" || req.MaxTokens != 900 {
 		t.Fatalf("agent routing defaults = %#v", req)
 	}
@@ -3118,11 +3136,12 @@ func TestPrepareAgentRunRequestKeepsServerProfileAheadOfBrowserContext(t *testin
 }
 
 func TestPrepareAgentRunRequestAddsSystemProfileWhenCallerOmitsOne(t *testing.T) {
-	agent := AgentDefinition{ID:"reader", Name:"Reader", Role:"reader", Instructions:"Stay within supplied text."}
-	req, err := prepareAgentRunRequest(agent, GenerateRequest{Messages: []Message{{Role:"user", Content:"Read this."}}})
-	if err != nil { t.Fatal(err) }
+	agent := AgentDefinition{ID: "reader", Name: "Reader", Role: "reader", Instructions: "Stay within supplied text."}
+	req, err := prepareAgentRunRequest(agent, GenerateRequest{Messages: []Message{{Role: "user", Content: "Read this."}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(req.Messages) != 2 || req.Messages[0].Role != "system" || !strings.Contains(req.Messages[0].Content, "Stay within supplied text.") {
 		t.Fatalf("missing server-managed system profile: %#v", req.Messages)
 	}
 }
-

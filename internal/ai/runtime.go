@@ -64,8 +64,8 @@ type Manager struct {
 
 const (
 	maxConfiguredAgents             = 256
-	maxAgentMemories                 = 500
-	maxAgentMemoryRunes              = 4000
+	maxAgentMemories                = 500
+	maxAgentMemoryRunes             = 4000
 	maxPreviousDiscussionTurns      = 40
 	maxPreviousDiscussionTurnBytes  = 5000
 	maxPreviousDiscussionTotalBytes = 48000
@@ -1899,12 +1899,12 @@ func (m *Manager) appendTaskEventLocked(task Task, eventType, message string, at
 		prefix = "agent:" + task.AgentID
 	}
 	event := TaskEvent{
-		ID: fmt.Sprintf("%s:%d:%d", prefix, at.UnixNano(), len(m.state.TaskEvents)),
-		TaskID: task.ID,
-		AgentID: task.AgentID,
-		Type: eventType,
-		Status: task.Status,
-		Message: message,
+		ID:        fmt.Sprintf("%s:%d:%d", prefix, at.UnixNano(), len(m.state.TaskEvents)),
+		TaskID:    task.ID,
+		AgentID:   task.AgentID,
+		Type:      eventType,
+		Status:    task.Status,
+		Message:   message,
 		CreatedAt: at.UTC(),
 	}
 	m.state.TaskEvents = append(m.state.TaskEvents, event)
@@ -2682,6 +2682,11 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 						// citation and hard-response rules here let a repaired answer repeat
 						// a peer verbatim and still be persisted as completed.
 						repairedProblem := validateDiscussionContribution(repaired.Content, allowedSources, req.Context, priorTurns, agent.ID, finalTurn)
+						// A repaired answer may be retained when missing citation is its only
+						// remaining defect. All other evidence, safety, and peer checks still apply.
+						if repairedProblem == missingCitationProblem {
+							repairedProblem = validateDiscussionContributionWithoutCitationRequirement(repaired.Content, allowedSources, req.Context, priorTurns, agent.ID, finalTurn)
+						}
 						if repairedProblem == "" {
 							response = repaired
 						} else {
@@ -2826,7 +2831,31 @@ func (m *Manager) runDiscussion(ctx context.Context, req DiscussionRequest, task
 		if ctx.Err() != nil {
 			return result, ctx.Err()
 		}
-		return result, &Error{Code: "provider_unavailable", Message: "Every discussion agent failed. Check provider health and assigned models."}
+		// Preserve per-agent failure causes in a bounded summary. This gives
+		// callers a useful diagnostic without exposing raw provider payloads,
+		// request headers, or credentials.
+		failures := make([]string, 0, len(result.Contributions))
+		seenFailures := make(map[string]bool)
+		for _, contribution := range result.Contributions {
+			if contribution.Status != "failed" || contribution.Error == nil {
+				continue
+			}
+			key := contribution.AgentID + ":" + contribution.Error.Code + ":" + contribution.Error.Message
+			if seenFailures[key] {
+				continue
+			}
+			seenFailures[key] = true
+			detail := compactDiscussionExcerpt(contribution.Error.Message, 180)
+			if detail == "" {
+				detail = "No safe diagnostic message was provided."
+			}
+			failures = append(failures, fmt.Sprintf("%s [%s]: %s", contribution.AgentName, contribution.Error.Code, detail))
+		}
+		message := "Every discussion agent failed. Check provider health and assigned models."
+		if len(failures) > 0 {
+			message += " Turn failures: " + strings.Join(failures, "; ")
+		}
+		return result, &Error{Code: "provider_unavailable", Message: message}
 	}
 	if ctx.Err() != nil {
 		return result, ctx.Err()
@@ -2898,7 +2927,7 @@ func discussionReviewMessages(messages []Message, agent AgentDefinition, round i
 			name, compactDiscussionExcerpt(target.Content, 300), "Regarding "+name+"'s point,")
 	}
 	if agent.ID == "evidence-auditor" && !finalTurn {
-		review.WriteString("\nEVIDENCE AUDIT DELIVERABLE: Examine the named peer's one specific factual or interpretive claim against the supplied source. State whether the source directly supports it, supports only part of it, or does not establish it. Identify one concrete evidence boundary or citation gap. Add a new audit finding rather than repeating the Reader's summary, MIMI's Chair wording, or another specialist's conclusion. Do not quote more than one short phrase from the peer. If the source cannot decide the claim, say exactly what remains unproven.")
+		review.WriteString("\nREQUIRED EVIDENCE AUDIT — EVIDENCE AUDIT DELIVERABLE: Examine the named peer's one specific factual or interpretive claim against the supplied source. State whether the source directly supports it, supports only part of it, or does not establish it. Identify one concrete evidence boundary or citation gap. Add a new audit finding rather than repeating the Reader's summary, MIMI's Chair wording, or another specialist's conclusion. Do not quote more than one short phrase from the peer. If the source cannot decide the claim, say exactly what remains unproven.")
 	}
 	if !finalTurn && agent.ID != "discussion-chair" && len(previous) > 0 && previous[len(previous)-1].AgentID == "discussion-chair" {
 		review.WriteString("\nCHAIR-REVIEW RULE: MIMI's prior Chair turn is a conclusion to verify, not wording to echo. Independently test one concrete claim or qualification against the supplied source and earlier peer reasoning. Add your own role-specific point, or state that no additional supported point is available.")
