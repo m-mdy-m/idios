@@ -124,7 +124,7 @@ async function resolveMimiModelRoute(): Promise<{ provider_id: string; model: st
 
   // Resolve the explicitly configured chat route first, followed by the general
   // default-model provider. This keeps the common path to one catalogue refresh.
-  const preferredProviderOrder = new Map(
+  const preferredProviderOrder = new Map<string, number>(
     routeRefs.map((routeRef, index) => [routeRef.slice(0, routeRef.indexOf('/')), index]),
   );
   const orderedProviders = [...providers].sort((a, b) => {
