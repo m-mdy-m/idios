@@ -3225,6 +3225,9 @@ func TestRequiredPeerAttributionAddsTransparentRuntimeTargetWithoutRewritingArgu
 		Content: "Chapters IV–VIII are not peripheral; the author calls them an important test. [source:rawls-page-21]",
 	}}
 	content := "The current point connects the chapters' stated importance with the reader's freedom to choose which problem to approach first. [source:rawls-page-21]"
+	if problem := discussionPeerResponseProblem(content, previous, "concept-connector", false); problem == "" {
+		t.Fatal("generic use of the word reader incorrectly satisfied participant attribution")
+	}
 	got := ensureRequiredPeerAttribution(content, previous, "concept-connector", false)
 	if !strings.HasPrefix(got, content) {
 		t.Fatalf("runtime peer annotation rewrote the model's original contribution: %q", got)
