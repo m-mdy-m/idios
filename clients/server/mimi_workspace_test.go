@@ -325,6 +325,53 @@ func TestMimiWorkspaceBrokerTokenIsSessionAndGrantScoped(t *testing.T) {
 	}
 }
 
+func TestMimiWorkspaceBrokerCanRevokeOneSessionWithoutAffectingOthers(t *testing.T) {
+	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	rootPath := filepath.Join(t.TempDir(), "workspace")
+	if err := os.Mkdir(rootPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rootPath, "README.md"), []byte("readable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{cfg: config.DefaultAppConfig()}
+	defer s.closeMimiWorkspace()
+	body, _ := json.Marshal(map[string]any{"path": rootPath, "confirm_read": true})
+	created := httptest.NewRecorder()
+	s.configureMimiWorkspace(created, httptest.NewRequest(http.MethodPost, "/api/mimi/workspace", bytes.NewReader(body)))
+	if created.Code != http.StatusOK {
+		t.Fatalf("configure status = %d, body = %s", created.Code, created.Body.String())
+	}
+	first, err := s.createMimiWorkspaceBrokerSession("session-to-revoke")
+	if err != nil { t.Fatal(err) }
+	second, err := s.createMimiWorkspaceBrokerSession("session-to-keep")
+	if err != nil { t.Fatal(err) }
+
+	revoke := httptest.NewRequest(http.MethodDelete, "/api/mimi/broker/session-to-revoke", nil)
+	revoke.Header.Set("Authorization", "Bearer "+first.Token)
+	response := httptest.NewRecorder()
+	s.revokeMimiBrokerSession(response, revoke)
+	if response.Code != http.StatusOK {
+		t.Fatalf("single-session revoke status = %d, body = %s", response.Code, response.Body.String())
+	}
+
+	revokedRead := httptest.NewRequest(http.MethodGet, "/api/mimi/broker/session-to-revoke/file?path=README.md", nil)
+	revokedRead.Header.Set("Authorization", "Bearer "+first.Token)
+	response = httptest.NewRecorder()
+	s.mimiBrokerFile(response, revokedRead)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked session status = %d, want 401", response.Code)
+	}
+
+	keptRead := httptest.NewRequest(http.MethodGet, "/api/mimi/broker/session-to-keep/file?path=README.md", nil)
+	keptRead.Header.Set("Authorization", "Bearer "+second.Token)
+	response = httptest.NewRecorder()
+	s.mimiBrokerFile(response, keptRead)
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte("readable")) {
+		t.Fatalf("other session was affected by revoke: status = %d, body = %s", response.Code, response.Body.String())
+	}
+}
+
 func TestMimiWorkspaceBrokerRejectsExpiredAndCrossSessionTokens(t *testing.T) {
 	s := &Server{cfg: config.DefaultAppConfig()}
 	s.mimiBrokerSessions = map[string]mimiWorkspaceBrokerSession{
