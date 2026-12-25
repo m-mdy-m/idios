@@ -66,6 +66,9 @@ idios_build_binary() {
   (cd "$IDIOS_RELEASE_ROOT" && go build -tags=embed_web -trimpath \
     -ldflags="$ldflags -X idios/clients/cli.Version=$version -X idios/internal/updater.Version=$version" \
     -o "dist/idios${suffix}" ./cmd/idios)
+  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go build -tags=production -trimpath \
+    -ldflags="$ldflags -X main.appVersion=$version" \
+    -o "$IDIOS_RELEASE_ROOT/dist/idios-desktop${suffix}" .)
 }
 
 idios_verify_target() {
@@ -79,10 +82,14 @@ idios_verify_target() {
   if [[ -n "$unformatted" ]]; then
     echo "Go files need gofmt:" >&2
     printf '%s\n' "$unformatted" >&2
+    while IFS= read -r file; do
+      [[ -n "$file" ]] && gofmt -d "$file"
+    done <<< "$unformatted"
     exit 1
   fi
   go test ./...
   go vet ./...
+  (cd "$IDIOS_RELEASE_ROOT/cmd/idios-desktop" && GOTOOLCHAIN=auto go test ./...)
   idios_build_binary "$target"
   local suffix=""
   [[ "$target" == windows-* ]] && suffix='.exe'

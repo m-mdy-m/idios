@@ -9,7 +9,7 @@ import (
 )
 
 const shelfBookSelect = `SELECT b.id,b.title,b.summary,b.directory_name,b.readme_file,b.pdf_file,b.available,
- b.reading_status,b.current_page,b.total_pages,COALESCE(b.repository_id,'') AS repository_id,
+ b.reading_status,b.current_page,b.total_pages,b.managed,COALESCE(b.repository_id,'') AS repository_id,
  COALESCE(r.name,'') AS repository_name,b.created_at,b.updated_at
  FROM shelf_books b LEFT JOIN repositories r ON r.id=b.repository_id`
 
@@ -17,7 +17,7 @@ func shelfBookFrom(r Row) domain.ShelfBook {
 	return domain.ShelfBook{
 		ID: str(r, "id"), Title: str(r, "title"), Summary: str(r, "summary"),
 		DirectoryName: str(r, "directory_name"), ReadmeFile: str(r, "readme_file"), PDFFile: str(r, "pdf_file"),
-		Available: boolRow(r, "available"), ReadingStatus: str(r, "reading_status"),
+		Available: boolRow(r, "available"), Managed: boolRow(r, "managed"), ReadingStatus: str(r, "reading_status"),
 		CurrentPage: int(i64(r["current_page"])), TotalPages: int(i64(r["total_pages"])),
 		RepositoryID: str(r, "repository_id"), RepositoryName: str(r, "repository_name"),
 		CreatedAt: parseTime(r["created_at"]), UpdatedAt: parseTime(r["updated_at"]), Tags: []string{},
@@ -67,11 +67,37 @@ func (s *Store) GetShelfBook(ctx context.Context, id string) (domain.ShelfBook, 
 	return book, nil
 }
 
+ 
+// CreateImportedShelfBook registers a PDF stored in IDIOS-managed storage.
+func (s *Store) CreateImportedShelfBook(ctx context.Context, book domain.ShelfBook) (domain.ShelfBook, error) {
+	stamp := nowText()
+	_, err := s.p().changes(ctx, `INSERT INTO shelf_books(
+ id,title,summary,directory_name,readme_file,pdf_file,available,managed,reading_status,current_page,total_pages,last_scanned_at,created_at,updated_at
+) VALUES(?,?,?, ?, '', ?,1,1,'unread',0,0,?,?,?)`,
+		book.ID, book.Title, book.Summary, book.DirectoryName, book.PDFFile, stamp, stamp, stamp)
+	if err != nil {
+		return domain.ShelfBook{}, fmt.Errorf("create imported Shelf book: %w", err)
+	}
+	return s.GetShelfBook(ctx, book.ID)
+}
+
+// SetShelfBookReadme records the optional README owned by an imported book.
+func (s *Store) SetShelfBookReadme(ctx context.Context, bookID, filename string) error {
+	changed, err := s.p().changes(ctx, `UPDATE shelf_books SET readme_file=?,updated_at=? WHERE id=? AND managed=1`, filename, nowText(), bookID)
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		return fmt.Errorf("%w: managed Shelf book %q", domain.ErrNotFound, bookID)
+	}
+	return nil
+}
+
 // SyncShelfBooks marks previously indexed directories unavailable, then upserts the current scan.
 // It deliberately preserves tags, reading progress, questions and repository links.
 func (s *Store) SyncShelfBooks(ctx context.Context, books []domain.ShelfBook) error {
 	return s.run(ctx, func(p provider) error {
-		if _, err := p.changes(ctx, `UPDATE shelf_books SET available=0,updated_at=? WHERE available<>0`, nowText()); err != nil {
+		if _, err := p.changes(ctx, `UPDATE shelf_books SET available=0,updated_at=? WHERE managed=0 AND available<>0`, nowText()); err != nil {
 			return err
 		}
 		for _, book := range books {
@@ -79,7 +105,8 @@ func (s *Store) SyncShelfBooks(ctx context.Context, books []domain.ShelfBook) er
 			if _, err := p.changes(ctx, `INSERT INTO shelf_books(id,title,summary,directory_name,readme_file,pdf_file,available,reading_status,current_page,total_pages,last_scanned_at,created_at,updated_at)
 VALUES(?,?,?,?,?,?,1,'unread',0,0,?,?,?)
 ON CONFLICT(id) DO UPDATE SET title=excluded.title,summary=excluded.summary,directory_name=excluded.directory_name,
- readme_file=excluded.readme_file,pdf_file=excluded.pdf_file,available=1,last_scanned_at=excluded.last_scanned_at,updated_at=excluded.updated_at`,
+ readme_file=excluded.readme_file,pdf_file=excluded.pdf_file,available=1,last_scanned_at=excluded.last_scanned_at,updated_at=excluded.updated_at
+ WHERE shelf_books.managed=0`,
 				book.ID, book.Title, book.Summary, book.DirectoryName, book.ReadmeFile, book.PDFFile, stamp, stamp, stamp); err != nil {
 				return err
 			}

@@ -31,18 +31,21 @@ $ServerStarted = $false
 try {
     Expand-Archive -LiteralPath $Zip.FullName -DestinationPath $Portable -Force
     Assert-Condition (Test-Path (Join-Path $Portable 'idios.exe')) 'portable ZIP is missing idios.exe.'
+    Assert-Condition (Test-Path (Join-Path $Portable 'idios-desktop.exe')) 'portable ZIP is missing idios-desktop.exe.'
     Assert-Condition (Test-Path (Join-Path $Portable 'launch-idios.vbs')) 'portable ZIP is missing launch-idios.vbs.'
     Assert-Condition (Test-Path (Join-Path $Portable 'idios.ico')) 'portable ZIP is missing idios.ico.'
     $VbsText = Get-Content -LiteralPath (Join-Path $Portable 'launch-idios.vbs') -Raw
-    Assert-Condition ($VbsText.Contains(' serve --open')) 'VBS launcher does not invoke idios.exe serve --open.'
+    Assert-Condition ($VbsText.Contains('idios-desktop.exe')) 'VBS launcher does not invoke idios-desktop.exe.'
 
     $InstallArguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $InstallDir + '"'
     $SetupProcess = Start-Process -FilePath $Setup.FullName -ArgumentList $InstallArguments -Wait -PassThru
     Assert-Condition ($SetupProcess.ExitCode -eq 0) "Inno Setup returned exit code $($SetupProcess.ExitCode)."
     $Cli = Join-Path $InstallDir 'idios.exe'
+    $DesktopApp = Join-Path $InstallDir 'idios-desktop.exe'
     $Launcher = Join-Path $InstallDir 'launch-idios.vbs'
     $Icon = Join-Path $InstallDir 'idios.ico'
     Assert-Condition (Test-Path $Cli) 'installed package is missing idios.exe.'
+    Assert-Condition (Test-Path $DesktopApp) 'installed package is missing idios-desktop.exe.'
     Assert-Condition (Test-Path $Launcher) 'installed package is missing launch-idios.vbs.'
     Assert-Condition (Test-Path $Icon) 'installed package is missing idios.ico.'
 
@@ -91,8 +94,9 @@ func main() {
     $env:IDIOS_BROWSER_TEST_LOG = $BrowserLog
     $env:PATH = "$ShimDir;$env:PATH"
 
-    # Run the real .lnk through the Windows shell, not just the VBS payload.
-    Start-Process -FilePath $DesktopLink
+    # The hosted runner is headless. Check the real shortcut and VBS target above,
+    # then exercise CLI/browser fallback separately from the native GUI process.
+    Start-Process -FilePath $Cli -ArgumentList "serve --open --addr 127.0.0.1:$Port --db `"$env:IDIOS_DB`"" | Out-Null
     Assert-Condition (Wait-ForHealth $BaseUrl) "server did not become healthy at $BaseUrl."
     $ServerStarted = $true
 
@@ -108,8 +112,8 @@ func main() {
     $BrowserArgs = Get-Content -LiteralPath $BrowserLog -Raw
     Assert-Condition ($BrowserArgs.Contains('url.dll,FileProtocolHandler')) 'Windows browser handler arguments were not preserved.'
 
-    # Clicking the shortcut again must open a second tab while reusing the first server.
-    Start-Process -FilePath $DesktopLink
+    # Re-running the CLI/browser fallback must reuse the existing server.
+    & $Cli serve --open --addr "127.0.0.1:$Port" --db $env:IDIOS_DB | Out-Null
     $SecondOpen = $false
     for ($i = 0; $i -lt 50; $i++) {
         $Calls = if (Test-Path $BrowserLog) { (Get-Content -LiteralPath $BrowserLog | Where-Object { $_ -match [regex]::Escape($BaseUrl) }).Count } else { 0 }
@@ -120,7 +124,7 @@ func main() {
 
     & $Cli server stop | Out-Null
     $ServerStarted = $false
-    Write-Host "PASS [$TargetId] downloaded ZIP and Setup.exe, installed desktop shortcut, VBS launcher, server startup and browser URL"
+    Write-Host "PASS [$TargetId] ZIP and Setup.exe contain the native shell; shortcut points to WScript/VBS; CLI browser fallback and server reuse pass"
 }
 finally {
     if ($ServerStarted) {

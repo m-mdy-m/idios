@@ -21,7 +21,9 @@ IDIOS is a local workspace for learning and development. You can use it from the
 | Connect GitHub, GitLab, and SourceForge repositories | [Connected Repository Hub](user/repository-hub.md) |
 | Add books, filter your library, and read PDFs | [Shelf guide](user/shelf.md) |
 | Add AI providers and refresh one provider's models | [AI guide](user/ai.md) |
+| Configure agents, assign skills, and keep local agent memories | [Agents workspace](user/agents.md) |
 | Create plans, reminders, and scheduled jobs | [Plans and jobs](user/plans-and-jobs.md) |
+| Use the native desktop window, tray, and resident service | [Resident service](user/daemon.md) |
 | Change settings and back up your data | [Settings and data](user/settings-and-data.md) |
 | Use IDIOS from a terminal | [CLI guide](user/cli.md) |
 | Fix a common setup or runtime problem | [Troubleshooting](user/troubleshooting.md) |
@@ -33,6 +35,7 @@ IDIOS is a local workspace for learning and development. You can use it from the
 | Set up the source tree | [Developer guide](develop/README.md) |
 | Build and run IDIOS | [Build and run](develop/build-and-run.md) |
 | Run the tests and understand the checks | [Testing](develop/testing.md) |
+| Validate Shelf Reader behavior in a real browser | [Shelf Reader validation](develop/shelf-reader-validation.md) |
 | Add a feature without coupling unrelated modules | [Adding a feature](develop/adding-a-feature.md) |
 | Work on the Web client | [Web development](develop/web.md) |
 | Work on Go services and HTTP handlers | [Backend development](develop/backend.md) |
@@ -48,11 +51,13 @@ IDIOS is a local workspace for learning and development. You can use it from the
 - [Service boundaries](arch/service-boundaries.md)
 - [Storage model](arch/storage.md)
 - [AI and Shelf design](arch/ai-and-shelf.md)
+- [Global agent platform](arch/agent-platform.md)
 - [HTTP API](arch/http-api.md)
 - [CLI reference](reference/cli.md)
 - [Configuration reference](reference/configuration.md)
 - [Routes reference](reference/routes.md)
 - [AI provider refresh contract](reference/provider-refresh.md)
+- [Theme and cross-platform notification verification](testing/themes-and-notifications.md)
 
 ## Documentation rules
 

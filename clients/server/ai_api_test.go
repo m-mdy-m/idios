@@ -5,11 +5,15 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"time"
+	"context"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"idios/internal/ai"
+	"idios/internal/storage/sqlite"
 )
 
 func TestAIRuntimeStatusAndProviderSecretsStayPrivate(t *testing.T) {
@@ -317,5 +321,188 @@ func TestAIChatStreamDeliversProviderTranslationDeltas(t *testing.T) {
 		if !strings.Contains(stream, expected) {
 			t.Fatalf("stream does not contain %q: %s", expected, stream)
 		}
+	}
+}
+
+
+func TestAIAgentMemoryEndpointsCreateListUpdateAndDelete(t *testing.T) {
+	server := &Server{}
+	defer server.closeAIRuntime()
+	defer server.closeAIWorkspaceStore()
+
+	input := `{"agent_id":"reader","content":"Preserve source evidence and separate it from inference."}`
+	created := httptest.NewRecorder()
+	server.createAIAgentMemory(created, httptest.NewRequest(http.MethodPost, "/api/ai/agent-memories", strings.NewReader(input)))
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create memory status = %d, want %d: %s", created.Code, http.StatusCreated, created.Body.String())
+	}
+	var memory ai.AgentMemory
+	if err := json.Unmarshal(created.Body.Bytes(), &memory); err != nil {
+		t.Fatal(err)
+	}
+	if memory.ID == "" || memory.AgentID != "reader" || memory.Content == "" {
+		t.Fatalf("unexpected created memory: %#v", memory)
+	}
+
+	listed := httptest.NewRecorder()
+	server.listAIAgentMemories(listed, httptest.NewRequest(http.MethodGet, "/api/ai/agent-memories?agent_id=reader", nil))
+	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), memory.ID) {
+		t.Fatalf("list memory status/body = %d %s", listed.Code, listed.Body.String())
+	}
+
+	updated := httptest.NewRecorder()
+	updateRequest := httptest.NewRequest(http.MethodPut, "/api/ai/agent-memories/"+memory.ID, strings.NewReader(`{"content":"Revised memory note."}`))
+	updateRequest.SetPathValue("id", memory.ID)
+	server.updateAIAgentMemory(updated, updateRequest)
+	if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), "Revised memory note.") {
+		t.Fatalf("update memory status/body = %d %s", updated.Code, updated.Body.String())
+	}
+
+	deleted := httptest.NewRecorder()
+	deleteRequest := httptest.NewRequest(http.MethodDelete, "/api/ai/agent-memories/"+memory.ID, nil)
+	deleteRequest.SetPathValue("id", memory.ID)
+	server.deleteAIAgentMemory(deleted, deleteRequest)
+	if deleted.Code != http.StatusOK || !strings.Contains(deleted.Body.String(), `"deleted":true`) {
+		t.Fatalf("delete memory status/body = %d %s", deleted.Code, deleted.Body.String())
+	}
+}
+
+
+func TestAIAgentConversationEndpointsPersistCRUD(t *testing.T) {
+	server := &Server{}
+	defer server.closeAIRuntime()
+	defer server.closeAIWorkspaceStore()
+
+	createdAt := time.Date(2026, 12, 25, 8, 0, 0, 0, time.UTC)
+	input, err := json.Marshal(map[string]any{
+		"id": "conversation-http-test",
+		"agent_id": "reader",
+		"title": "Evidence and inference",
+		"scope": "books",
+		"created_at": createdAt,
+		"messages": []map[string]string{
+			{"id":"message-user","role":"user","content":"Explain this passage.","created_at":createdAt.Format(time.RFC3339Nano)},
+			{"id":"message-assistant","role":"assistant","content":"It separates evidence from inference.","created_at":createdAt.Format(time.RFC3339Nano)},
+		},
+	})
+	if err != nil { t.Fatal(err) }
+
+	saved := httptest.NewRecorder()
+	server.saveAIAgentConversation(saved, httptest.NewRequest(http.MethodPut, "/api/ai/agent-conversations", strings.NewReader(string(input))))
+	if saved.Code != http.StatusOK {
+		t.Fatalf("save conversation status = %d: %s", saved.Code, saved.Body.String())
+	}
+	var conversation sqlite.AIConversation
+	if err := json.Unmarshal(saved.Body.Bytes(), &conversation); err != nil { t.Fatal(err) }
+	if conversation.ID != "conversation-http-test" || conversation.AgentID != "reader" || len(conversation.Messages) != 2 {
+		t.Fatalf("unexpected saved conversation: %#v", conversation)
+	}
+
+	listed := httptest.NewRecorder()
+	server.listAIAgentConversations(listed, httptest.NewRequest(http.MethodGet, "/api/ai/agent-conversations?agent_id=reader", nil))
+	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), conversation.ID) {
+		t.Fatalf("list conversation status/body = %d %s", listed.Code, listed.Body.String())
+	}
+
+	conversation.Title = "Updated thread"
+	updatedBody, _ := json.Marshal(conversation)
+	updated := httptest.NewRecorder()
+	server.saveAIAgentConversation(updated, httptest.NewRequest(http.MethodPut, "/api/ai/agent-conversations", strings.NewReader(string(updatedBody))))
+	if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), "Updated thread") {
+		t.Fatalf("update conversation status/body = %d %s", updated.Code, updated.Body.String())
+	}
+
+	deleted := httptest.NewRecorder()
+	deleteRequest := httptest.NewRequest(http.MethodDelete, "/api/ai/agent-conversations/"+conversation.ID+"?agent_id=reader", nil)
+	deleteRequest.SetPathValue("id", conversation.ID)
+	server.deleteAIAgentConversation(deleted, deleteRequest)
+	if deleted.Code != http.StatusOK || !strings.Contains(deleted.Body.String(), `"deleted":true`) {
+		t.Fatalf("delete conversation status/body = %d %s", deleted.Code, deleted.Body.String())
+	}
+}
+
+func TestAgentMemoryMigratesFromRuntimeJSONIntoWorkspaceSQLite(t *testing.T) {
+	root := t.TempDir()
+	options := Options{
+		ConfigPath: filepath.Join(root, "config.json"),
+		DBPath: filepath.Join(root, "idios.db"),
+	}
+	first := &Server{opts: options}
+	manager, err := first.aiManager()
+	if err != nil { t.Fatal(err) }
+	legacy, err := manager.CreateAgentMemory("reader", "A legacy note to migrate exactly once.")
+	if err != nil { t.Fatal(err) }
+
+	store, err := first.aiWorkspaceStore()
+	if err != nil { t.Fatal(err) }
+	items, err := store.ListAIAgentMemories(context.Background(), "reader")
+	if err != nil { t.Fatal(err) }
+	if len(items) != 1 || items[0].ID != legacy.ID {
+		t.Fatalf("migrated memory = %#v, want legacy record %#v", items, legacy)
+	}
+	if remaining := manager.AgentMemories(""); len(remaining) != 0 {
+		t.Fatalf("legacy runtime JSON memory was not cleared after import: %#v", remaining)
+	}
+	if err := store.Close(); err != nil { t.Fatal(err) }
+	first.aiStore = nil
+	manager.Close()
+	first.aiRuntime = nil
+
+	second := &Server{opts: options}
+	defer second.closeAIRuntime()
+	defer second.closeAIWorkspaceStore()
+	reloaded, err := second.aiWorkspaceStore()
+	if err != nil { t.Fatal(err) }
+	persisted, err := reloaded.ListAIAgentMemories(context.Background(), "reader")
+	if err != nil { t.Fatal(err) }
+	if len(persisted) != 1 || persisted[0].Content != legacy.Content {
+		t.Fatalf("memory after server restart = %#v", persisted)
+	}
+}
+
+func TestAIAgentChatRunEndpointsCreateAndReadPersistentTask(t *testing.T) {
+	server := &Server{}
+	defer server.closeAIRuntime()
+
+	manager, err := server.aiManager()
+	if err != nil { t.Fatal(err) }
+	agent, err := manager.UpsertAgent(ai.AgentDefinition{
+		ID:"custom-http-runner", Name:"HTTP runner", Role:"test runner",
+		Instructions:"Respond to the supplied question.", Tasks:[]string{"chat"}, Enabled:true,
+	})
+	if err != nil { t.Fatal(err) }
+
+	body, _ := json.Marshal(map[string]any{
+		"agent_id":agent.ID,
+		"request":map[string]any{
+			"task":"chat",
+			"messages":[]map[string]string{{"role":"user","content":"Summarize this supplied note."}},
+			"max_tokens":128,
+		},
+	})
+	created := httptest.NewRecorder()
+	server.startAIAgentChatRun(created, httptest.NewRequest(http.MethodPost, "/api/ai/agents/runs/chat", strings.NewReader(string(body))))
+	if created.Code != http.StatusAccepted {
+		t.Fatalf("create agent run status = %d: %s", created.Code, created.Body.String())
+	}
+	var task ai.Task
+	if err := json.Unmarshal(created.Body.Bytes(), &task); err != nil { t.Fatal(err) }
+	if task.ID == "" || task.Kind != "agent_run" || task.AgentID != agent.ID {
+		t.Fatalf("created task = %#v", task)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/ai/agents/runs/"+task.ID, nil)
+	request.SetPathValue("id", task.ID)
+	read := httptest.NewRecorder()
+	server.getAIAgentRun(read, request)
+	if read.Code != http.StatusOK || !strings.Contains(read.Body.String(), task.ID) {
+		t.Fatalf("read agent run status/body = %d %s", read.Code, read.Body.String())
+	}
+
+	listRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/runs?agent_id="+agent.ID, nil)
+	listed := httptest.NewRecorder()
+	server.listAIAgentRuns(listed, listRequest)
+	if listed.Code != http.StatusOK || !strings.Contains(listed.Body.String(), task.ID) {
+		t.Fatalf("list agent runs status/body = %d %s", listed.Code, listed.Body.String())
 	}
 }

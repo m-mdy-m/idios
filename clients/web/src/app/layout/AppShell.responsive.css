@@ -1,0 +1,49 @@
+.unix-workspace {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --page-gutter: clamp(16px, 2.2vw, 36px);
+  --page-content-max: 1680px;
+  box-sizing: border-box;
+  min-width: 0;
+  overflow-x: clip;
+}
+.unix-workspace *, .unix-workspace *::before, .unix-workspace *::after { box-sizing: inherit; }
+.unix-main-column, .unix-topbar, .unix-page-content, .unix-footer { min-width: 0; }
+.unix-page-content {
+  width: 100%;
+  max-width: var(--page-content-max);
+  padding: clamp(20px, 2.1vw, 34px) var(--page-gutter) clamp(32px, 3vw, 48px);
+}
+.unix-workspace :where(.page-stack, .page-heading, .panel, .tile, .card, .table-wrap, .table-container) { min-width: 0; }
+.unix-workspace :where(.panel, .tile, .card) { max-width: 100%; }
+.unix-workspace :where(input, textarea, select, button) { max-width: 100%; }
+.unix-workspace :where(textarea) { min-width: 0; }
+.unix-workspace :where(.table-wrap, .table-container) { max-width: 100%; overflow-x: auto; }
+.unix-workspace :where(.page-description, .panel p, .card p) { overflow-wrap: anywhere; }
+.unix-workspace :where(.page-heading > div, .page-heading > section) { min-width: 0; }
+@media (max-width: 1024px) {
+  .unix-workspace { --page-gutter: clamp(15px, 2vw, 22px); }
+  .unix-page-content { padding-top: 22px; padding-bottom: 34px; }
+}
+@media (max-width: 760px) {
+  .unix-workspace { --page-gutter: 13px; }
+  .unix-page-content { padding: 18px var(--page-gutter) 28px; }
+  .unix-workspace .page-stack { gap: 14px; }
+  .unix-workspace .page-heading { gap: 12px; padding-bottom: 14px; }
+  .unix-footer { flex-wrap: wrap; row-gap: 6px; }
+  .unix-workspace :where(.toolbar, .page-actions, .panel-header) { flex-wrap: wrap; }
+}
+@media (max-width: 480px) {
+  .unix-workspace { --page-gutter: 10px; }
+  .unix-page-content { padding-top: 15px; padding-bottom: 24px; }
+  .unix-topbar { padding-right: max(10px, env(safe-area-inset-right)); padding-left: max(10px, env(safe-area-inset-left)); }
+  .unix-workspace .page-stack { gap: 12px; }
+  .unix-workspace .panel { border-radius: 5px; }
+  .unix-footer { align-items: flex-start; flex-direction: column; }
+  .unix-workspace :where(.page-actions, .toolbar-actions) { width: 100%; }
+  .unix-workspace :where(.page-actions > button, .toolbar-actions > button) { flex: 1 1 auto; }
+}

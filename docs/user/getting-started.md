@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/m-mdy-m/idios/main/scripts/install.
 irm https://raw.githubusercontent.com/m-mdy-m/idios/main/scripts/install.ps1 | iex
 ```
 
-The installer checks the downloaded archive against its SHA-256 checksum before replacing the executable. It also installs a native launcher: a desktop/menu shortcut on Linux and Windows, and `IDIOS.app` on macOS.
+The installer checks the downloaded archive against its SHA-256 checksum before replacing the executable. It also installs the native IDIOS Desktop application: a desktop/menu shortcut on Linux and Windows, and `IDIOS.app` on macOS. The desktop app uses the operating-system WebView and tray and connects to the existing local Go service.
 
 ## 2. Open IDIOS
 
@@ -30,9 +30,9 @@ Open a terminal and run:
 idios serve --open
 ```
 
-The local service starts and your browser opens at `http://127.0.0.1:43170` by default. You can also double-click the IDIOS desktop shortcut (or `IDIOS.app` on macOS) to do the same without a terminal.
+The native IDIOS Desktop application opens a window and tray icon, then starts or attaches to the existing local service at `http://127.0.0.1:43170`. Closing the window hides it to the tray; **Quit Desktop** leaves the service running. Use `idios serve --open` when you explicitly want the browser interface.
 
-To print the address without opening a browser:
+To start the service without opening a browser or desktop window:
 
 ```sh
 idios serve --open --no-open

@@ -8,10 +8,22 @@ description: Local-first work tracker with CLI and embedded Web workspace.
 vendor: IDIOS
 homepage: https://github.com/m-mdy-m/idios
 license: MPL-2.0
+depends:
+  - libgtk-4-1
+  - libwebkitgtk-6.0-4
+overrides:
+  rpm:
+    depends:
+      - gtk4
+      - webkitgtk6.0
 
 contents:
   - src: dist/idios
     dst: /usr/bin/idios
+    file_info:
+      mode: 0755
+  - src: dist/idios-desktop
+    dst: /usr/bin/idios-desktop
     file_info:
       mode: 0755
   - src: README.md

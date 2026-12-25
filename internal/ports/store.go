@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"io"
 	"idios/internal/domain"
 	"time"
 )
@@ -25,6 +26,8 @@ type RepositoryStore interface {
 	SetRepositorySetting(context.Context, string, string, string) error
 	GetRepositorySettings(context.Context, string) ([]domain.RepositorySetting, error)
 	ListRepositoryFiles(context.Context, string) ([]domain.RepositoryFile, error)
+	ListRepositoryFileMetadata(context.Context, string) ([]domain.RepositoryFileMetadata, error)
+	GetRepositoryFile(context.Context, string, string) (domain.RepositoryFile, error)
 	SaveRepositoryFile(context.Context, string, string, string) (domain.RepositoryFile, error)
 	DeleteRepositoryFile(context.Context, string, string) error
 	ListRepositoryTags(context.Context, string) ([]domain.RepositoryTag, error)
@@ -164,12 +167,18 @@ type PlanStore interface {
 	DeletePlan(context.Context, string) error
 	AddPlanTask(context.Context, string, string) (domain.PlanTask, error)
 	SetPlanTaskDone(context.Context, string, string, bool) (domain.PlanTask, error)
-	CreatePlanReminderNotification(context.Context, string, string, string, string, time.Time) (bool, error)
+	CreatePlanReminderNotification(context.Context, string, string, string, string, time.Time) (domain.Notification, bool, error)
 }
 
 type NotificationStore interface {
 	ListNotifications(context.Context, int) ([]domain.Notification, error)
 	CreateNotification(context.Context, string, string, string) (domain.Notification, error)
+	QueueDesktopNotification(context.Context, string, string) error
+	ListDesktopNotificationsPending(context.Context, int) ([]domain.Notification, error)
+	BeginDesktopNotificationDelivery(context.Context, string, time.Time) error
+	CompleteDesktopNotificationDelivery(context.Context, string, time.Time) error
+	FailDesktopNotificationDelivery(context.Context, string, string, time.Time) error
+	RetryDesktopNotificationDelivery(context.Context, string, time.Time) error
 	DeleteNotification(context.Context, string) error
 	MarkNotificationsRead(context.Context) error
 }
@@ -188,6 +197,8 @@ type ShelfStore interface {
 	UpdateShelfAnnotation(context.Context, string, string, string) (domain.ShelfAnnotation, error)
 	DeleteShelfAnnotation(context.Context, string) error
 	GetShelfBook(context.Context, string) (domain.ShelfBook, error)
+	CreateImportedShelfBook(context.Context, domain.ShelfBook) (domain.ShelfBook, error)
+	SetShelfBookReadme(context.Context, string, string) error
 	SyncShelfBooks(context.Context, []domain.ShelfBook) error
 	SetShelfBookTags(context.Context, string, []string) error
 	SetShelfBookProgress(context.Context, string, string, int, int) (domain.ShelfBook, error)
@@ -200,8 +211,19 @@ type ShelfStore interface {
 	AnswerShelfAsk(context.Context, string, string) (domain.ShelfAsk, error)
 }
 
+type SchedulerLeaseStore interface {
+	TryAcquireSchedulerLease(context.Context, string, string, time.Time, time.Time) (bool, error)
+	RenewSchedulerLease(context.Context, string, string, time.Time, time.Time) (bool, error)
+	ReleaseSchedulerLease(context.Context, string, string) error
+}
+
+type WorkspaceBackupStore interface {
+	CreateWorkspaceBackup(context.Context) (io.ReadCloser, int64, error)
+}
+
 type Store interface {
 	CoreStore
+	WorkspaceBackupStore
 	RepositoryHubStore
 	RepositoryStore
 	ProjectStore
@@ -219,6 +241,7 @@ type Store interface {
 	JobsStore
 	PlanStore
 	NotificationStore
+	SchedulerLeaseStore
 	SettingsStore
 	ShelfStore
 }

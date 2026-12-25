@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"idios/internal/diagnostics"
@@ -31,6 +32,55 @@ func (s *Server) getShelf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"root_path": root, "configured": strings.TrimSpace(root) != "", "books": books})
+}
+
+// importShelfPDF accepts one local PDF upload and stores it in IDIOS-managed Shelf storage.
+func (s *Server) importShelfPDF(w http.ResponseWriter, r *http.Request) {
+	const maxUploadBytes int64 = 256 << 20
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes+(1<<20))
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "choose a PDF no larger than 256 MB"})
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a PDF file is required"})
+		return
+	}
+	defer file.Close()
+	book, err := s.app.ImportShelfPDF(requestContext(r), header.Filename, file)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, book)
+}
+
+func (s *Server) saveShelfBookReadme(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Content string `json:"content"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, (4<<20)+(64<<10))
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid README payload"})
+		return
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "README payload must contain exactly one JSON value"})
+		return
+	}
+	content, err := s.app.SaveShelfBookReadme(requestContext(r), r.PathValue("ref"), input.Content)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"content": content})
 }
 
 func (s *Server) getShelfReadingSessions(w http.ResponseWriter, r *http.Request) {

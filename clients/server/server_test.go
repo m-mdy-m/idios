@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -85,6 +86,100 @@ func TestFeatureCatalogEndpointPublishesSharedClientFeatures(t *testing.T) {
 		if !found[id] {
 			t.Errorf("feature catalog is missing %q", id)
 		}
+	}
+}
+
+func TestRepositoryFileMetadataEndpointDoesNotLeakContentBeforeExplicitRead(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "repository-metadata-api.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	repository, err := store.CreateRepository(ctx, "privacy-api", "Metadata-only repository picker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secretContent = "sensitive file text that must only be returned by an explicit path read"
+	if _, err := store.SaveRepositoryFile(ctx, repository.ID, "private/source.txt", secretContent); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(application.New(store), Options{Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}}})
+	handler := s.routes()
+
+	metadataRequest := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43170/api/repositories/"+repository.ID+"/files/metadata", nil)
+	metadataResponse := httptest.NewRecorder()
+	handler.ServeHTTP(metadataResponse, metadataRequest)
+	if metadataResponse.Code != http.StatusOK {
+		t.Fatalf("metadata endpoint status = %d: %s", metadataResponse.Code, metadataResponse.Body.String())
+	}
+	if strings.Contains(metadataResponse.Body.String(), secretContent) {
+		t.Fatal("metadata endpoint leaked repository file contents")
+	}
+	var metadata []domain.RepositoryFileMetadata
+	if err := json.Unmarshal(metadataResponse.Body.Bytes(), &metadata); err != nil {
+		t.Fatalf("decode metadata response: %v", err)
+	}
+	var foundMetadata bool
+	for _, item := range metadata {
+		if item.Path == "private/source.txt" && item.Size == int64(len(secretContent)) {
+			foundMetadata = true
+		}
+	}
+	if !foundMetadata {
+		t.Fatalf("metadata response = %+v; wanted private/source.txt with %d bytes", metadata, len(secretContent))
+	}
+
+	fileRequest := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43170/api/repositories/"+repository.ID+"/file?path=private%2Fsource.txt", nil)
+	fileResponse := httptest.NewRecorder()
+	handler.ServeHTTP(fileResponse, fileRequest)
+	if fileResponse.Code != http.StatusOK {
+		t.Fatalf("single-file endpoint status = %d: %s", fileResponse.Code, fileResponse.Body.String())
+	}
+	var file domain.RepositoryFile
+	if err := json.Unmarshal(fileResponse.Body.Bytes(), &file); err != nil {
+		t.Fatalf("decode explicit file response: %v", err)
+	}
+	if file.Path != "private/source.txt" || file.Content != secretContent {
+		t.Fatalf("explicit file response = %+v", file)
+	}
+}
+
+func TestWorkspaceBackupEndpointStreamsSQLiteSnapshot(t *testing.T) {
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "workspace-backup-api.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	repository, err := store.CreateRepository(context.Background(), "backup-endpoint", "Backup endpoint test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SaveRepositoryFile(context.Background(), repository.ID, "private.txt", "snapshot content"); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(application.New(store), Options{Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}}})
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:43170/api/workspace/export", nil)
+	s.routes().ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("workspace backup status = %d: %s", recorder.Code, recorder.Body.String())
+	}
+	if got := recorder.Header().Get("Content-Type"); got != "application/vnd.sqlite3" {
+		t.Fatalf("backup Content-Type = %q", got)
+	}
+	if !strings.Contains(recorder.Header().Get("Content-Disposition"), ".sqlite3") {
+		t.Fatalf("backup Content-Disposition = %q", recorder.Header().Get("Content-Disposition"))
+	}
+	if recorder.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("backup Cache-Control = %q", recorder.Header().Get("Cache-Control"))
+	}
+	if !strings.HasPrefix(recorder.Body.String(), "SQLite format 3") {
+		t.Fatal("backup response does not begin with the SQLite database signature")
 	}
 }
 
@@ -597,5 +692,168 @@ func TestShelfPDFAnnotationAPIStoresHighlightsAndNotes(t *testing.T) {
 	handler.ServeHTTP(remove, httptest.NewRequest(http.MethodDelete, "/api/shelf/annotations/"+item.ID, nil))
 	if remove.Code != http.StatusNoContent {
 		t.Fatalf("DELETE annotation status=%d body=%s", remove.Code, remove.Body.String())
+	}
+}
+
+func TestLocalGitAPIUsesRealOfflineWorkingCopy(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("Git CLI is not installed in this test environment")
+	}
+	root := t.TempDir()
+	t.Setenv("IDIOS_GIT_WORKSPACES_DIR", filepath.Join(root, "git-workspaces"))
+
+	store, err := sqlite.OpenStore(filepath.Join(root, "local-git-api.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	repository, err := store.CreateRepository(context.Background(), "Local Git API", "Exercises the real local working-copy API")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := New(application.New(store), Options{
+		Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}},
+	}).routes()
+
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "http://127.0.0.1:43170"+path, strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	base := "/api/repositories/" + repository.ID + "/git"
+	init := request(http.MethodPost, base+"/init", `{"branch":"main"}`)
+	if init.Code != http.StatusCreated {
+		t.Fatalf("initialize local Git status = %d: %s", init.Code, init.Body.String())
+	}
+
+	statusRec := request(http.MethodGet, base+"/status", "")
+	if statusRec.Code != http.StatusOK {
+		t.Fatalf("local Git status = %d: %s", statusRec.Code, statusRec.Body.String())
+	}
+	var status struct {
+		Available   bool   `json:"available"`
+		Initialized bool   `json:"initialized"`
+		Path        string `json:"path"`
+		Branch      string `json:"branch"`
+	}
+	if err := json.Unmarshal(statusRec.Body.Bytes(), &status); err != nil {
+		t.Fatalf("decode local Git status: %v", err)
+	}
+	if !status.Available || !status.Initialized || status.Path == "" || status.Branch != "main" {
+		t.Fatalf("unexpected initialized working-copy status: %#v", status)
+	}
+
+	if err := os.WriteFile(filepath.Join(status.Path, "README.md"), []byte("# Local first\n"), 0o600); err != nil {
+		t.Fatalf("write working-copy fixture: %v", err)
+	}
+	stage := request(http.MethodPost, base+"/stage", `{"paths":["README.md"]}`)
+	if stage.Code != http.StatusOK {
+		t.Fatalf("stage local Git file status = %d: %s", stage.Code, stage.Body.String())
+	}
+	diff := request(http.MethodGet, base+"/diff?staged=true", "")
+	if diff.Code != http.StatusOK || !strings.Contains(diff.Body.String(), "Local first") {
+		t.Fatalf("staged local Git diff status/body = %d/%s", diff.Code, diff.Body.String())
+	}
+
+	commit := request(http.MethodPost, base+"/commits", `{"message":"Add local README","author_name":"IDIOS API Test","author_email":"idios-api@example.invalid"}`)
+	if commit.Code != http.StatusCreated {
+		t.Fatalf("create local Git commit status = %d: %s", commit.Code, commit.Body.String())
+	}
+	tag := request(http.MethodPost, base+"/tags", `{"name":"v0.1.0","message":"First local API snapshot"}`)
+	if tag.Code != http.StatusCreated {
+		t.Fatalf("create local Git tag status = %d: %s", tag.Code, tag.Body.String())
+	}
+	tags := request(http.MethodGet, base+"/tags", "")
+	if tags.Code != http.StatusOK || !strings.Contains(tags.Body.String(), `"name":"v0.1.0"`) ||
+		!strings.Contains(tags.Body.String(), `"annotated":true`) {
+		t.Fatalf("list local Git tags status/body = %d/%s", tags.Code, tags.Body.String())
+	}
+
+	branchRec := request(http.MethodPost, base+"/branches", `{"name":"feature/offline","base":"main"}`)
+	if branchRec.Code != http.StatusCreated {
+		t.Fatalf("create offline local branch status = %d: %s", branchRec.Code, branchRec.Body.String())
+	}
+	branches := request(http.MethodGet, base+"/branches", "")
+	if branches.Code != http.StatusOK || !strings.Contains(branches.Body.String(), "feature/offline") {
+		t.Fatalf("list local Git branches status/body = %d/%s", branches.Code, branches.Body.String())
+	}
+	log := request(http.MethodGet, base+"/log?limit=5", "")
+	if log.Code != http.StatusOK || !strings.Contains(log.Body.String(), "idios-api@example.invalid") ||
+		!strings.Contains(log.Body.String(), "Add local README") {
+		t.Fatalf("read local Git commit history status/body = %d/%s", log.Code, log.Body.String())
+	}
+}
+
+
+func TestRetryDesktopNotificationDeliveryEndpointRequeuesFailedNotification(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "notification-delivery-api.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	item, err := store.CreateNotification(ctx, "Reminder", "Retry via API", "warning")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.QueueDesktopNotification(ctx, item.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	startedAt := time.Now().UTC().Add(time.Second)
+	if err := store.BeginDesktopNotificationDelivery(ctx, item.ID, startedAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FailDesktopNotificationDelivery(ctx, item.ID, "native adapter unavailable", startedAt.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(application.New(store), Options{
+		Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}},
+	})
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43170/api/notifications/"+item.ID+"/desktop-delivery/retry", strings.NewReader("{}"))
+	response := httptest.NewRecorder()
+	s.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("POST desktop delivery retry status = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	var payload map[string]string
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode retry response: %v", err)
+	}
+	if payload["status"] != "queued" {
+		t.Fatalf("retry response = %#v, want queued", payload)
+	}
+
+	items, err := store.ListNotifications(ctx, 10)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("ListNotifications = %+v err=%v", items, err)
+	}
+	if items[0].DesktopDeliveryStatus != "pending" || items[0].DesktopDeliveryRetryCount != 0 ||
+		items[0].DesktopDeliveryError != "" || len(items[0].DesktopDeliveryHistory) != 1 ||
+		items[0].DesktopDeliveryHistory[0].Outcome != "failed" {
+		t.Fatalf("manual retry did not retain history and reset retry state: %+v", items[0])
+	}
+}
+
+func TestRetryDesktopNotificationDeliveryEndpointRejectsUnknownNotification(t *testing.T) {
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "notification-delivery-api-missing.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	s := New(application.New(store), Options{
+		Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}},
+	})
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43170/api/notifications/missing/desktop-delivery/retry", strings.NewReader("{}"))
+	response := httptest.NewRecorder()
+	s.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("POST missing desktop delivery retry status = %d, want 404: %s", response.Code, response.Body.String())
 	}
 }

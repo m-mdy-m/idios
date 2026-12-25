@@ -22,32 +22,55 @@ try {
     $Unpacked = Join-Path $TempDir 'unpacked'
     Expand-Archive -LiteralPath $ArchivePath -DestinationPath $Unpacked -Force
     $Cli = Join-Path $Unpacked 'idios.exe'
+    $DesktopApp = Join-Path $Unpacked 'idios-desktop.exe'
     $Launcher = Join-Path $Unpacked 'launch-idios.vbs'
     $Icon = Join-Path $Unpacked 'idios.ico'
     if (-not (Test-Path -LiteralPath $Cli)) { throw 'Release archive is missing idios.exe. Nothing was installed.' }
+    if (-not (Test-Path -LiteralPath $DesktopApp)) { throw 'Release archive is missing idios-desktop.exe. Nothing was installed.' }
     if (-not (Test-Path -LiteralPath $Launcher)) { throw 'Release archive is missing launch-idios.vbs. Nothing was installed.' }
     if (-not (Test-Path -LiteralPath $Icon)) { throw 'Release archive is missing idios.ico. Nothing was installed.' }
     if (Test-Path -LiteralPath $InstallDir) {
-        $running = Get-CimInstance Win32_Process | Where-Object { ($_.Name -in @('idios.exe', 'idios-tui.exe')) -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($InstallDir, [System.StringComparison]::OrdinalIgnoreCase) }
+        $running = Get-CimInstance Win32_Process | Where-Object { ($_.Name -in @('idios.exe', 'idios-desktop.exe', 'idios-tui.exe')) -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($InstallDir, [System.StringComparison]::OrdinalIgnoreCase) }
         if ($running) { throw 'Close IDIOS before running the installer, then run this script again.' }
     }
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     $CliPath = Join-Path $InstallDir 'idios.exe'
+    $DesktopPath = Join-Path $InstallDir 'idios-desktop.exe'
     $Stage = Join-Path $InstallDir '.idios.new.exe'
+    $DesktopStage = Join-Path $InstallDir '.idios-desktop.new.exe'
     $Backup = Join-Path $InstallDir '.idios.backup.exe'
+    $DesktopBackup = Join-Path $InstallDir '.idios-desktop.backup.exe'
     Copy-Item -LiteralPath $Cli -Destination $Stage -Force
-    $HadOld = Test-Path -LiteralPath $CliPath
+    Copy-Item -LiteralPath $DesktopApp -Destination $DesktopStage -Force
+    $HadOldCli = Test-Path -LiteralPath $CliPath
+    $HadOldDesktop = Test-Path -LiteralPath $DesktopPath
     try {
-        if ($HadOld) { Move-Item -LiteralPath $CliPath -Destination $Backup -Force }
+        if ($HadOldCli) { Move-Item -LiteralPath $CliPath -Destination $Backup -Force }
+        if ($HadOldDesktop) { Move-Item -LiteralPath $DesktopPath -Destination $DesktopBackup -Force }
         Move-Item -LiteralPath $Stage -Destination $CliPath -Force
+        Move-Item -LiteralPath $DesktopStage -Destination $DesktopPath -Force
     } catch {
-        Remove-Item -LiteralPath $CliPath -Force -ErrorAction SilentlyContinue
-        if ($HadOld -and (Test-Path -LiteralPath $Backup)) { Move-Item -LiteralPath $Backup -Destination $CliPath -Force -ErrorAction SilentlyContinue }
+        # Restore only files that were actually moved out of the way. A failed
+        # first/second backup move must never delete the still-installed original.
+        if ($HadOldCli) {
+            if (Test-Path -LiteralPath $Backup) {
+                Move-Item -LiteralPath $Backup -Destination $CliPath -Force -ErrorAction SilentlyContinue
+            }
+        } else {
+            Remove-Item -LiteralPath $CliPath -Force -ErrorAction SilentlyContinue
+        }
+        if ($HadOldDesktop) {
+            if (Test-Path -LiteralPath $DesktopBackup) {
+                Move-Item -LiteralPath $DesktopBackup -Destination $DesktopPath -Force -ErrorAction SilentlyContinue
+            }
+        } else {
+            Remove-Item -LiteralPath $DesktopPath -Force -ErrorAction SilentlyContinue
+        }
         throw
     }
     Copy-Item -LiteralPath $Launcher -Destination (Join-Path $InstallDir 'launch-idios.vbs') -Force
     Copy-Item -LiteralPath $Icon -Destination (Join-Path $InstallDir 'idios.ico') -Force
-    Remove-Item -LiteralPath $Backup, (Join-Path $InstallDir 'idios-tui.exe'), (Join-Path $InstallDir 'idios-tui-demo.exe') -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $Backup, $DesktopBackup, (Join-Path $InstallDir 'idios-tui.exe'), (Join-Path $InstallDir 'idios-tui-demo.exe') -Force -ErrorAction SilentlyContinue
     $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     $PathEntries = @($UserPath -split ';' | Where-Object { $_ })
     if (-not ($PathEntries | Where-Object { $_.TrimEnd('\') -ieq $InstallDir.TrimEnd('\') })) { $PathEntries += $InstallDir; [Environment]::SetEnvironmentVariable('Path', ($PathEntries -join ';'), 'User') }
@@ -62,9 +85,9 @@ try {
         $Shortcut.Arguments = '//B "' + (Join-Path $InstallDir 'launch-idios.vbs') + '"'
         $Shortcut.WorkingDirectory = $InstallDir
         $Shortcut.IconLocation = (Join-Path $InstallDir 'idios.ico') + ',0'
-        $Shortcut.Description = 'Start IDIOS and open the local workspace'
+        $Shortcut.Description = 'Open the native IDIOS desktop workspace'
         $Shortcut.Save()
     }
     Write-Host "Installed IDIOS $($Release.tag_name -replace '^v', '') to $InstallDir" -ForegroundColor Green
-    Write-Host 'Desktop and Start Menu shortcuts created. Double-click IDIOS to start the local server and open the workspace.'
+    Write-Host 'Desktop and Start Menu shortcuts created. Double-click IDIOS to open the native desktop workspace.'
 } finally { Remove-Item -LiteralPath $TempDir -Recurse -Force -ErrorAction SilentlyContinue }

@@ -49,6 +49,48 @@ func (s *Store) ListRepositoryFiles(ctx context.Context, repoRef string) ([]doma
 	return collect(rows, fileFrom), nil
 }
 
+// ListRepositoryFileMetadata never selects or returns file contents. It is used by pickers
+// that must show paths without reading private file data before the user chooses a file.
+func (s *Store) ListRepositoryFileMetadata(ctx context.Context, repoRef string) ([]domain.RepositoryFileMetadata, error) {
+	repo, err := s.GetRepository(ctx, repoRef)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.p().all(ctx, `SELECT id,repository_id,path,length(CAST(content AS BLOB)) AS size,updated_at,updated_in_completion_id
+		FROM repository_files WHERE repository_id=? ORDER BY lower(path),path`, repo.ID)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]domain.RepositoryFileMetadata, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, domain.RepositoryFileMetadata{
+			ID: str(row, "id"), RepositoryID: str(row, "repository_id"), Path: str(row, "path"),
+			Size: i64(row["size"]), UpdatedAt: parseTime(row["updated_at"]),
+			UpdatedInCompletionID: str(row, "updated_in_completion_id"),
+		})
+	}
+	return items, nil
+}
+
+// GetRepositoryFile reads one explicitly requested path from a local repository.
+func (s *Store) GetRepositoryFile(ctx context.Context, repoRef, rawPath string) (domain.RepositoryFile, error) {
+	repo, err := s.GetRepository(ctx, repoRef)
+	if err != nil {
+		return domain.RepositoryFile{}, err
+	}
+	clean, err := cleanVirtualPath(rawPath)
+	if err != nil {
+		return domain.RepositoryFile{}, err
+	}
+	row, err := s.p().must(ctx, "repository file "+clean,
+		`SELECT id,repository_id,path,content,updated_at,updated_in_completion_id FROM repository_files WHERE repository_id=? AND path=?`,
+		repo.ID, clean)
+	if err != nil {
+		return domain.RepositoryFile{}, err
+	}
+	return fileFrom(row), nil
+}
+
 func (s *Store) SaveRepositoryFile(ctx context.Context, repoRef, rawPath, content string) (domain.RepositoryFile, error) {
 	repo, err := s.GetRepository(ctx, repoRef)
 	if err != nil {

@@ -2,7 +2,7 @@ package domain
 
 import "time"
 
-// ShelfBook represents a directory discovered under the configured local Shelf root.
+// ShelfBook represents a book indexed from a connected folder or imported into IDIOS-managed storage.
 // Document file names are relative to the book directory; absolute paths never leave Application.
 type ShelfBook struct {
 	ID             string    `json:"id"`
@@ -11,6 +11,7 @@ type ShelfBook struct {
 	DirectoryName  string    `json:"directory_name"`
 	ReadmeFile     string    `json:"readme_file,omitempty"`
 	PDFFile        string    `json:"pdf_file,omitempty"`
+	Managed        bool      `json:"managed,omitempty"`
 	Available      bool      `json:"available"`
 	ReadingStatus  string    `json:"reading_status"`
 	CurrentPage    int       `json:"current_page"`

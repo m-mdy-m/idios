@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Install the single IDIOS CLI/Web-server executable into a user-writable PATH directory.
+# Install the IDIOS CLI, native desktop shell, and launchers into user-writable locations.
 set -eu
 OWNER=m-mdy-m
 REPO=idios
@@ -25,12 +25,44 @@ if command -v sha256sum >/dev/null 2>&1; then ACTUAL=$(sha256sum "$TMP_DIR/$ASSE
 mkdir -p "$TMP_DIR/unpacked" "$INSTALL_DIR"
 tar -xzf "$TMP_DIR/$ASSET" -C "$TMP_DIR/unpacked"
 [ -f "$TMP_DIR/unpacked/idios" ] || { echo 'Release archive is missing idios; nothing was installed.' >&2; exit 1; }
+[ -f "$TMP_DIR/unpacked/idios-desktop" ] || { echo 'Release archive is missing idios-desktop; nothing was installed.' >&2; exit 1; }
 install -m 0755 "$TMP_DIR/unpacked/idios" "$INSTALL_DIR/.idios.new"
-BACKUP="$INSTALL_DIR/.idios.backup.$$"
-HAD_OLD=0
-if [ -e "$INSTALL_DIR/idios" ]; then mv "$INSTALL_DIR/idios" "$BACKUP" || { echo 'Could not back up the installed idios executable.' >&2; exit 1; }; HAD_OLD=1; fi
-if ! mv "$INSTALL_DIR/.idios.new" "$INSTALL_DIR/idios"; then [ "$HAD_OLD" -eq 0 ] || mv "$BACKUP" "$INSTALL_DIR/idios"; echo 'Could not replace idios; previous version restored.' >&2; exit 1; fi
-rm -f "$BACKUP" "$INSTALL_DIR/idios-tui" "$INSTALL_DIR/idios-tui.exe" "$INSTALL_DIR/idios-tui-demo" "$INSTALL_DIR/idios-tui-demo.exe"
+install -m 0755 "$TMP_DIR/unpacked/idios-desktop" "$INSTALL_DIR/.idios-desktop.new"
+BACKUP_DIR=$(mktemp -d "$INSTALL_DIR/.idios-backup.XXXXXX")
+CLI_BACKUP="$BACKUP_DIR/idios"
+DESKTOP_BACKUP="$BACKUP_DIR/idios-desktop"
+HAD_OLD_CLI=0
+HAD_OLD_DESKTOP=0
+restore_previous() {
+  rm -f "$INSTALL_DIR/idios" "$INSTALL_DIR/idios-desktop"
+  [ "$HAD_OLD_CLI" -eq 0 ] || mv "$CLI_BACKUP" "$INSTALL_DIR/idios"
+  [ "$HAD_OLD_DESKTOP" -eq 0 ] || mv "$DESKTOP_BACKUP" "$INSTALL_DIR/idios-desktop"
+}
+if [ -e "$INSTALL_DIR/idios" ]; then
+  mv "$INSTALL_DIR/idios" "$CLI_BACKUP" || { echo 'Could not back up idios.' >&2; exit 1; }
+  HAD_OLD_CLI=1
+fi
+if [ -e "$INSTALL_DIR/idios-desktop" ]; then
+  if ! mv "$INSTALL_DIR/idios-desktop" "$DESKTOP_BACKUP"; then
+    [ "$HAD_OLD_CLI" -eq 0 ] || mv "$CLI_BACKUP" "$INSTALL_DIR/idios"
+    echo 'Could not back up idios-desktop.' >&2
+    exit 1
+  fi
+  HAD_OLD_DESKTOP=1
+fi
+if ! mv "$INSTALL_DIR/.idios.new" "$INSTALL_DIR/idios"; then
+  restore_previous
+  echo 'Could not replace idios; previous version restored.' >&2
+  exit 1
+fi
+if ! mv "$INSTALL_DIR/.idios-desktop.new" "$INSTALL_DIR/idios-desktop"; then
+  restore_previous
+  echo 'Could not replace idios-desktop; previous version restored.' >&2
+  exit 1
+fi
+rm -f "$CLI_BACKUP" "$DESKTOP_BACKUP"
+rmdir "$BACKUP_DIR"
+rm -f "$INSTALL_DIR/idios-tui" "$INSTALL_DIR/idios-tui.exe" "$INSTALL_DIR/idios-tui-demo" "$INSTALL_DIR/idios-tui-demo.exe"
 
 if [ "$OS" = linux ]; then
   DATA_HOME=${XDG_DATA_HOME:-"$HOME/.local/share"}
@@ -46,8 +78,8 @@ Version=1.0
 Type=Application
 Name=IDIOS
 GenericName=Local Workspace
-Comment=Start the IDIOS local server and open the workspace
-Exec="$INSTALL_DIR/idios" serve --open
+Comment=Open the native IDIOS desktop workspace
+Exec="$INSTALL_DIR/idios-desktop"
 Icon=idios
 Terminal=false
 StartupNotify=false
@@ -86,4 +118,4 @@ printf 'Installed IDIOS %s to %s\n' "${TAG#v}" "$INSTALL_DIR"
 if [ "$OS" = darwin ] && [ -d "$HOME/Applications/IDIOS.app" ]; then
   printf 'App launcher: %s/Applications/IDIOS.app\n' "$HOME"
 fi
-case ":$PATH:" in *":$INSTALL_DIR:"*) printf 'Run: idios serve --open\n' ;; *) printf 'Add %s to PATH, then run: idios serve --open\n' "$INSTALL_DIR" ;; esac
+case ":$PATH:" in *":$INSTALL_DIR:"*) printf 'Run the native app: idios-desktop\n  Browser fallback: idios serve --open\n' ;; *) printf 'Add %s to PATH, then run: idios-desktop\n  Browser fallback: idios serve --open\n' "$INSTALL_DIR" ;; esac

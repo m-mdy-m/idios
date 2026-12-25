@@ -12,6 +12,7 @@ import (
 	"idios/internal/diagnostics"
 	"idios/internal/domain"
 	"idios/internal/reminders"
+	"idios/internal/storage/sqlite"
 	"io"
 	"net"
 	"net/http"
@@ -39,10 +40,14 @@ type Server struct {
 	opts              Options
 	startedAt         time.Time
 	listenAddr        string
+	schedulerOwnerID  string
 	mu                sync.RWMutex
 	aiMu              sync.Mutex
 	aiRuntime         *ai.Manager
 	aiRuntimeErr      error
+	aiStoreMu         sync.Mutex
+	aiStore           *sqlite.Store
+	aiStoreErr        error
 	cfg               config.AppConfig
 	http              *http.Server
 	stopOnce          sync.Once
@@ -53,11 +58,13 @@ type Server struct {
 	requestErrorCount uint64
 	totalRequestNanos uint64
 	lastRequestAt     time.Time
+	sendDesktopNotification           func(context.Context, string, string) error
+	sendDesktopNotificationWithAction func(context.Context, string, string, string) error
 }
 
 // New creates an HTTP adapter over the existing Application service.
 func New(app *application.Service, opts Options) *Server {
-	return &Server{app: app, opts: opts, cfg: opts.Config}
+	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send, sendDesktopNotificationWithAction: desktopnotify.SendWithAction, schedulerOwnerID: domain.NewID()}
 }
 
 // Address returns the configured loopback address.
@@ -141,8 +148,15 @@ func (s *Server) Run(ctx context.Context) error {
 		_ = err
 	}
 	runCtx, cancelRun := context.WithCancel(ctx)
-	defer cancelRun()
-	go s.runScheduler(runCtx)
+	schedulerDone := make(chan struct{})
+	go func() {
+		defer close(schedulerDone)
+		s.runScheduler(runCtx)
+	}()
+	defer func() {
+		cancelRun()
+		<-schedulerDone
+	}()
 	serverExited := make(chan struct{})
 	go func() {
 		select {
@@ -156,59 +170,15 @@ func (s *Server) Run(ctx context.Context) error {
 	err = s.http.Serve(listener)
 	close(serverExited)
 	cancelRun()
+	<-schedulerDone
 	s.closeAIRuntime()
+	s.closeAIWorkspaceStore()
 	if errors.Is(err, http.ErrServerClosed) {
 		diagnostics.Write("INFO", "local HTTP server stopped", s.debugEnabled())
 		return nil
 	}
 	diagnostics.Write("ERROR", "local HTTP server stopped unexpectedly: "+err.Error(), s.debugEnabled())
 	return err
-}
-
-func (s *Server) runScheduler(ctx context.Context) {
-	// Jobs respect the configured polling interval. Quote reminders are due-time based,
-	// so a small scheduler tick keeps them independent of whether the Web client is open.
-	ticker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
-	nextJobsCheck := time.Now()
-	interval := time.Duration(0)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case now := <-ticker.C:
-			// The Web settings screen can edit the shared config file while the service runs.
-			// Reload it on the server tick so both clients see one effective config.
-			s.refreshConfig()
-			s.mu.RLock()
-			cfg := s.cfg
-			s.mu.RUnlock()
-			currentInterval := jobPollingInterval(cfg)
-			if currentInterval != interval {
-				interval = currentInterval
-				nextJobsCheck = now
-			}
-			if !now.Before(nextJobsCheck) {
-				_, _ = s.app.ProcessDueJobs(ctx, now, cfg.Notifications.Enabled)
-				nextJobsCheck = now.Add(interval)
-			}
-			if cfg.Notifications.Enabled && cfg.Notifications.PlanReminders.Enabled {
-				if period := duePlanReminderPeriod(now, cfg.Notifications.PlanReminders); period != "" {
-					date := now.Format("2006-01-02")
-					item, err := s.app.CreatePlanReminder(ctx, date, period, now)
-					if err == nil && item != nil && cfg.Notifications.PlanReminders.DesktopEnabled {
-						// On Windows, clicking the native reminder opens the selected plan date. The
-						// Plans page opens the plan detail (or a chooser when the date has several plans).
-						actionURL := fmt.Sprintf("http://127.0.0.1:%d/plans?date=%s", cfg.Server.Port, date)
-						_ = desktopnotify.SendWithAction(ctx, "IDIOS · "+item.Title, item.Body, actionURL)
-					}
-				}
-			}
-			if reminders.Due(cfg.Notifications.QuoteReminders, now) {
-				s.processQuoteReminder(ctx, now)
-			}
-		}
-	}
 }
 
 func (s *Server) refreshConfig() {
@@ -258,11 +228,14 @@ func (s *Server) processQuoteReminder(ctx context.Context, now time.Time) {
 	}
 	item := reminders.Choose(items, r.LastQuoteID)
 	body := reminders.FormatText(item)
-	if _, err := s.app.CreateNotification(ctx, "Quote of the moment", body, "quote"); err != nil {
+	notification, err := s.app.CreateNotification(ctx, "Quote of the moment", body, "info")
+	if err != nil {
 		return
 	}
 	if r.DesktopEnabled {
-		_ = desktopnotify.Send(ctx, "IDIOS · Quote of the moment", body)
+		if err := s.app.QueueDesktopNotification(ctx, notification.ID, ""); err != nil {
+			diagnostics.Write("WARN", "queue native quote reminder: "+err.Error(), s.debugEnabled())
+		}
 	}
 
 	// Store the last quote without overwriting unrelated config changes made through Web.
@@ -275,6 +248,10 @@ func (s *Server) processQuoteReminder(ctx context.Context, now time.Time) {
 		}
 	}
 	s.mu.Unlock()
+
+	if r.DesktopEnabled {
+		s.deliverPendingNativeNotifications(ctx)
+	}
 }
 
 func duePlanReminderPeriod(now time.Time, settings config.PlanReminderConfig) string {
@@ -309,6 +286,7 @@ func jobPollingInterval(cfg config.AppConfig) time.Duration {
 
 func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/workspace/export", s.downloadWorkspaceBackup)
 	mux.HandleFunc("GET /api/health", s.getHealth)
 	mux.HandleFunc("GET /api/update/check", s.checkUpdate)
 	mux.HandleFunc("GET /api/update/status", s.getUpdateStatus)
@@ -323,12 +301,26 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/dashboard", s.getDashboard)
 	// Remote Repository Hub (kept separate from local simulated repository routes).
 	mux.HandleFunc("GET /api/hub/status", s.getHubStatus)
+	mux.HandleFunc("GET /api/hub/sync", s.getHubSyncOperations)
+	mux.HandleFunc("POST /api/hub/sync/branch", s.enqueueHubSyncBranch)
+	mux.HandleFunc("POST /api/hub/sync/change", s.enqueueHubSyncChange)
+	mux.HandleFunc("POST /api/hub/sync/change/update", s.enqueueHubSyncChangeUpdate)
+	mux.HandleFunc("POST /api/hub/sync/tag", s.enqueueHubSyncTag)
+	mux.HandleFunc("POST /api/hub/sync/release", s.enqueueHubSyncRelease)
+	mux.HandleFunc("POST /api/hub/sync/run", s.runHubSync)
+	mux.HandleFunc("POST /api/hub/sync/{ref}/retry", s.retryHubSync)
+	mux.HandleFunc("POST /api/hub/sync/{ref}/discard", s.discardHubSync)
+	mux.HandleFunc("POST /api/hub/sync/{ref}/reassign", s.reassignHubSync)
+	mux.HandleFunc("POST /api/hub/sync/{ref}/resolve", s.resolveHubSyncConflict)
 	mux.HandleFunc("GET /api/hub/oauth/start", s.startHubOAuth)
 	mux.HandleFunc("GET /api/hub/oauth/callback", s.completeHubOAuth)
 	mux.HandleFunc("GET /api/hub/connections", s.getHubConnections)
 	mux.HandleFunc("POST /api/hub/connections", s.createHubConnection)
 	mux.HandleFunc("DELETE /api/hub/connections/{ref}", s.deleteHubConnection)
 	mux.HandleFunc("GET /api/hub/discover", s.discoverHubRepositories)
+	mux.HandleFunc("GET /api/hub/explore", s.exploreHubRepositories)
+	mux.HandleFunc("GET /api/hub/explore/preview", s.previewHubRepository)
+	mux.HandleFunc("POST /api/hub/explore/fork", s.forkHubRepository)
 	mux.HandleFunc("GET /api/hub/repositories", s.getHubRepositories)
 	mux.HandleFunc("POST /api/hub/repositories/import", s.importHubRepository)
 	mux.HandleFunc("GET /api/hub/repositories/{ref}", s.getHubRepository)
@@ -344,10 +336,14 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/hub/repositories/{ref}/relations", s.getHubRelations)
 	mux.HandleFunc("POST /api/hub/repositories/{ref}/relations", s.createHubRelation)
 	mux.HandleFunc("GET /api/hub/repositories/{ref}/branches", s.getHubBranches)
+	mux.HandleFunc("GET /api/hub/repositories/{ref}/releases", s.getHubReleases)
+	mux.HandleFunc("GET /api/hub/repositories/{ref}/tags", s.getHubTags)
+	mux.HandleFunc("GET /api/hub/repositories/{ref}/tags/compare", s.compareHubTags)
 	mux.HandleFunc("GET /api/hub/repositories/{ref}/tree", s.getHubTree)
 	mux.HandleFunc("GET /api/hub/repositories/{ref}/file", s.getHubFile)
 	mux.HandleFunc("PUT /api/hub/repositories/{ref}/file", s.putHubFile)
 	mux.HandleFunc("GET /api/hub/repositories/{ref}/commits", s.getHubCommits)
+	mux.HandleFunc("GET /api/hub/repositories/{ref}/commits/{sha}", s.getHubCommit)
 	mux.HandleFunc("GET /api/hub/repositories/{ref}/issues", s.getHubIssues)
 	mux.HandleFunc("POST /api/hub/repositories/{ref}/issues", s.createHubIssue)
 	mux.HandleFunc("PATCH /api/hub/repositories/{ref}/issues/{number}", s.updateHubIssue)
@@ -367,10 +363,24 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("DELETE /api/hub/relations/{ref}", s.deleteHubRelation)
 	mux.HandleFunc("GET /api/repositories", s.getRepositories)
 	mux.HandleFunc("POST /api/repositories", s.createRepository)
+	mux.HandleFunc("GET /api/repositories/{ref}/git/status", s.getLocalGitStatus)
+	mux.HandleFunc("POST /api/repositories/{ref}/git/init", s.initializeLocalGit)
+	mux.HandleFunc("POST /api/repositories/{ref}/git/clone", s.cloneLocalGit)
+	mux.HandleFunc("GET /api/repositories/{ref}/git/branches", s.getLocalGitBranches)
+	mux.HandleFunc("POST /api/repositories/{ref}/git/branches", s.createLocalGitBranch)
+	mux.HandleFunc("POST /api/repositories/{ref}/git/checkout", s.switchLocalGitBranch)
+	mux.HandleFunc("POST /api/repositories/{ref}/git/stage", s.stageLocalGitPaths)
+	mux.HandleFunc("POST /api/repositories/{ref}/git/commits", s.createLocalGitCommit)
+	mux.HandleFunc("GET /api/repositories/{ref}/git/log", s.getLocalGitLog)
+	mux.HandleFunc("GET /api/repositories/{ref}/git/tags", s.getLocalGitTags)
+	mux.HandleFunc("POST /api/repositories/{ref}/git/tags", s.createLocalGitTag)
+	mux.HandleFunc("GET /api/repositories/{ref}/git/diff", s.getLocalGitDiff)
 	mux.HandleFunc("GET /api/repositories/{ref}", s.getRepository)
 	mux.HandleFunc("GET /api/repositories/{ref}/branches", s.getRepositoryBranches)
 	mux.HandleFunc("GET /api/repositories/{ref}/settings", s.getRepositorySettings)
 	mux.HandleFunc("GET /api/repositories/{ref}/files", s.getRepositoryFiles)
+	mux.HandleFunc("GET /api/repositories/{ref}/files/metadata", s.getRepositoryFileMetadata)
+	mux.HandleFunc("GET /api/repositories/{ref}/file", s.getRepositoryFile)
 	mux.HandleFunc("PUT /api/repositories/{ref}/files", s.putRepositoryFile)
 	mux.HandleFunc("DELETE /api/repositories/{ref}/files", s.deleteRepositoryFile)
 	mux.HandleFunc("GET /api/repositories/{ref}/tags", s.getRepositoryTags)
@@ -440,10 +450,20 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/ai/agents", s.upsertAIAgent)
 	mux.HandleFunc("PUT /api/ai/agents/{id}", s.upsertAIAgent)
 	mux.HandleFunc("DELETE /api/ai/agents/{id}", s.deleteAIAgent)
+	mux.HandleFunc("GET /api/ai/agent-memories", s.listAIAgentMemories)
+	mux.HandleFunc("POST /api/ai/agent-memories", s.createAIAgentMemory)
+	mux.HandleFunc("PUT /api/ai/agent-memories/{id}", s.updateAIAgentMemory)
+	mux.HandleFunc("DELETE /api/ai/agent-memories/{id}", s.deleteAIAgentMemory)
+	mux.HandleFunc("GET /api/ai/agent-conversations", s.listAIAgentConversations)
+	mux.HandleFunc("PUT /api/ai/agent-conversations", s.saveAIAgentConversation)
+	mux.HandleFunc("DELETE /api/ai/agent-conversations/{id}", s.deleteAIAgentConversation)
 	mux.HandleFunc("POST /api/ai/agents/runs", s.startAIAgentRun)
+	mux.HandleFunc("POST /api/ai/agents/runs/chat", s.startAIAgentChatRun)
+	mux.HandleFunc("GET /api/ai/agents/runs", s.listAIAgentRuns)
 	mux.HandleFunc("GET /api/ai/agents/runs/{id}", s.getAIAgentRun)
 	mux.HandleFunc("POST /api/ai/agents/runs/{id}/cancel", s.cancelAIAgentRun)
 	mux.HandleFunc("GET /api/shelf", s.getShelf)
+	mux.HandleFunc("POST /api/shelf/import", s.importShelfPDF)
 	mux.HandleFunc("GET /api/shelf/reading-sessions", s.getShelfReadingSessions)
 	mux.HandleFunc("POST /api/shelf/reading-sessions", s.createShelfReadingSession)
 	mux.HandleFunc("POST /api/shelf/ai/models", s.shelfAIModels)
@@ -453,6 +473,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/shelf/books", s.getShelfBooks)
 	mux.HandleFunc("GET /api/shelf/books/{ref}", s.getShelfBook)
 	mux.HandleFunc("GET /api/shelf/books/{ref}/readme", s.getShelfBookReadme)
+	mux.HandleFunc("PUT /api/shelf/books/{ref}/readme", s.saveShelfBookReadme)
 	mux.HandleFunc("GET /api/shelf/books/{ref}/pdf", s.getShelfBookPDF)
 	mux.HandleFunc("GET /api/shelf/books/{ref}/pdf-data", s.getShelfBookPDFData)
 	mux.HandleFunc("GET /api/shelf/books/{ref}/annotations", s.getShelfAnnotations)
@@ -480,6 +501,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/pins", s.getPins)
 	mux.HandleFunc("GET /api/notifications", s.getNotifications)
 	mux.HandleFunc("POST /api/notifications/read", s.markNotificationsRead)
+	mux.HandleFunc("POST /api/notifications/{ref}/desktop-delivery/retry", s.retryDesktopNotificationDelivery)
 	mux.HandleFunc("GET /api/activity", s.getActivity)
 	mux.HandleFunc("GET /api/activity/days", s.getActivityDays)
 	mux.HandleFunc("POST /api/activity/presence", s.recordActivityPresence)

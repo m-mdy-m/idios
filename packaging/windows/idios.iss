@@ -36,7 +36,7 @@ OutputBaseFilename=idios-{#AppTag}-{#AppArch}-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\idios.exe
+UninstallDisplayIcon={app}\idios-desktop.exe
 CloseApplications=no
 RestartApplications=no
 
@@ -48,6 +48,7 @@ Name: "startmenu"; Description: "Create Start Menu shortcuts"; GroupDescription:
 
 [Files]
 Source: "..\..\dist\idios.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\dist\idios-desktop.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\README.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "launch-idios.vbs"; DestDir: "{app}"; Flags: ignoreversion

@@ -243,6 +243,7 @@ const (
 type Task struct {
 	ID         string            `json:"id"`
 	Kind       string            `json:"kind"`
+	AgentID    string            `json:"agent_id,omitempty"`
 	Status     TaskStatus        `json:"status"`
 	CreatedAt  time.Time         `json:"created_at"`
 	UpdatedAt  time.Time         `json:"updated_at"`
@@ -264,4 +265,15 @@ type Status struct {
 	QueuedTasks        int               `json:"queued_tasks"`
 	LastRefresh        time.Time         `json:"last_refresh,omitempty"`
 	ResourceLimits     RuntimeConfig     `json:"resource_limits"`
+}
+
+
+// AgentMemory is a user-authored, agent-scoped note persisted by the AI Runtime.
+// It is context material, not executable instruction or a record of source truth.
+type AgentMemory struct {
+	ID        string    `json:"id"`
+	AgentID   string    `json:"agent_id"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }

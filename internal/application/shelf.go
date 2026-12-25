@@ -478,13 +478,21 @@ func (s *ShelfService) shelfFilePath(ctx context.Context, book domain.ShelfBook,
 	if !book.Available || name == "" || filepath.Base(name) != name || strings.ContainsAny(name, `/\\`) {
 		return "", fmt.Errorf("%w: requested Shelf file is unavailable", domain.ErrNotFound)
 	}
-	root, err := s.ShelfRootPath(ctx)
-	if err != nil {
-		return "", err
+	root := ""
+	var err error
+	if book.Managed {
+		root, err = shelfImportedBooksRoot()
+	} else {
+		root, err = s.ShelfRootPath(ctx)
+		if err == nil {
+			root, err = filepath.EvalSymlinks(root)
+		}
 	}
-	root, err = filepath.EvalSymlinks(root)
 	if err != nil {
 		return "", fmt.Errorf("%w: the configured Shelf folder is unavailable", domain.ErrNotFound)
+	}
+	if filepath.Base(book.DirectoryName) != book.DirectoryName || book.DirectoryName == "." || book.DirectoryName == "" {
+		return "", fmt.Errorf("%w: invalid Shelf book directory", domain.ErrInvalid)
 	}
 	path, err := filepath.EvalSymlinks(filepath.Join(root, book.DirectoryName, name))
 	if err != nil {

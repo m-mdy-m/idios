@@ -77,15 +77,35 @@ type ScheduledJob struct {
 	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
+type DesktopNotificationDeliveryAttempt struct {
+	ID             string     `json:"id"`
+	NotificationID string     `json:"notification_id"`
+	AttemptNumber  int        `json:"attempt_number"`
+	Outcome        string     `json:"outcome"`
+	Error          string     `json:"error,omitempty"`
+	StartedAt      time.Time  `json:"started_at"`
+	FinishedAt     *time.Time `json:"finished_at,omitempty"`
+}
+
 type Notification struct {
-	ID                string     `json:"id"`
-	Title             string     `json:"title"`
-	Body              string     `json:"body"`
-	Level             string     `json:"level"`
-	RelatedEntityType string     `json:"related_entity_type,omitempty"`
-	RelatedEntityID   string     `json:"related_entity_id,omitempty"`
-	ReadAt            *time.Time `json:"read_at,omitempty"`
-	CreatedAt         time.Time  `json:"created_at"`
+	ID                            string                                   `json:"id"`
+	Title                         string                                   `json:"title"`
+	Body                          string                                   `json:"body"`
+	Level                         string                                   `json:"level"`
+	RelatedEntityType             string                                   `json:"related_entity_type,omitempty"`
+	RelatedEntityID               string                                   `json:"related_entity_id,omitempty"`
+	ReadAt                        *time.Time                               `json:"read_at,omitempty"`
+	CreatedAt                     time.Time                                `json:"created_at"`
+	DesktopDeliveryStatus         string                                   `json:"desktop_delivery_status"`
+	DesktopDeliveryAttempts       int                                      `json:"desktop_delivery_attempts"`
+	DesktopDeliveryRetryCount     int                                      `json:"desktop_delivery_retry_count"`
+	DesktopDeliveryNextAttemptAt  *time.Time                               `json:"desktop_delivery_next_attempt_at,omitempty"`
+	DesktopDeliveryAcknowledgedAt *time.Time                               `json:"desktop_delivery_acknowledged_at,omitempty"`
+	DesktopDeliveredAt            *time.Time                               `json:"desktop_delivered_at,omitempty"`
+	DesktopDeliveryError          string                                   `json:"desktop_delivery_error,omitempty"`
+	DesktopActionURL              string                                   `json:"-"`
+	DesktopDeliveryUpdatedAt      *time.Time                               `json:"desktop_delivery_updated_at,omitempty"`
+	DesktopDeliveryHistory        []DesktopNotificationDeliveryAttempt    `json:"desktop_delivery_history,omitempty"`
 }
 
 type WorkspaceProfile struct {

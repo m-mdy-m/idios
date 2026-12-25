@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"idios/internal/domain"
+	"idios/internal/localgit"
 	"idios/internal/ports"
 )
 
@@ -21,13 +22,17 @@ type Service struct {
 	*DemoService
 	*NotesService
 	*RepositoryHubService
+	*LocalGitService
+	*HubSyncService
 	*QuotesService
 	*ProfileService
 	*JobsService
 	*NotificationsService
+	*SchedulerLeaseService
 	*SettingsService
 	*PlanService
 	*ShelfService
+	*WorkspaceBackupService
 }
 
 // New composes small domain services behind one stable application facade.
@@ -38,6 +43,9 @@ func New(store ports.Store) *Service {
 	issues := &IssueService{store: store}
 	notes := &NotesService{store: store}
 	shelf := &ShelfService{store: store, repositories: repositories, notes: notes}
+	hub := NewRepositoryHubService(store)
+	localGit := NewLocalGitService(store, localgit.NewCLIEngine(), DefaultLocalGitWorkspaceRoot())
+	hubSync := NewHubSyncService(store, hub, localGit)
 	return &Service{
 		store:                   store,
 		RepositoryService:       repositories,
@@ -51,14 +59,18 @@ func New(store ports.Store) *Service {
 		ImportService:           &ImportService{store: store},
 		DemoService:             &DemoService{store: store},
 		NotesService:            notes,
-		RepositoryHubService:    NewRepositoryHubService(store),
+		RepositoryHubService:    hub,
+		LocalGitService:         localGit,
+		HubSyncService:          hubSync,
 		QuotesService:           &QuotesService{store: store},
 		ProfileService:          &ProfileService{store: store},
 		JobsService:             &JobsService{store: store},
 		NotificationsService:    &NotificationsService{store: store},
+		SchedulerLeaseService:   &SchedulerLeaseService{store: store},
 		SettingsService:         &SettingsService{store: store},
 		PlanService:             &PlanService{store: store},
 		ShelfService:            shelf,
+		WorkspaceBackupService:  &WorkspaceBackupService{store: store},
 	}
 }
 

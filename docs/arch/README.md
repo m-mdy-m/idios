@@ -8,6 +8,7 @@ These pages explain how IDIOS is built. They are for developers who need to unde
 2. [Service boundaries](service-boundaries.md) — what each Go and Web module owns.
 3. [Storage](storage.md) — SQLite, migrations, and data ownership.
 4. [AI and Shelf](ai-and-shelf.md) — model providers, reading context, and annotations.
-5. [HTTP API](http-api.md) — how the browser talks to the Go application.
+5. [Global agent platform](agent-platform.md) — shared agents, skills, memory, orchestration, context adapters, and capability policy.
+6. [HTTP API](http-api.md) — how the browser talks to the Go application.
 
 The [product feature map](../product/features.md) describes what each user-facing area does. The implementation is authoritative when a page and the source disagree.

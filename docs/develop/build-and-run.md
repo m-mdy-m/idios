@@ -3,6 +3,7 @@
 ## Build requirements
 
 - Go 1.25+ and a C compiler for SQLite/CGO.
+- The optional native desktop shell in `cmd/idios-desktop` uses Go 1.26.10+, Wails v3.2.0, and a platform WebView toolchain.
 - Node.js 22+ and pnpm 9.15.4 for the Web bundle.
 - GNU Make.
 
@@ -21,6 +22,18 @@ dist/
 ```
 
 The release executable contains the compiled Web files. Node.js and pnpm are not required to run a released binary.
+
+## Build the native desktop shell
+
+The Wails shell is a separate Go module so the CLI and resident server keep their Go 1.25 baseline. Build it on the target operating system (cross-compiling a Wails GUI is not the supported developer path):
+
+```sh
+cd cmd/idios-desktop
+go test ./...
+go build -tags production -o idios-desktop .
+```
+
+Linux requires GCC, GTK4 and WebKitGTK 6.0 development packages; macOS requires Xcode Command Line Tools; Windows requires a C compiler and the WebView2 Runtime. Set `IDIOS_BINARY` to the path of the matching `idios` CLI during development when it is not beside the desktop executable. Release artifacts are built on native OS runners.
 
 ## Run the current build
 

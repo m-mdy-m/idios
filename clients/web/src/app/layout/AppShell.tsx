@@ -92,8 +92,8 @@ export function AppShell() {
     const defaults: NavigationItem[] = [
       { to: '/', label: 'Overview', icon: Home },
       { to: '/shelf', label: 'Shelf', icon: LibraryBig },
+      { to: '/agents', label: 'Agents', icon: BrainCircuit },
       { to: '/repositories', label: 'Repos', icon: Blocks },
-
       { to: '/notes', label: 'Notes', icon: BookOpen },
       { to: '/activity', label: 'Activity', icon: Activity },
     ];
@@ -230,7 +230,7 @@ export function AppShell() {
     return dashboard.metrics[key] ?? 0;
   }
 
-  const corePaths = new Set(['/', '/repositories', '/shelf', '/notes', '/activity']);
+  const corePaths = new Set(['/', '/repositories', '/shelf', '/agents', '/notes', '/activity']);
   const coreItems = primaryItems.filter((item) => corePaths.has(item.to));
 
   return <div className={`unix-workspace ${collapsed ? 'unix-workspace--collapsed' : ''}`}>
@@ -301,6 +301,6 @@ export function AppShell() {
 
 function pageTitle(pathname: string) {
   if (pathname === '/') return 'Overview';
-  const known: Record<string, string> = { '/issues': 'Issues', '/pull-requests': 'Pull requests', '/repositories': 'Repositories', '/projects': 'Projects', '/graph': 'Knowledge graph', '/concepts': 'Concepts', '/notes': 'Notes', '/quotes': 'Quote library', '/activity': 'Activity', '/plans': 'Daily plans', '/planning': 'Labels & milestones', '/jobs': 'Scheduled jobs', '/commands': 'Action center', '/workspace': 'Profile & pins', '/profile': 'Profile & pins', '/intro': 'Introduction', '/settings/ai': 'AI Runtime', '/settings/notifications': 'Notification settings', '/settings/updates': 'Application updates', '/remove': 'Remove items', '/logs': 'Logs & diagnostics', '/help': 'Help & shortcuts', '/notifications': 'Notifications', '/settings': 'Settings' };
+  const known: Record<string, string> = { '/agents': 'Agents', '/issues': 'Issues', '/pull-requests': 'Pull requests', '/repositories': 'Repositories', '/projects': 'Projects', '/graph': 'Knowledge graph', '/concepts': 'Concepts', '/notes': 'Notes', '/quotes': 'Quote library', '/activity': 'Activity', '/plans': 'Daily plans', '/planning': 'Labels & milestones', '/jobs': 'Scheduled jobs', '/commands': 'Action center', '/workspace': 'Profile & pins', '/profile': 'Profile & pins', '/intro': 'Introduction', '/settings/ai': 'AI Runtime', '/settings/notifications': 'Notification settings', '/settings/updates': 'Application updates', '/remove': 'Remove items', '/logs': 'Logs & diagnostics', '/help': 'Help & shortcuts', '/notifications': 'Notifications', '/settings': 'Settings' };
   return known[pathname] || 'Workspace';
 }

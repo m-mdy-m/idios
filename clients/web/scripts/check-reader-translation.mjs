@@ -4,10 +4,26 @@ import { extractPartialReaderTranslation, extractReaderPDFText, normalizeReaderS
 import { buildFaithfulTranslationInstructions, buildTranslationContext } from '../src/features/shelf/model/translation/context.ts';
 import { validateRawTranslationAlignment, validateTranslationIntegrity } from '../src/features/shelf/model/translation/source-integrity.ts';
 import { translationJobs } from '../src/features/shelf/model/translation/job-manager.ts';
-import { createTranslationBenchmarkReport, translationBenchmarkFixtures, translationBenchmarkRubric } from '../src/features/shelf/model/translation/benchmarks.ts';
+import { createTranslationBenchmarkReport, evaluateTranslationBenchmarkCandidate, translationBenchmarkFixtures, translationBenchmarkRubric } from '../src/features/shelf/model/translation/benchmarks.ts';
 
 const source = 'A careful reader follows the argument. The result is not guaranteed.';
 const readerPageSource = await readFile(new URL('../src/features/shelf/ShelfPDFReaderPage.tsx', import.meta.url), 'utf8');
+assert.ok(
+  readerPageSource.includes("Reader annotations (supporting context only):\\n"),
+  'annotation context must use a real newline escape in the prompt source',
+);
+assert.ok(
+  !readerPageSource.includes("Reader annotations (supporting context only):\\\\n"),
+  'annotation context must not emit a literal backslash-n sequence',
+);
+assert.ok(
+  readerPageSource.includes(".filter(Boolean).join('\\n\\n')"),
+  'prompt sections must be separated by real blank lines',
+);
+assert.ok(
+  !readerPageSource.includes(".filter(Boolean).join('\\\\n\\\\n')"),
+  'prompt assembly must not use double-escaped newline separators',
+);
 assert.ok(!/task:\s*'translation',[\s\S]{0,100}reasoning_effort\s*:/.test(readerPageSource), 'Shelf translation must not force a reasoning/thinking request on the selected model.');
 const rawlsTitlePage = [
   'A THEORY OF JUSTICE',
@@ -285,13 +301,93 @@ for (let index = 0; index < 60; index += 1) {
 }
 assert.ok(manager.list().length <= 40);
 assert.equal(translationBenchmarkFixtures.length, 3);
-assert.equal(translationBenchmarkRubric.length, 6);
+assert.equal(translationBenchmarkRubric.length, 8);
 const benchmarkReport = createTranslationBenchmarkReport();
 assert.equal(benchmarkReport.fixtureCount, 3);
 assert.deepEqual(benchmarkReport.domainCounts, { philosophy: 1, technical: 1, general: 1 });
-assert.equal(benchmarkReport.deterministicChecks, 'structural-and-required-meaning-markers');
+assert.equal(benchmarkReport.deterministicChecks, 'structure-markers-contamination-and-repetition');
 assert.equal(benchmarkReport.semanticReview.status, 'pending-maintainer-review');
 assert.equal(benchmarkReport.semanticReview.noQualityScoreClaimed, true);
+assert.equal(benchmarkReport.semanticReview.reviewedFixtures, 0, 'automation must never count proposed translations as human-reviewed');
+assert.deepEqual(benchmarkReport.semanticReview.pendingFixtureIDs, translationBenchmarkFixtures.map((fixture) => fixture.id));
+assert.deepEqual(benchmarkReport.semanticReview.reviewDimensions, ['semantic-fidelity', 'readability', 'ambiguity-handling']);
+assert.ok(benchmarkReport.semanticReview.reviewRecords.every((record) => record.status === 'pending'));
+
+for (const fixture of translationBenchmarkFixtures) {
+  const baseline = evaluateTranslationBenchmarkCandidate(fixture, fixture.proposedPersianReference);
+  assert.equal(baseline.passed, true, fixture.id + ' proposed baseline must satisfy its deterministic contract');
+  assert.equal(baseline.deterministicOnly, true);
+  assert.equal(baseline.semanticReviewRequired, true);
+}
+
+const philosophyFixture = translationBenchmarkFixtures.find((fixture) => fixture.id === 'rawls-preface-justice-theory');
+assert.ok(philosophyFixture, 'the Rawls page-21 preface fixture must be present');
+assert.ok(philosophyFixture.source.startsWith('The section headings, the remarks that preface each chapter'));
+assert.ok(philosophyFixture.source.includes('considered judgments'));
+assert.ok(philosophyFixture.source.includes('especially of utilitarianism'));
+assert.ok(philosophyFixture.forbiddenTargetMeaningChecks?.includes('اینترنت'));
+
+const emptyCandidate = evaluateTranslationBenchmarkCandidate(philosophyFixture, '   ');
+assert.deepEqual(emptyCandidate.findings.map((finding) => finding.code), ['empty-output'], 'empty output should report only its root cause');
+
+const negationRegression = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference.replace('به این معنا نیست', 'این یعنی'),
+);
+assert.ok(negationRegression.findings.some((finding) => finding.code === 'missing-meaning-marker'), 'a reversed negation must be flagged');
+
+const qualifierRegression = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference.replace('صرفاً کاربردی', 'کاربردی'),
+);
+assert.ok(qualifierRegression.findings.some((finding) => finding.code === 'missing-meaning-marker'), 'a dropped qualifier must be flagged');
+
+const referenceNumberRegression = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference.replace('بند ۹', 'بند ۱۰'),
+);
+assert.ok(referenceNumberRegression.findings.some((finding) => finding.code === 'missing-meaning-marker'), 'changed section references must be flagged');
+const rawlsSentences = philosophyFixture.proposedPersianReference.split(/(?<=[.!؟?])\s+/u);
+const omittedSentence = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  rawlsSentences.slice(1).join(' '),
+);
+assert.ok(omittedSentence.findings.some((finding) => finding.code === 'sentence-count'), 'omitted sentences must be flagged');
+
+
+const paragraphRegression = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference.replace(/\n\s*\n/g, ' '),
+);
+assert.ok(paragraphRegression.findings.some((finding) => finding.code === 'paragraph-count'), 'collapsed paragraph boundaries must be flagged');
+
+const terminologyRegression = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference.replace('نظریهٔ محتوایی', 'نظریه'),
+);
+assert.ok(terminologyRegression.findings.some((finding) => finding.code === 'missing-terminology'), 'a missing preferred glossary equivalent must be flagged');
+
+const unrelatedWrongSource = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  'در ارائه نظریه عدالت، سعی کردم عدالت اینترنتی را توضیح دهم.',
+);
+assert.ok(unrelatedWrongSource.findings.some((finding) => finding.code === 'forbidden-target-content'), 'known unrelated/wrong-source content must be flagged');
+assert.ok(unrelatedWrongSource.findings.some((finding) => finding.code === 'missing-meaning-marker'), 'wrong-source output must also fail the expected proposition markers');
+
+const firstRawlsSentence = philosophyFixture.proposedPersianReference.split(/(?<=[.!؟?])\s+/u)[0];
+const repeatedSentence = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference.replace(firstRawlsSentence, firstRawlsSentence + ' ' + firstRawlsSentence),
+);
+assert.ok(repeatedSentence.findings.some((finding) => finding.code === 'repeated-sentence'), 'verbatim sentence loops must be flagged');
+
+const firstRawlsParagraph = philosophyFixture.proposedPersianReference.split(/\n\s*\n/)[0];
+const repeatedParagraph = evaluateTranslationBenchmarkCandidate(
+  philosophyFixture,
+  philosophyFixture.proposedPersianReference + '\n\n' + firstRawlsParagraph,
+);
+assert.ok(repeatedParagraph.findings.some((finding) => finding.code === 'repeated-paragraph'), 'verbatim paragraph loops must be flagged');
+
 for (const fixture of translationBenchmarkFixtures) {
   assert.equal(fixture.proposedPersianReference.split(/\n\s*\n/).length, fixture.source.split(/\n\s*\n/).length);
   assert.equal(fixture.reviewStatus, 'maintainer-review-required');
@@ -306,45 +402,62 @@ const readerSource = await readFile(new URL('../src/features/shelf/components/Sh
 const companionSource = await readFile(new URL('../src/features/shelf/components/ShelfTranslationPanel.tsx', import.meta.url), 'utf8');
 const panelStyles = await readFile(new URL('../src/features/shelf/components/ShelfTranslationPanel.css', import.meta.url), 'utf8');
 const readerStyles = await readFile(new URL('../src/features/shelf/components/ShelfPDFReader.css', import.meta.url), 'utf8');
-assert.ok(readerSource.includes('translationJobs.subscribe(setTranslationJobSnapshots)'));
-assert.ok(readerSource.includes("requestTranslation(currentPageText, 'page', signal, jobID)"));
-const pageTranslationEffect = readerSource.match(/useEffect\(\(\) => \{\s*if \(!translationOpen \|\| !currentPageText\.trim\(\) \|\| !pdf \|\| !translationModel\) return;[\s\S]*?\n\s*\}, \[([^\]]+)\]\);/);
+// Structural assertions are a last resort for UI wiring that has no isolated pure helper.
+// Compacting whitespace makes these contracts insensitive to ordinary formatting changes;
+// behavior itself is exercised above through the translation and job-manager APIs.
+const compactSource = (value) => value.replace(/\s+/g, '');
+const compactReaderSource = compactSource(readerSource);
+const compactReaderPageSource = compactSource(readerPageSource);
+const compactCompanionSource = compactSource(companionSource);
+const compactPanelStyles = compactSource(panelStyles);
+const compactReaderStyles = compactSource(readerStyles);
+
+assert.ok(compactReaderSource.includes("onOpenFocusTool:(tool:'search'|'translate',initialText?:string)=>void;"), 'Focus Mode must accept the translate tool as a supported action');
+assert.ok(compactReaderSource.includes("onOpenFocusTool('translate',pending.quote)"), 'the Focus Mode selection card must open quick translation with the selected passage');
+assert.ok(compactReaderSource.includes(compactSource('aria-label="Translate selected passage"')), 'the selected-passage translation action must be accessible by name');
+assert.ok(compactReaderPageSource.includes("typeFocusTool='search'|'translate'|null;"), 'the page-level Focus tool state must support translation');
+assert.ok(compactReaderPageSource.includes("{tool&&(focused||tool==='search')&&<section"), 'the quick tool panel must render translation while Focus Mode is active');
+assert.ok(compactReaderSource.includes('translationJobs.subscribe(setTranslationJobSnapshots)'));
+assert.ok(compactReaderSource.includes("requestTranslation(currentPageText,'page',signal,jobID)"));
+const pageTranslationEffect = readerSource.match(
+  /useEffect\(\(\)\s*=>\s*\{\s*if\s*\(!translationOpen\s*\|\|\s*!currentPageText\.trim\(\)\s*\|\|\s*!pdf\s*\|\|\s*!translationModel\)\s*return;[\s\S]*?\n\s*\},\s*\[([^\]]+)\]\s*\);/,
+);
 assert.ok(pageTranslationEffect, 'the page translation effect must remain discoverable as a focused lifecycle block');
-assert.match(pageTranslationEffect[1], /\btranslationOpen\b/, 'opening the companion after mount must re-run the page effect');
-assert.match(pageTranslationEffect[1], /\bcurrentPageTranslationKey\b/, 'page changes and exact-source changes must re-run the page effect');
-assert.ok(readerSource.includes('translationSourceIdentity(currentPageText)'));
-assert.ok(readerSource.includes('const pageKey = currentPageTranslationKey'), 'learning-analysis cache must share the exact page/source identity');
-assert.ok(readerSource.includes('currentPageTranslationKeyRef.current !== pageKey'), 'late learning-analysis results must not update a different page');
-assert.ok(readerSource.includes('learningAnalysisSequenceRef.current === requestSequence'), 'late learning-analysis results must not clear a newer request state');
-assert.ok(readerSource.includes('learningAnalysisSequenceRef.current !== requestSequence'), 'superseded analysis must not restore stale page data or cache entries');
-assert.ok(readerSource.includes('learningAnalysisSequenceRef.current += 1'), 'refresh must invalidate in-flight learning analysis for the same page key');
-assert.ok(readerSource.includes('pageLearningCache.current.delete(`${currentPageTranslationKey}:grammar`)'), 'refresh must invalidate grammar analysis for the current source');
-assert.ok(readerSource.includes('translationJobs.cancel(job.id)'), 'refresh must cancel every stale in-flight page translation');
-assert.ok(readerSource.includes('translationPageJobByKey.current.set(key, jobID)'), 'each page request must own an independent job identity');
-assert.ok(readerSource.includes('translationPageJobByKey.current.get(key) !== jobID'), 'a late same-page job must not overwrite or clear its replacement');
-assert.ok(readerSource.includes('!signal?.aborted'), 'aborted streams must not publish progress or partial translation UI');
-assert.ok(readerSource.includes('cancelledPageJobIDs.has(jobID)'), 'refresh must clear job identity for every cancelled page request');
-assert.ok(readerSource.includes('chunkCachePrefixes.some((prefix) => key.startsWith(prefix))'), 'refresh must evict cached page, grammar and IELTS chunks for the exact source');
-assert.ok(readerSource.includes('`${currentPageTranslationKey}:word:${normalizeTranslationMatch(word)}`'), 'word explanations must be cached against the exact page source');
-assert.ok(readerSource.includes('normalizeReaderSelectionText'));
-assert.ok(companionSource.includes('dir={targetLanguage'));
-assert.ok(companionSource.includes('lang={targetLanguage}'), 'the companion must expose the selected language semantically');
-assert.ok(companionSource.includes('splitMixedDirectionText(value)'), 'embedded LTR words and Western numerals must use the tested bidi splitter');
-assert.ok(companionSource.includes('className="shelf-translation-panel__header"') && companionSource.includes('className="shelf-translation-panel__actions"'), 'RTL header and control groups must remain explicit flex regions');
-assert.ok(panelStyles.includes('.shelf-translation-panel__actions { display:flex;'), 'header controls must retain a flex layout in RTL');
-assert.ok(panelStyles.includes('.shelf-translation-panel[dir="rtl"] .shelf-translation-panel__mode-menu button'), 'mode-menu labels must align correctly in RTL');
-assert.ok(readerStyles.includes('user-select:text'), 'PDF text must remain selectable');
-assert.ok(readerStyles.includes('.shelf-pdf-reader__word-hover {') && readerStyles.includes('pointer-events:none'), 'word hover overlays must not intercept PDF selection');
-assert.ok(readerStyles.includes('::selection') && readerStyles.includes('::highlight(idios-shelf-word-hover)'), 'native selection and word hover must retain separate rendering paths');
-assert.ok(companionSource.includes('onStopTranslation'));
-assert.ok(panelStyles.includes('@media (prefers-reduced-motion: reduce)'), 'the companion must respect reduced-motion preferences');
-assert.ok(panelStyles.includes('@media (max-width: 520px)'), 'the companion must have a narrow viewport layout');
-assert.ok(panelStyles.includes('.shelf-translation-panel[lang="fa"]') && panelStyles.includes('.shelf-translation-panel[lang="ar"]'), 'Persian and Arabic typography must be explicit');
-assert.ok(panelStyles.includes('unicode-bidi: isolate'), 'embedded LTR runs must be isolated from surrounding RTL prose');
+assert.match(pageTranslationEffect[1], /translationOpen/, 'opening the companion after mount must re-run the page effect');
+assert.match(pageTranslationEffect[1], /currentPageTranslationKey/, 'page changes and exact-source changes must re-run the page effect');
+assert.ok(compactReaderSource.includes('translationSourceIdentity(currentPageText)'));
+assert.ok(compactReaderSource.includes('constpageKey=currentPageTranslationKey;'), 'learning-analysis cache must share the exact page/source identity');
+assert.ok(compactReaderSource.includes('currentPageTranslationKeyRef.current!==pageKey'), 'late learning-analysis results must not update a different page');
+assert.ok(compactReaderSource.includes('learningAnalysisSequenceRef.current===requestSequence'), 'late learning-analysis results must not clear a newer request state');
+assert.ok(compactReaderSource.includes('learningAnalysisSequenceRef.current!==requestSequence'), 'superseded analysis must not restore stale page data or cache entries');
+assert.ok(compactReaderSource.includes('learningAnalysisSequenceRef.current+=1'), 'refresh must invalidate in-flight learning analysis for the same page key');
+assert.ok(compactReaderSource.includes('pageLearningCache.current.delete(`${currentPageTranslationKey}:grammar`)'), 'refresh must invalidate grammar analysis for the current source');
+assert.ok(compactReaderSource.includes('translationJobs.cancel(job.id)'), 'refresh must cancel every stale in-flight page translation');
+assert.ok(compactReaderSource.includes('translationPageJobByKey.current.set(key,jobID)'), 'each page request must own an independent job identity');
+assert.ok(compactReaderSource.includes('translationPageJobByKey.current.get(key)!==jobID'), 'a late same-page job must not overwrite or clear its replacement');
+assert.ok(compactReaderSource.includes('!signal?.aborted'), 'aborted streams must not publish progress or partial translation UI');
+assert.ok(compactReaderSource.includes('cancelledPageJobIDs.has(jobID)'), 'refresh must clear job identity for every cancelled page request');
+assert.ok(compactReaderSource.includes('chunkCachePrefixes.some((prefix)=>key.startsWith(prefix))'), 'refresh must evict cached page, grammar and IELTS chunks for the exact source');
+assert.ok(compactReaderSource.includes('`${currentPageTranslationKey}:word:${normalizeTranslationMatch(word)}`'), 'word explanations must be cached against the exact page source');
+assert.ok(compactReaderSource.includes('normalizeReaderSelectionText'));
+assert.ok(compactCompanionSource.includes('dir={targetLanguage'));
+assert.ok(compactCompanionSource.includes('lang={targetLanguage}'), 'the companion must expose the selected language semantically');
+assert.ok(compactCompanionSource.includes('splitMixedDirectionText(value)'), 'embedded LTR words and Western numerals must use the tested bidi splitter');
+assert.ok(compactCompanionSource.includes('className="shelf-translation-panel__header"') && compactCompanionSource.includes('className="shelf-translation-panel__actions"'), 'RTL header and control groups must remain explicit flex regions');
+assert.ok(compactPanelStyles.includes('.shelf-translation-panel__actions{display:flex;'), 'header controls must retain a flex layout in RTL');
+assert.ok(compactPanelStyles.includes('.shelf-translation-panel[dir="rtl"].shelf-translation-panel__mode-menubutton'), 'mode-menu labels must align correctly in RTL');
+assert.ok(compactReaderStyles.includes('user-select:text'), 'PDF text must remain selectable');
+assert.ok(compactReaderStyles.includes('.shelf-pdf-reader__word-hover{') && compactReaderStyles.includes('pointer-events:none'), 'word hover overlays must not intercept PDF selection');
+assert.ok(compactReaderStyles.includes('::selection') && compactReaderStyles.includes('::highlight(idios-shelf-word-hover)'), 'native selection and word hover must retain separate rendering paths');
+assert.ok(compactCompanionSource.includes('onStopTranslation'));
+assert.ok(compactPanelStyles.includes('@media(prefers-reduced-motion:reduce)'), 'the companion must respect reduced-motion preferences');
+assert.ok(compactPanelStyles.includes('@media(max-width:520px)'), 'the companion must have a narrow viewport layout');
+assert.ok(compactPanelStyles.includes('.shelf-translation-panel[lang="fa"]') && compactPanelStyles.includes('.shelf-translation-panel[lang="ar"]'), 'Persian and Arabic typography must be explicit');
+assert.ok(compactPanelStyles.includes('unicode-bidi:isolate'), 'embedded LTR runs must be isolated from surrounding RTL prose');
 const hoverRules = [...panelStyles.matchAll(/\.shelf-translation-panel__linked-segment:hover\s*\{([^}]*)\}/g)];
 assert.ok(hoverRules.length > 0 && !/box-shadow\s*:\s*0\s+0\s+0\s+2px/i.test(hoverRules.at(-1)[1]), 'linked-term hover must not add the previous blue glow');
-assert.ok(readerStyles.includes('background:rgb(251 191 36 / 36%)'), 'PDF word hover must use a restrained warm highlight');
-assert.ok(readerStyles.includes('background:rgb(58 118 238 / 38%)'), 'native text selection must remain visually distinct from word hover');
+assert.ok(compactReaderStyles.includes('background:rgb(25119136/36%)'), 'PDF word hover must use a restrained warm highlight');
+assert.ok(compactReaderStyles.includes('background:rgb(58118238/38%)'), 'native text selection must remain visually distinct from word hover');
 
 console.log('Translation benchmark report:', JSON.stringify(benchmarkReport));
 console.log('Reader translation checks passed.');

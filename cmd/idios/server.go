@@ -20,7 +20,7 @@ import (
 
 func isServerCommand(command string) bool {
 	switch command {
-	case "serve", "web", "server":
+	case "serve", "web", "server", "daemon":
 		return true
 	default:
 		return false
@@ -42,7 +42,7 @@ func runServerCommand(args []string, stdout, stderr io.Writer) int {
 		return runServe(args[1:], stdout, stderr)
 	case "web":
 		return runWeb(args[1:], stdout, stderr)
-	case "server":
+	case "server", "daemon":
 		return runServerControl(args[1:], stdout, stderr)
 	default:
 		printServerHelp(stderr)
@@ -241,7 +241,7 @@ func runServerControl(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "resolve IDIOS executable: %v\n", exeErr)
 			return 1
 		}
-		if err := server.StartDetached(executable, "serve"); err != nil {
+		if err := server.StartDetached(executable, "serve", "--no-open"); err != nil {
 			fmt.Fprintf(stderr, "start IDIOS server: %v\n", err)
 			return 1
 		}
@@ -277,7 +277,7 @@ func runServerControl(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		if running, _ := server.Probe(baseURL); !running {
-			if err := server.StartDetached(executable, "serve"); err != nil {
+			if err := server.StartDetached(executable, daemonInstallStartArgs()...); err != nil {
 				fmt.Fprintf(stderr, "startup entry installed but server could not be started: %v\n", err)
 				return 1
 			}
@@ -335,7 +335,15 @@ Usage:
   idios serve [--addr 127.0.0.1:43170] [--db PATH] [--open] [--no-open]
   idios web [--no-open]
   idios server start|stop|status|install|uninstall
+  idios daemon start|stop|status|install|uninstall  (resident service alias)
   idios serve start|stop|status|install|uninstall  (aliases)
 
 The server binds to loopback only. 'install' enables per-user startup on login.`)
+}
+
+
+// daemonInstallStartArgs keeps the resident service headless on login.
+// The native desktop shell is started independently by its desktop shortcut.
+func daemonInstallStartArgs() []string {
+	return []string{"serve", "--no-open"}
 }
