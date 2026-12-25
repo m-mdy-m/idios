@@ -3,12 +3,48 @@ package sqlite
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"idios/internal/domain"
 )
+
+
+var (
+	capabilityAuditSecretPattern = regexp.MustCompile(`(?i)(authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|password|secret)([[:space:]]*[:=][[:space:]]*)("[^"]*"|'[^']*'|[^[:space:]&,;]+)`)
+	capabilityAuditBearerPattern = regexp.MustCompile(`(?i)Bearer[[:space:]]+[A-Za-z0-9._~+/-]+=*`)
+	capabilityAuditURLPattern    = regexp.MustCompile(`(?i)https?://[^[:space:]"'<>]+`)
+)
+
+func redactCapabilityAuditURL(value string) string {
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return value
+	}
+	parsed.User = nil
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return parsed.String()
+}
+
+func redactCapabilityAuditText(value string) string {
+	value = capabilityAuditURLPattern.ReplaceAllStringFunc(value, redactCapabilityAuditURL)
+	value = capabilityAuditSecretPattern.ReplaceAllString(value, `$1$2[REDACTED]`)
+	return capabilityAuditBearerPattern.ReplaceAllString(value, "Bearer [REDACTED]")
+}
+
+func redactCapabilityAuditResource(value string) string {
+	value = strings.TrimSpace(value)
+	if strings.Contains(value, "://") {
+		value = redactCapabilityAuditURL(value)
+	} else if index := strings.IndexAny(value, "?#"); index >= 0 {
+		value = value[:index]
+	}
+	return redactCapabilityAuditText(value)
+}
 
 const (
 	maxCapabilityAgentID      = 128
@@ -80,6 +116,8 @@ func validateAgentCapabilityRequest(agentID, capability, resource string, requir
 }
 
 func appendAIAgentCapabilityAudit(ctx context.Context, p provider, agentID, capability, resource, event, decision, reason string, at time.Time) error {
+	resource = redactCapabilityAuditResource(resource)
+	reason = redactCapabilityAuditText(reason)
 	_, err := p.changes(ctx, `INSERT INTO ai_agent_capability_audit
 		(id,agent_id,capability,resource,event,decision,reason,created_at)
 		VALUES(?,?,?,?,?,?,?,?)`,
@@ -91,7 +129,7 @@ func (s *Store) CreateAIAgentCapabilityApproval(ctx context.Context, item domain
 	item.AgentID = strings.TrimSpace(item.AgentID)
 	item.Capability = strings.TrimSpace(item.Capability)
 	item.Resource = strings.TrimSpace(item.Resource)
-	item.Reason = strings.TrimSpace(item.Reason)
+	item.Reason = redactCapabilityAuditText(strings.TrimSpace(item.Reason))
 	if err := validateAgentCapabilityRequest(item.AgentID, item.Capability, item.Resource, true); err != nil {
 		return domain.AgentCapabilityApproval{}, err
 	}
