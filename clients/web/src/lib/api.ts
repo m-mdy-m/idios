@@ -539,8 +539,18 @@ export const api = {
     request<{ allowed: boolean; reason: string; grant_id?: string; audit_id: string }>(`/api/ai/agents/${encodeURIComponent(agentID)}/capabilities/check`, json('POST', { capability, resource })),
   revokeAIAgentCapability: (agentID: string, grantID: string) =>
     request<{ status: string }>(`/api/ai/agents/${encodeURIComponent(agentID)}/capabilities/${encodeURIComponent(grantID)}`, { method: 'DELETE' }),
-  aiAgentCapabilityAudit: (id: string, limit = 100) => request<AgentCapabilityAuditEvent[]>(`/api/ai/agents/${encodeURIComponent(id)}/capability-audit?limit=${limit}`),
-  aiAgentCapabilityAuditExportURL: (id: string, format: 'json' | 'csv' = 'json') => `/api/ai/agents/${encodeURIComponent(id)}/capability-audit/export?format=${format}`,
+  aiAgentCapabilityAudit: (id: string, limit = 100, filters: { event?: string; decision?: string } = {}) => {
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (filters.event) query.set('event', filters.event);
+    if (filters.decision) query.set('decision', filters.decision);
+    return request<AgentCapabilityAuditEvent[]>(`/api/ai/agents/${encodeURIComponent(id)}/capability-audit?${query.toString()}`);
+  },
+  aiAgentCapabilityAuditExportURL: (id: string, format: 'json' | 'csv' = 'json', filters: { event?: string; decision?: string } = {}) => {
+    const query = new URLSearchParams({ format });
+    if (filters.event) query.set('event', filters.event);
+    if (filters.decision) query.set('decision', filters.decision);
+    return `/api/ai/agents/${encodeURIComponent(id)}/capability-audit/export?${query.toString()}`;
+  },
   saveAIAgent: (agent: AIAgent) => agent.id ? request<AIAgent>(`/api/ai/agents/${encodeURIComponent(agent.id)}`, json('PUT', agent)) : request<AIAgent>('/api/ai/agents', json('POST', agent)),
   deleteAIAgent: (id: string) => request<{ deleted: boolean }>(`/api/ai/agents/${encodeURIComponent(id)}`, json('DELETE')),
   aiAgentMemories: (agentID?: string) => request<AIAgentMemory[]>(`/api/ai/agent-memories${agentID ? `?agent_id=${encodeURIComponent(agentID)}` : ''}`),
