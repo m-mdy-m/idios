@@ -177,6 +177,7 @@ type NotificationStore interface {
 	BeginDesktopNotificationDelivery(context.Context, string, time.Time) error
 	CompleteDesktopNotificationDelivery(context.Context, string, time.Time) error
 	FailDesktopNotificationDelivery(context.Context, string, string, time.Time) error
+	RetryDesktopNotificationDelivery(context.Context, string, time.Time) error
 	DeleteNotification(context.Context, string) error
 	MarkNotificationsRead(context.Context) error
 }
