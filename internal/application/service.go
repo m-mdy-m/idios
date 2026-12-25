@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"io"
 	"idios/internal/domain"
 	"idios/internal/localgit"
 	"idios/internal/ports"
@@ -31,6 +32,7 @@ type Service struct {
 	*SettingsService
 	*PlanService
 	*ShelfService
+	*WorkspaceBackupService
 }
 
 // New composes small domain services behind one stable application facade.
