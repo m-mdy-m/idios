@@ -25,6 +25,8 @@ type RepositoryStore interface {
 	SetRepositorySetting(context.Context, string, string, string) error
 	GetRepositorySettings(context.Context, string) ([]domain.RepositorySetting, error)
 	ListRepositoryFiles(context.Context, string) ([]domain.RepositoryFile, error)
+	ListRepositoryFileMetadata(context.Context, string) ([]domain.RepositoryFileMetadata, error)
+	GetRepositoryFile(context.Context, string, string) (domain.RepositoryFile, error)
 	SaveRepositoryFile(context.Context, string, string, string) (domain.RepositoryFile, error)
 	DeleteRepositoryFile(context.Context, string, string) error
 	ListRepositoryTags(context.Context, string) ([]domain.RepositoryTag, error)
