@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { PageHeading } from '@/design-system';
 import { api } from '@/lib/api';
-import type { MimiWorkspaceEntry, MimiWorkspaceFile, MimiWorkspaceState } from '@/types/idios';
+import type { MimiWorkspaceEntry, MimiWorkspaceFile, MimiWorkspaceState, MimiWorkspaceSearchReport } from '@/types/idios';
 import './MimiWorkbenchPage.css';
 
 function parentPath(value: string): string {
@@ -30,8 +30,10 @@ export function MimiWorkbenchPage() {
   const [currentPath, setCurrentPath] = useState('');
   const [selectedFile, setSelectedFile] = useState<MimiWorkspaceFile | null>(null);
   const [filter, setFilter] = useState('');
+  const [searchResults, setSearchResults] = useState<MimiWorkspaceSearchReport | null>(null);
   const [loadingWorkspace, setLoadingWorkspace] = useState(true);
   const [loadingTree, setLoadingTree] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [loadingFile, setLoadingFile] = useState(false);
   const [savingWorkspace, setSavingWorkspace] = useState(false);
   const [revokingWorkspace, setRevokingWorkspace] = useState(false);
@@ -47,6 +49,7 @@ export function MimiWorkbenchPage() {
       setCurrentPath(result.path || '');
       setSelectedFile(null);
       setFilter('');
+      setSearchResults(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not read the selected workspace.');
     } finally {
@@ -82,6 +85,22 @@ export function MimiWorkbenchPage() {
     if (!query) return entries;
     return entries.filter((entry) => entry.name.toLocaleLowerCase().includes(query));
   }, [entries, filter]);
+
+  async function searchWorkspace() {
+    const query = filter.trim();
+    if (query.length < 2 || searching) return;
+    setSearching(true);
+    setError('');
+    try {
+      const report = await api.mimiWorkspaceSearch(query);
+      setSearchResults(report);
+      setSelectedFile(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not search the selected workspace.');
+    } finally {
+      setSearching(false);
+    }
+  }
 
   async function connectWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -129,19 +148,23 @@ export function MimiWorkbenchPage() {
     }
   }
 
-  async function openFile(entry: MimiWorkspaceEntry) {
-    if (!entry.previewable || entry.symlink || entry.directory) return;
+  async function openFilePath(path: string) {
     setLoadingFile(true);
     setSelectedFile(null);
     setError('');
     try {
-      const file = await api.mimiWorkspaceFile(entry.path);
+      const file = await api.mimiWorkspaceFile(path);
       setSelectedFile(file);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not preview this file.');
     } finally {
       setLoadingFile(false);
     }
+  }
+
+  async function openFile(entry: MimiWorkspaceEntry) {
+    if (!entry.previewable || entry.symlink || entry.directory) return;
+    await openFilePath(entry.path);
   }
 
   function askMimiAboutFile() {
@@ -224,11 +247,22 @@ export function MimiWorkbenchPage() {
             {currentPath ? <><ChevronRight size={13} /><span>{currentPath}</span></> : <strong>Root</strong>}
           </div>
           <div className="mimi-workbench__file-tools">
-            <label><Search size={14} /><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter this folder…" aria-label="Filter current folder" /></label>
-            {currentPath && <button type="button" onClick={() => void loadTree(parentPath(currentPath))}><ArrowUp size={14} /> Up</button>}
+            <label><Search size={14} /><input value={filter} onChange={(event) => { setFilter(event.target.value); setSearchResults(null); }} onKeyDown={(event) => { if (event.key === 'Enter') void searchWorkspace(); }} placeholder="Filter names or search all files…" aria-label="Filter current folder or search workspace" /></label>
+            <button type="button" onClick={() => void searchWorkspace()} disabled={filter.trim().length < 2 || searching}>{searching ? 'Searching…' : 'Search all'}</button>
+            {currentPath && !searchResults && <button type="button" onClick={() => void loadTree(parentPath(currentPath))}><ArrowUp size={14} /> Up</button>}
+            {searchResults && <button type="button" onClick={() => setSearchResults(null)}><X size={14} /> Files</button>}
           </div>
-          <div className="mimi-workbench__entry-list" aria-busy={loadingTree}>
-            {loadingTree ? <div className="mimi-workbench__empty">Reading folder…</div> : visibleEntries.length ? visibleEntries.map((entry) => <button
+          <div className="mimi-workbench__entry-list" aria-busy={loadingTree || searching}>
+            {loadingTree ? <div className="mimi-workbench__empty">Reading folder…</div> : searching ? <div className="mimi-workbench__empty">Searching authorized text files…</div> : searchResults ? searchResults.results.length ? searchResults.results.map((result) => <button
+              type="button"
+              key={result.path + ':' + result.line}
+              className={'mimi-workbench__entry mimi-workbench__search-result' + (selectedFile?.path === result.path ? ' is-selected' : '')}
+              onClick={() => void openFilePath(result.path)}
+              title={'Open ' + result.path + ' at line ' + result.line}
+            >
+              <span className="mimi-workbench__entry-icon"><FileCode2 size={16} /></span>
+              <span className="mimi-workbench__search-result-copy"><strong>{result.path}</strong><small>Line {result.line} · {result.snippet}</small></span>
+            </button>) : <div className="mimi-workbench__empty">No matches found in the selected workspace.</div> : visibleEntries.length ? visibleEntries.map((entry) => <button
               type="button"
               key={entry.path}
               className={'mimi-workbench__entry' + (selectedFile?.path === entry.path ? ' is-selected' : '') + (entry.symlink ? ' is-disabled' : '')}
@@ -241,7 +275,7 @@ export function MimiWorkbenchPage() {
               {entry.directory ? <ChevronRight size={14} /> : <small>{entry.symlink ? 'link' : formatBytes(entry.size)}</small>}
             </button>) : <div className="mimi-workbench__empty">{filter ? 'No matching names in this folder.' : 'This folder is empty.'}</div>}
           </div>
-          <div className="mimi-workbench__tree-footer">{entries.length} visible entries <span>Hidden and sensitive paths are excluded</span></div>
+          <div className="mimi-workbench__tree-footer">{searchResults ? <>{searchResults.results.length} matches in {searchResults.files_scanned} files <span>{searchResults.truncated ? 'Results capped; refine your query' : 'Bounded text search'}</span></> : <>{entries.length} visible entries <span>Hidden and sensitive paths are excluded</span></>}</div>
         </> : <div className="mimi-workbench__empty mimi-workbench__empty--large"><FolderOpen size={26} /><strong>No workspace connected</strong><p>Connect a local folder to browse its project files here.</p></div>}
       </section>
 
