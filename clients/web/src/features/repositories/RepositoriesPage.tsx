@@ -3,7 +3,7 @@ import { Activity, ArrowUpRight, Box, CheckCircle2, ChevronDown, ChevronRight, F
 import { api } from '@/lib/api';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useWorkspaceStore } from '@/store/workspace-store';
-import type { ActivityEvent, Branch, CompletionRecord, Issue, Label, Milestone, Project, ProjectRepository, ProtocolCommand, PullRequest, Repository, RepositoryFile, RepositoryTag, RepositoryTagComparison, ScheduledJob } from '@/types/idios';
+import type { ActivityEvent, Branch, CompletionRecord, Issue, Label, Milestone, Project, ProjectRepository, ProtocolCommand, PullRequest, Repository, RepositoryFileMetadata, RepositoryTag, RepositoryTagComparison, ScheduledJob } from '@/types/idios';
 import { Badge, Button, Card, EmptyState, Field, PageHeading } from '@/design-system';
 import { Modal } from '@/design-system';
 import { CommandRunner } from '@/features/commands';
@@ -17,9 +17,9 @@ const visibleTabs: readonly RepoTab[] = ['Files', 'Git', 'Issues', 'Reviews', 'H
 type RepoTab = typeof tabs[number];
 const repositorySlug = (name: string) => name.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-type VirtualFileTreeNode = { name: string; path: string; isDirectory: boolean; file?: RepositoryFile; children: VirtualFileTreeNode[] };
+type VirtualFileTreeNode = { name: string; path: string; isDirectory: boolean; file?: RepositoryFileMetadata; children: VirtualFileTreeNode[] };
 
-function buildVirtualFileTree(files: RepositoryFile[]): VirtualFileTreeNode[] {
+function buildVirtualFileTree(files: RepositoryFileMetadata[]): VirtualFileTreeNode[] {
   const root: VirtualFileTreeNode[] = [];
   for (const file of files) {
     const segments = file.path.split('/').filter(Boolean);
@@ -182,6 +182,7 @@ export function RepositoriesPage() {
   const [projectsBusy, setProjectsBusy] = useState(false);
   const [projectBusy, setProjectBusy] = useState(false);
   const projectActionLock = useRef(false);
+  const fileLoadSequenceRef = useRef(0);
   const [projectToLink, setProjectToLink] = useState('');
   const [projectCreateOpen, setProjectCreateOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
@@ -191,7 +192,10 @@ export function RepositoriesPage() {
   const [issueToAddToProject, setIssueToAddToProject] = useState('');
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [completions, setCompletions] = useState<CompletionRecord[]>([]);
-  const [files, setFiles] = useState<RepositoryFile[]>([]);
+  const [files, setFiles] = useState<RepositoryFileMetadata[]>([]);
+  const [readmeContent, setReadmeContent] = useState('');
+  const [readmeLoading, setReadmeLoading] = useState(false);
+  const [fileLoading, setFileLoading] = useState(false);
   const [tags, setTags] = useState<RepositoryTag[]>([]);
   const [filePath, setFilePath] = useState('');
   const [fileContent, setFileContent] = useState('');
@@ -220,7 +224,7 @@ export function RepositoriesPage() {
     try {
       const [repoBranches, prs, repoLabels, repoMilestones, repoActivity, repoCompletions, allJobs, repoFiles, repoTags] = await Promise.all([
         api.repositoryBranches(repo.id), api.pullRequests({ repo: repo.id }), api.labels(repo.id), api.milestones('repository', repo.id),
-        api.activity({ type: 'repository', id: repo.id, limit: 30 }), api.completions(repo.id), api.jobs(), api.repositoryFiles(repo.id), api.repositoryTags(repo.id),
+        api.activity({ type: 'repository', id: repo.id, limit: 30 }), api.completions(repo.id), api.jobs(), api.repositoryFileMetadata(repo.id), api.repositoryTags(repo.id),
       ]);
       if (activeCheck && !activeCheck()) return;
       setBranches(repoBranches); setJobs(allJobs); setActiveBranchID((current) => repoBranches.some((item) => item.id === current) ? current : (repoBranches.find((item) => item.is_default)?.id || repoBranches[0]?.id || '')); setPullRequests(prs); setLabels(repoLabels.filter((item) => item.repository_id === repo.id));
@@ -237,6 +241,24 @@ export function RepositoriesPage() {
     setProjects([]);
     setProjectLinks([]);
   }, [selectedRepositoryID]);
+
+  useEffect(() => {
+    if (!selected || tab !== 'Overview') return;
+    const readme = files.find((file) => file.path.toLowerCase() === 'readme.md');
+    if (!readme) {
+      setReadmeContent('');
+      setReadmeLoading(false);
+      return;
+    }
+    let active = true;
+    setReadmeContent('');
+    setReadmeLoading(true);
+    void api.repositoryFile(selected.id, readme.path)
+      .then((file) => { if (active) setReadmeContent(file.content); })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Could not load README.md.'); })
+      .finally(() => { if (active) setReadmeLoading(false); });
+    return () => { active = false; };
+  }, [selectedRepositoryID, tab, files]);
 
   useEffect(() => {
     if (!selectedRepositoryID || tab !== 'Projects') return;
@@ -467,11 +489,29 @@ export function RepositoriesPage() {
       const file = node.file;
       if (!file) return [];
       const active = fileEditorOpen && filePath === file.path;
-      return [<button type="button" key={file.path} className={`simrepo-file-row ${active ? 'simrepo-file-row--active' : ''}`} style={{ paddingLeft: 18 + depth * 16 }} onClick={() => { setFilePath(file.path); setFileContent(file.content); setFileEditorOpen(true); setFileMessage(''); }}>
-        <span className="simrepo-file-tree__caret"><FileText size={13} /></span><span className="simrepo-file-icon">{file.path.toLowerCase().endsWith('.md') ? 'MD' : file.path.includes('.') ? '<>' : 'FILE'}</span><span>{node.name}</span><small>{file.content.length.toLocaleString()} B</small>
+      return [<button type="button" key={file.path} className={`simrepo-file-row ${active ? 'simrepo-file-row--active' : ''}`} style={{ paddingLeft: 18 + depth * 16 }} onClick={() => void openRepositoryFile(file.path)}>
+        <span className="simrepo-file-tree__caret"><FileText size={13} /></span><span className="simrepo-file-icon">{file.path.toLowerCase().endsWith('.md') ? 'MD' : file.path.includes('.') ? '<>' : 'FILE'}</span><span>{node.name}</span><small>{file.size.toLocaleString()} B</small>
       </button>];
     });
   }
+  async function openRepositoryFile(path: string) {
+    if (!selected) return;
+    const requestID = ++fileLoadSequenceRef.current;
+    setFilePath(path);
+    setFileContent('');
+    setFileEditorOpen(true);
+    setFileMessage('');
+    setFileLoading(true);
+    try {
+      const file = await api.repositoryFile(selected.id, path);
+      if (selected.id === file.repository_id && fileLoadSequenceRef.current === requestID) setFileContent(file.content);
+    } catch (cause) {
+      setFileMessage(cause instanceof Error ? cause.message : 'Could not load this file.');
+    } finally {
+      setFileLoading(false);
+    }
+  }
+
   const completedByType = {
     task: repositoryIssues.filter((item) => item.status === 'done' && item.type === 'task').length,
     bug: repositoryIssues.filter((item) => item.status === 'done' && item.type === 'bug').length,
@@ -484,7 +524,7 @@ export function RepositoriesPage() {
     catch (err) { setFileMessage(err instanceof Error ? err.message : 'Could not save file'); }
     finally { setFileBusy(false); }
   }
-  async function removeFile(file: RepositoryFile) {
+  async function removeFile(file: RepositoryFileMetadata) {
     if (!selected || !window.confirm(`Delete ${file.path} from this simulated repository?`)) return;
     try { await api.deleteRepositoryFile(selected.id, file.path); setFileMessage(`Deleted ${file.path}`); await refreshDetail(selected); }
     catch (err) { setFileMessage(err instanceof Error ? err.message : 'Could not delete file'); }
@@ -510,13 +550,27 @@ export function RepositoriesPage() {
     catch (err) { setError(err instanceof Error ? err.message : 'Could not load merged issues'); }
   }
 
-  function editReadme() {
+  async function editReadme() {
     const readme = files.find((file) => file.path.toLowerCase() === 'readme.md');
     setFilePath('README.md');
-    setFileContent(readme?.content ?? `# ${selected?.name ?? 'Repository'}\n\n${selected?.description ?? ''}\n`);
+    setFileContent('');
     setFileEditorOpen(true);
     setFileMessage('');
     selectTab('Files');
+    if (!readme) {
+      setFileContent(`# ${selected?.name ?? 'Repository'}\n\n${selected?.description ?? ''}\n`);
+      return;
+    }
+    if (!selected) return;
+    setFileLoading(true);
+    try {
+      const file = await api.repositoryFile(selected.id, readme.path);
+      setFileContent(file.content);
+    } catch (cause) {
+      setFileMessage(cause instanceof Error ? cause.message : 'Could not load README.md.');
+    } finally {
+      setFileLoading(false);
+    }
   }
 
   async function showTagChanges(tag: RepositoryTag) {
@@ -546,9 +600,11 @@ export function RepositoriesPage() {
         <div className="simrepo-overview__hero"><div><p className="eyebrow">SIMULATED REPOSITORY</p><h3>{selected.name}<span className="simrepo-branch-pill"><GitBranch size={13}/>{branches.find((item) => item.is_default)?.name || 'main'}</span></h3><p>{selected.description || 'A local IDIOS workspace with its own simulated files, changes and release tags.'}</p></div><Button variant="secondary" onClick={() => selectTab('Files')}><Box size={14}/> Browse files</Button></div>
         <section className="simrepo-panel simrepo-readme-panel">
           <div className="simrepo-panel__heading"><div><p className="eyebrow">README.md</p><h3>Repository overview</h3></div><Button variant="secondary" onClick={editReadme}><Pencil size={14}/> Edit README</Button></div>
-          {files.some((file) => file.path.toLowerCase() === 'readme.md')
-            ? <RepositoryMarkdownPreview source={files.find((file) => file.path.toLowerCase() === 'readme.md')?.content ?? ''}/>
-            : <div className="simrepo-readme-empty"><FileText size={22}/><div><strong>README.md is missing</strong><p>Add a README to describe what this repository is for.</p></div><Button variant="secondary" onClick={editReadme}><Plus size={14}/> Create README</Button></div>}
+          {readmeLoading
+            ? <p className="simrepo-muted">Loading README.md…</p>
+            : files.some((file) => file.path.toLowerCase() === 'readme.md')
+              ? <RepositoryMarkdownPreview source={readmeContent}/>
+              : <div className="simrepo-readme-empty"><FileText size={22}/><div><strong>README.md is missing</strong><p>Add a README to describe what this repository is for.</p></div><Button variant="secondary" onClick={editReadme}><Plus size={14}/> Create README</Button></div>}
         </section>
 
         <section className={`simrepo-insights ${insightsOpen ? 'simrepo-insights--open' : ''}`}>
@@ -598,7 +654,7 @@ export function RepositoriesPage() {
       {tab === 'Git' && <LocalGitWorkspace repository={selected} />}
       {tab === 'Files' && <div className="simrepo-files-workspace"><div className="simrepo-section-intro"><div><p className="eyebrow">FILES</p><h3>{selected.name}</h3><p>Browse the repository's local file snapshot.</p></div><div className="repository-detail-toolbar__actions"><Button variant="secondary" onClick={() => selectTab('Branches')}><GitBranch size={14}/> Branches</Button><Button variant="secondary" onClick={() => selectTab('Tags')}><Tags size={14}/> Tags</Button><Button onClick={()=>{setFilePath('');setFileContent('');setFileEditorOpen(true);setFileMessage('');}}><Plus size={14}/> New file</Button></div></div>{fileMessage&&<div className="notice notice--info">{fileMessage}</div>}
         <div className="simrepo-file-layout"><div className="simrepo-file-tree"><div className="simrepo-file-tree__head"><Box size={15}/><strong>{selected.name}</strong><Badge>{files.length} files</Badge></div>{fileTree.length ? renderFileTree(fileTree) : <p className="simrepo-muted">No files in this virtual repository.</p>}</div>
-          <section className="simrepo-file-editor">{fileEditorOpen?<form onSubmit={saveFile}><div className="simrepo-file-editor__head"><div><p className="eyebrow">FILE EDITOR</p><h4>{filePath||'New file'}</h4></div><div><Button type="button" variant="ghost" onClick={()=>setFileEditorOpen(false)}>Cancel</Button><Button type="submit" disabled={fileBusy||!filePath.trim()}>{fileBusy?'Saving…':'Save file'}</Button></div></div><Field label="Path"><input value={filePath} onChange={(event)=>setFilePath(event.target.value)} disabled={fileBusy} placeholder="src/main.c" required maxLength={512}/></Field><Field label="Content"><textarea className="simrepo-code-editor" value={fileContent} onChange={(event)=>setFileContent(event.target.value)} disabled={fileBusy} rows={18} spellCheck={false} /></Field>{files.some((file)=>file.path===filePath)&&<Button type="button" variant="danger" onClick={()=>{const file=files.find((item)=>item.path===filePath);if(file)void removeFile(file);setFileEditorOpen(false);}}>Delete file</Button>}</form>:<div className="simrepo-file-editor__empty"><Box size={28}/><strong>Select a file to inspect it</strong><p>Or create a new virtual file. Tags snapshot the current file tree so each release can be downloaded later.</p></div>}</section></div>
+          <section className="simrepo-file-editor">{fileEditorOpen?<form onSubmit={saveFile}><div className="simrepo-file-editor__head"><div><p className="eyebrow">FILE EDITOR</p><h4>{filePath||'New file'}</h4></div><div><Button type="button" variant="ghost" onClick={()=>{ fileLoadSequenceRef.current += 1; setFileEditorOpen(false); setFileLoading(false); }}>Cancel</Button><Button type="submit" disabled={fileBusy||fileLoading||!filePath.trim()}>{fileBusy?'Saving…':fileLoading?'Loading…':'Save file'}</Button></div></div><Field label="Path"><input value={filePath} onChange={(event)=>setFilePath(event.target.value)} disabled={fileBusy || fileLoading} placeholder="src/main.c" required maxLength={512}/></Field><Field label="Content">{fileLoading ? <p className="simrepo-muted">Loading file…</p> : <textarea className="simrepo-code-editor" value={fileContent} onChange={(event)=>setFileContent(event.target.value)} disabled={fileBusy} rows={18} spellCheck={false} />}</Field>{files.some((file)=>file.path===filePath)&&<Button type="button" variant="danger" onClick={()=>{const file=files.find((item)=>item.path===filePath);if(file)void removeFile(file);setFileEditorOpen(false);}}>Delete file</Button>}</form>:<div className="simrepo-file-editor__empty"><Box size={28}/><strong>Select a file to inspect it</strong><p>Or create a new virtual file. Tags snapshot the current file tree so each release can be downloaded later.</p></div>}</section></div>
       </div>}
       {tab === 'Tags' && <div className="simrepo-tags-workspace"><div className="simrepo-section-intro"><div><p className="eyebrow">RELEASE SNAPSHOTS</p><h3>Tags & versions</h3><p>Create a named snapshot like <code>0.0.0</code> or <code>0.1.0</code>. Every tag snapshots the latest merged commit, keeps its own file tree, and records simulated commits since the previous tag. Unmerged file edits are not released.</p></div><Badge>{tags.length} tags</Badge></div>
         <form className="simrepo-tag-form" onSubmit={createTag}><Field label="Tag name"><input value={tagName} onChange={(event)=>setTagName(event.target.value)} placeholder={tags.length?'0.1.0':'0.0.0'} required pattern="[A-Za-z0-9][A-Za-z0-9._+-]{0,99}" maxLength={100}/></Field><Field label="Release notes"><input value={tagMessage} onChange={(event)=>setTagMessage(event.target.value)} placeholder="First public milestone" maxLength={10000}/></Field><Button type="submit" disabled={tagBusy}>{tagBusy?'Creating…':'Create tag snapshot'}</Button></form>

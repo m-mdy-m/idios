@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const root = new URL('../src/', import.meta.url);
+const [app, shell, companion, context, api] = await Promise.all([
+  readFile(new URL('app/App.tsx', root), 'utf8'),
+  readFile(new URL('app/layout/AppShell.tsx', root), 'utf8'),
+  readFile(new URL('app/layout/GlobalMimi.tsx', root), 'utf8'),
+  readFile(new URL('app/layout/global-mimi-context.ts', root), 'utf8'),
+  readFile(new URL('lib/api.ts', root), 'utf8'),
+]);
+
+assert.ok(app.includes("import { GlobalMimi } from '@/app/layout/GlobalMimi'"), 'Mimi must be mounted by the application root');
+assert.ok(app.includes('<GlobalMimi />'), 'Mimi must render outside the workspace shell');
+assert.ok(companion.includes("location.pathname.endsWith('/read')"), 'the page-aware Shelf reader companion must not be duplicated');
+assert.ok(!shell.includes('GlobalMimi'), 'Mimi must not be mounted a second time inside AppShell');
+
+for (const item of [
+  'MAX_ATTACHED_CONTEXTS',
+  'MAX_ATTACHED_CONTEXT_CHARACTERS',
+  'idios.mimi.global-thread.v1',
+  'idios.mimi.global-context.v1',
+  'privacy_sensitive: true',
+  'USER-SELECTED WORKSPACE CONTEXT',
+  'Attach context',
+  'Attach selected',
+  'Remove attachment',
+  'No workspace records are attached',
+]) {
+  assert.ok(companion.includes(item), 'global Mimi contract missing: ' + item);
+}
+
+for (const method of [
+  'listMimiContextSources',
+  'api.shelf',
+  'api.shelfBook',
+  'api.shelfAnnotations',
+  'api.shelfBookNotes',
+  'api.shelfBookAsks',
+  'api.shelfAsks',
+  'api.shelfGraph',
+  'api.repositoryFileMetadata',
+  'api.repositoryFile',
+  'localRepositoryFileSources',
+  'connectedRepositoryFileSources',
+  'api.hubRepositories',
+  'api.hubTree',
+  'api.hubFile',
+  'api.issues',
+  'api.pullRequests',
+  'api.projects',
+  'api.projectIssues',
+  'api.projectRepositories',
+  'api.notes',
+  'api.graph',
+]) {
+  assert.ok(context.includes(method), 'Mimi context adapter missing: ' + method);
+  if (method.startsWith('api.')) assert.ok(api.includes(method.slice(4)), 'shared API method missing: ' + method);
+}
+
+for (const forbidden of ['api.saveRepositoryFile', 'api.saveHubFile', 'api.deleteRepositoryFile', 'api.createIssue', 'api.createNote']) {
+  assert.ok(!context.includes(forbidden), 'Mimi context adapters must remain read-only: ' + forbidden);
+}
+
+
+assert.ok(context.includes('api.repositoryFileMetadata'), 'local repository picker must use the metadata-only endpoint');
+assert.ok(context.includes('api.repositoryFile(repository.id, file.path)'), 'local repository file content must be fetched only when the file is selected');
+const localFileSources = context.slice(context.indexOf('async function localRepositoryFileSources'), context.indexOf('async function connectedRepositoryFileSources'));
+assert.ok(!localFileSources.includes('api.repositoryFiles('), 'local repository picker must not fetch all file contents eagerly');
+
+assert.ok(context.includes('Read-only') || context.includes('Metadata-only'), 'repository context must disclose read-only/metadata-only boundaries');
+assert.ok(context.includes('pdfPageText'), 'Shelf context must state that PDF page text is not silently attached');
+const connectedOverview = context.slice(context.indexOf('async function connectedRepositorySource'), context.indexOf('export async function listMimiContextSources'));
+assert.ok(!connectedOverview.includes('api.hubFile('), 'connected repository overview must not eagerly fetch file contents');
+assert.ok(context.includes('visitedDirectories < 24') && context.includes('depth < 3'), 'connected repository traversal must be bounded');
+assert.ok(context.includes("repository.capabilities.includes('code.read')"), 'remote file context must respect explicit provider read capability');
+assert.ok(companion.includes('visibleContextSources') && companion.includes('Filter files, notes, issues'), 'large context source lists must be searchable');
+
+console.log('PASS: global Mimi is mounted at the application root; selected workspace context is explicit, bounded, searchable, removable, read-only, and capability-checked.');
