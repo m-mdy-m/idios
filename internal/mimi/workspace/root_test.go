@@ -151,6 +151,30 @@ func TestRootAllowsSafeProjectMetadata(t *testing.T) {
 	}
 }
 
+func TestOpenedRootDetectsOrdinaryDirectoryReplacement(t *testing.T) {
+	base := t.TempDir()
+	original := filepath.Join(base, "workspace")
+	moved := filepath.Join(base, "workspace-original")
+	if err := os.Mkdir(original, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := Open(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+
+	if err := os.Rename(original, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(original, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.ValidateCanonical(); !errors.Is(err, ErrInvalidRoot) {
+		t.Fatalf("ValidateCanonical after directory replacement error = %v, want ErrInvalidRoot", err)
+	}
+}
+
 func TestOpenCanonicalRejectsRootReplacement(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("directory symlink replacement requires elevated developer-mode permissions on some Windows hosts")
