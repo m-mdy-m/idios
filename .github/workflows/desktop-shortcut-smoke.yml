@@ -11,7 +11,6 @@ on:
       - "packaging/**"
       - "scripts/release/**"
       - "scripts/build.ps1"
-      - "cmd/idios-desktop/**"
       - "scripts/install-local.ps1"
       - "scripts/test-install-local.ps1"
       - "scripts/package-macos.sh"
@@ -24,6 +23,7 @@ on:
     paths:
       - ".github/workflows/desktop-shortcut-smoke.yml"
       - "cmd/idios/**"
+      - "cmd/idios-desktop/**"
       - "clients/server/**"
       - "internal/**"
       - "packaging/**"
