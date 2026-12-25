@@ -170,7 +170,7 @@ export function GlobalMimi() {
         {!messages.length && <div className="global-mimi__welcome">
           <span className="global-mimi__welcome-mark"><Sparkles size={20} /></span>
           <h2>Hey, I’m Mimi.</h2>
-          <p>I’m here across your IDIOS workspace. Tell me what you’re working on, or ask me to help think something through.</p>
+          <p>I’m here across your IDIOS workspace. I know which module you’re in, but page contents and private records stay out of chat unless you share them.</p>
           <div className="global-mimi__suggestions">
             <button type="button" onClick={() => setDraft('Help me understand what I’m looking at in this section.')}>Explain this section</button>
             <button type="button" onClick={() => setDraft('Help me plan the next steps for my current task.')}>Plan my next steps</button>
@@ -209,7 +209,7 @@ export function GlobalMimi() {
         </div>
       </form>
       <footer className="global-mimi__footer">
-        <span><i /> Configured IDIOS AI Runtime</span>
+        <span><i /> Uses IDIOS AI Runtime settings</span>
         <button type="button" onClick={() => { setOpen(false); navigate('/settings/ai'); }}><Settings2 size={12} /> AI settings</button>
       </footer>
     </section> : <button type="button" className="global-mimi__launcher" onClick={() => setOpen(true)} aria-label="Open Mimi assistant" title="Talk to Mimi">
