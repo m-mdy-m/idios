@@ -286,6 +286,7 @@ func jobPollingInterval(cfg config.AppConfig) time.Duration {
 
 func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/workspace/export", s.downloadWorkspaceBackup)
 	mux.HandleFunc("GET /api/health", s.getHealth)
 	mux.HandleFunc("GET /api/update/check", s.checkUpdate)
 	mux.HandleFunc("GET /api/update/status", s.getUpdateStatus)
