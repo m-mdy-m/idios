@@ -2,14 +2,14 @@ package server
 
 import (
 	"bytes"
-	"errors"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"testing"
 	"runtime"
+	"testing"
 	"time"
 
 	"idios/internal/config"
@@ -99,7 +99,6 @@ func TestMimiWorkspaceRequiresExplicitReadConsent(t *testing.T) {
 		t.Fatalf("workspace was granted without explicit confirmation: %+v", s.cfg.Mimi)
 	}
 }
-
 
 func TestMimiWorkspaceRejectsDirectoryReplacementAfterGrant(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -207,7 +206,6 @@ func TestMimiWorkspaceRevocationWaitsForActiveRead(t *testing.T) {
 	}
 }
 
-
 func TestGenericSettingsSaveCannotChangeMimiWorkspaceGrant(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.json")
 	t.Setenv("IDIOS_CONFIG", configPath)
@@ -255,4 +253,3 @@ func TestGenericSettingsSaveCannotChangeMimiWorkspaceGrant(t *testing.T) {
 		cfg = loaded
 	}
 }
-

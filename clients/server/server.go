@@ -43,8 +43,8 @@ type Server struct {
 	listenAddr                        string
 	schedulerOwnerID                  string
 	mu                                sync.RWMutex
-	mimiWorkspaceMu                  sync.RWMutex
-	mimiWorkspaceRoot                *workspace.Root
+	mimiWorkspaceMu                   sync.RWMutex
+	mimiWorkspaceRoot                 *workspace.Root
 	aiMu                              sync.Mutex
 	aiRuntime                         *ai.Manager
 	aiRuntimeErr                      error
