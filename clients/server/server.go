@@ -361,6 +361,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/repositories/{ref}/branches", s.getRepositoryBranches)
 	mux.HandleFunc("GET /api/repositories/{ref}/settings", s.getRepositorySettings)
 	mux.HandleFunc("GET /api/repositories/{ref}/files", s.getRepositoryFiles)
+	mux.HandleFunc("GET /api/repositories/{ref}/files/metadata", s.getRepositoryFileMetadata)
+	mux.HandleFunc("GET /api/repositories/{ref}/file", s.getRepositoryFile)
 	mux.HandleFunc("PUT /api/repositories/{ref}/files", s.putRepositoryFile)
 	mux.HandleFunc("DELETE /api/repositories/{ref}/files", s.deleteRepositoryFile)
 	mux.HandleFunc("GET /api/repositories/{ref}/tags", s.getRepositoryTags)
