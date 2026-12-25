@@ -210,6 +210,7 @@ export function MimiWorkbenchPage() {
             <button type="button" className="mimi-workbench__danger-button" onClick={() => void revokeWorkspace()} disabled={revokingWorkspace}><Unplug size={14} /> {revokingWorkspace ? 'Revoking…' : 'Revoke folder access'}</button>
           </> : <form className="mimi-workbench__connect-form" onSubmit={connectWorkspace}>
             <p>Connect a folder that Mimi can read. The grant is saved locally and can be revoked at any time.</p>
+            <p>In IDIOS Desktop, use the system tray menu → “Choose Mimi workspace folder…” for the native folder picker. In a regular browser, enter the absolute folder path below.</p>
             <label>Folder path
               <input value={rootDraft} onChange={(event) => setRootDraft(event.target.value)} placeholder="D:/my-path" autoComplete="off" spellCheck={false} required />
             </label>
