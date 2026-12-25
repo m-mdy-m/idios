@@ -259,3 +259,64 @@
   font-size: 10px;
 }
 .global-mimi__context-search input::placeholder { color: var(--muted-2); }
+
+
+/* Reasoning is a separate, user-controlled disclosure; it never replaces the final answer. */
+.global-mimi__reasoning {
+  margin: 0 0 9px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent-soft) 42%, var(--surface));
+}
+.global-mimi__reasoning summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 6px 9px;
+  color: var(--text-soft);
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+.global-mimi__reasoning summary::-webkit-details-marker { display: none; }
+.global-mimi__reasoning summary::after {
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  content: "";
+  transform: rotate(45deg);
+  transition: transform 120ms ease;
+}
+.global-mimi__reasoning[open] summary::after { transform: rotate(225deg); }
+.global-mimi__reasoning summary > svg { color: var(--accent); }
+.global-mimi__reasoning summary small { margin-left: auto; color: var(--muted-2); font-size: 9px; font-weight: 500; }
+.global-mimi__reasoning summary small + * { margin-left: 0; }
+.global-mimi__reasoning > p {
+  margin: 0;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.global-mimi__answer-pending {
+  padding: 4px 0;
+  color: var(--muted-2);
+  font-size: 11px;
+  font-style: italic;
+}
+.global-mimi__composer-footer button.global-mimi__stop {
+  border-color: color-mix(in srgb, var(--red) 60%, var(--border));
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 10%, var(--surface));
+}
+.global-mimi__composer-footer button.global-mimi__stop:hover {
+  background: color-mix(in srgb, var(--red) 17%, var(--surface));
+}
