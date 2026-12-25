@@ -200,6 +200,9 @@ func TestOpenedRootDetectsOrdinaryDirectoryReplacement(t *testing.T) {
 	defer root.Close()
 
 	if err := os.Rename(original, moved); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("the platform does not allow renaming an open directory handle: %v", err)
+		}
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(original, 0o700); err != nil {
