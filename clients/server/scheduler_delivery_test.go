@@ -217,3 +217,43 @@ func TestSchedulerRetriesFailedNativeNotificationAfterRestart(t *testing.T) {
 		t.Fatalf("successful retry state = %+v err=%v; want delivered after two attempts", deliveredState, err)
 	}
 }
+
+func TestSchedulerDeliversPlanReminderWithPersistedActionURL(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "idios", "config.json"))
+	cfg := config.DefaultAppConfig()
+	cfg.Server.Port = 43170
+	cfg.Notifications.Enabled = true
+	cfg.Notifications.PlanReminders.Enabled = true
+	cfg.Notifications.PlanReminders.DesktopEnabled = true
+	cfg.Notifications.PlanReminders.MorningTime = "00:01"
+	cfg.Notifications.PlanReminders.MiddayTime = "23:59"
+	cfg.Notifications.PlanReminders.EveningTime = "23:59"
+	cfg.Notifications.QuoteReminders.Enabled = false
+	if err := config.SaveAppConfig(cfg); err != nil { t.Fatal(err) }
+
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "plan-reminder-delivery.sqlite3"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+	now := time.Now()
+	date := now.Format("2006-01-02")
+	_, err = store.CreatePlan(ctx, domain.Plan{Title: "Today's work", PlanDate: date, CreatedAt: now, UpdatedAt: now}, []string{"Finish tests"})
+	if err != nil { t.Fatal(err) }
+
+	var deliveredURL string
+	s := New(application.New(store), Options{Config: cfg})
+	s.sendDesktopNotificationWithAction = func(_ context.Context, title, body, actionURL string) error {
+		if title == "" || body == "" { t.Fatalf("plan reminder content is empty: %q / %q", title, body) }
+		deliveredURL = actionURL
+		return nil
+	}
+	s.processSchedulerTick(ctx, now)
+	if deliveredURL != "http://127.0.0.1:43170/plans?date="+date {
+		t.Fatalf("plan reminder action URL = %q", deliveredURL)
+	}
+	items, err := store.ListNotifications(ctx, 10)
+	if err != nil || len(items) != 1 || items[0].DesktopDeliveryStatus != "delivered" || items[0].DesktopDeliveryAttempts != 1 {
+		t.Fatalf("plan reminder delivery state = %+v err=%v", items, err)
+	}
+}
+
