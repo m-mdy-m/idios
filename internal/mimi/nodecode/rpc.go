@@ -10,7 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
+	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -35,20 +39,32 @@ type Process interface {
 	Kill() error
 }
 
-// LaunchSpec is a security contract, not a hint. A compliant launcher must
-// enforce the filesystem and network restrictions before starting the process.
+type PathAccess struct {
+	Path      string
+	ReadOnly  bool
+	ReadWrite bool
+}
+
+// LaunchSpec is a security contract, not a hint. Paths are host paths.
+// A compliant launcher must enforce exactly these filesystem grants, use
+// Environment as an allowlist (never inherit the parent environment), and
+// deny network access except for AllowedNetworkDestinations.
 type LaunchSpec struct {
-	BinaryPath         string
-	Arguments          []string
-	WorkingDirectory   string
-	WorkspaceRoot      string
-	PrivateHome        string
-	StorePath          string
-	WorkspaceReadOnly  bool
-	NetworkPolicy      string
-	NoHostHome         bool
-	NoHostCredentials  bool
-	NoUnapprovedMounts bool
+	BinaryPath                 string
+	Arguments                  []string
+	WorkingDirectory           string
+	WorkspaceRoot              string
+	DistributionRoot           string
+	PrivateHome                string
+	StorePath                  string
+	Filesystem                 []PathAccess
+	Environment                map[string]string
+	AllowedNetworkDestinations []string
+	WorkspaceReadOnly          bool
+	NetworkPolicy              string
+	NoHostHome                 bool
+	NoHostCredentials          bool
+	NoUnapprovedMounts         bool
 }
 
 type SandboxLauncher interface {
@@ -56,8 +72,9 @@ type SandboxLauncher interface {
 }
 
 type RPCEngine struct {
-	BinaryPath string
-	Launcher   SandboxLauncher
+	BinaryPath       string
+	DistributionRoot string
+	Launcher         SandboxLauncher
 }
 
 func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (engine.Session, error) {
@@ -67,17 +84,27 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 	if strings.TrimSpace(e.BinaryPath) == "" {
 		return nil, errors.New("Nodecode executable path is required")
 	}
-	if !filepath.IsAbs(spec.WorkspaceRoot) || !filepath.IsAbs(spec.PrivateHome) || !filepath.IsAbs(spec.StorePath) {
-		return nil, errors.New("workspace root, private home, and Nodecode store paths must be absolute")
+	if !filepath.IsAbs(e.BinaryPath) || !filepath.IsAbs(e.DistributionRoot) ||
+		!filepath.IsAbs(spec.WorkspaceRoot) || !filepath.IsAbs(spec.PrivateHome) || !filepath.IsAbs(spec.StorePath) {
+		return nil, errors.New("Nodecode binary, distribution, workspace, private home, and store paths must be absolute")
 	}
 	if strings.TrimSpace(spec.ID) == "" {
 		return nil, errors.New("a persistent Mimi session ID is required")
 	}
-	root, err := filepath.EvalSymlinks(spec.WorkspaceRoot)
+
+	binaryPath, err := canonicalExistingPath(e.BinaryPath, false)
+	if err != nil {
+		return nil, fmt.Errorf("resolve Nodecode executable: %w", err)
+	}
+	distributionRoot, err := canonicalExistingPath(e.DistributionRoot, true)
+	if err != nil {
+		return nil, fmt.Errorf("resolve Nodecode distribution: %w", err)
+	}
+	workspaceRoot, err := canonicalExistingPath(spec.WorkspaceRoot, true)
 	if err != nil {
 		return nil, fmt.Errorf("resolve workspace root: %w", err)
 	}
-	privateHome, err := filepath.Abs(filepath.Clean(spec.PrivateHome))
+	privateHome, err := canonicalExistingPath(spec.PrivateHome, true)
 	if err != nil {
 		return nil, fmt.Errorf("resolve private Nodecode home: %w", err)
 	}
@@ -85,19 +112,49 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 	if err != nil {
 		return nil, fmt.Errorf("resolve Nodecode store path: %w", err)
 	}
+	if !withinRoot(privateHome, storePath) || samePath(privateHome, storePath) {
+		return nil, errors.New("Nodecode store must be a file inside its private home")
+	}
+	if !withinRoot(distributionRoot, binaryPath) {
+		return nil, errors.New("Nodecode executable must be inside the pinned release distribution")
+	}
+	if err := validateNetworkDestinations(spec.AllowedNetworkDestinations); err != nil {
+		return nil, err
+	}
 
+	networkDestinations := append([]string(nil), spec.AllowedNetworkDestinations...)
+	sort.Strings(networkDestinations)
+	networkPolicy := "deny-by-default"
+	if len(networkDestinations) > 0 {
+		networkPolicy = "explicit-host-allowlist"
+	}
+	environment := map[string]string{
+		"HOME":         privateHome,
+		"NODECODE_HOME": privateHome,
+		"TMPDIR":       filepath.Join(privateHome, "tmp"),
+		"TEMP":         filepath.Join(privateHome, "tmp"),
+		"TMP":          filepath.Join(privateHome, "tmp"),
+	}
 	launch := LaunchSpec{
-		BinaryPath:         e.BinaryPath,
-		Arguments:          []string{"rpc", spec.ID, "--store", storePath},
-		WorkingDirectory:   root,
-		WorkspaceRoot:      root,
-		PrivateHome:        privateHome,
-		StorePath:          storePath,
-		WorkspaceReadOnly:  true,
-		NetworkPolicy:      "model-provider-proxy-only",
-		NoHostHome:         true,
-		NoHostCredentials:  true,
-		NoUnapprovedMounts: true,
+		BinaryPath:       binaryPath,
+		Arguments:        []string{"rpc", spec.ID, "--store", storePath},
+		WorkingDirectory: workspaceRoot,
+		WorkspaceRoot:    workspaceRoot,
+		DistributionRoot: distributionRoot,
+		PrivateHome:      privateHome,
+		StorePath:        storePath,
+		Filesystem: []PathAccess{
+			{Path: workspaceRoot, ReadOnly: true},
+			{Path: distributionRoot, ReadOnly: true},
+			{Path: privateHome, ReadWrite: true},
+		},
+		Environment:                environment,
+		AllowedNetworkDestinations: networkDestinations,
+		WorkspaceReadOnly:          true,
+		NetworkPolicy:              networkPolicy,
+		NoHostHome:                 true,
+		NoHostCredentials:          true,
+		NoUnapprovedMounts:         true,
 	}
 	process, err := e.Launcher.Launch(ctx, launch)
 	if err != nil {
@@ -116,6 +173,75 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 	}
 	go session.readFrames()
 	return session, nil
+}
+
+func canonicalExistingPath(path string, directory bool) (string, error) {
+	absolute, err := filepath.Abs(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	canonical, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(canonical)
+	if err != nil {
+		return "", err
+	}
+	if directory && !info.IsDir() {
+		return "", errors.New("path is not a directory")
+	}
+	if !directory && !info.Mode().IsRegular() {
+		return "", errors.New("path is not a regular file")
+	}
+	return canonical, nil
+}
+
+func withinRoot(root, candidate string) bool {
+	relative, err := filepath.Rel(root, candidate)
+	if err != nil || relative == "." || filepath.IsAbs(relative) {
+		return false
+	}
+	return filepath.IsLocal(relative) && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}
+
+func samePath(left, right string) bool {
+	left = filepath.Clean(left)
+	right = filepath.Clean(right)
+	if os.PathSeparator == '\\' {
+		return strings.EqualFold(left, right)
+	}
+	return left == right
+}
+
+func validateNetworkDestinations(values []string) error {
+	seen := map[string]struct{}{}
+	for _, value := range values {
+		parsed, err := url.Parse(strings.TrimSpace(value))
+		if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return fmt.Errorf("invalid Nodecode network destination %q", value)
+		}
+		if parsed.Scheme != "https" && !(parsed.Scheme == "http" && isLoopbackHost(parsed.Hostname())) {
+			return fmt.Errorf("Nodecode network destinations must use HTTPS or a loopback HTTP endpoint: %q", value)
+		}
+		if parsed.Path != "" && parsed.Path != "/" {
+			return fmt.Errorf("Nodecode network destinations must identify an origin, not a path: %q", value)
+		}
+		origin := strings.ToLower(parsed.Scheme + "://" + parsed.Host)
+		if _, exists := seen[origin]; exists {
+			return fmt.Errorf("duplicate Nodecode network destination %q", origin)
+		}
+		seen[origin] = struct{}{}
+	}
+	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 type rpcSession struct {
