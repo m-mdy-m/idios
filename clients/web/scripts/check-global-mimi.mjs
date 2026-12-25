@@ -70,6 +70,8 @@ assert.ok(!localFileSources.includes('api.repositoryFiles('), 'local repository 
 
 assert.ok(context.includes('Read-only snapshot') || context.includes('Read-only provider snapshot'), 'repository context must disclose read-only boundaries');
 assert.ok(context.includes('pdfPageText'), 'Shelf context must state that PDF page text is not silently attached');
+const connectedOverview = context.slice(context.indexOf('async function connectedRepositorySource'), context.indexOf('export async function listMimiContextSources'));
+assert.ok(!connectedOverview.includes('api.hubFile('), 'connected repository overview must not eagerly fetch file contents');
 assert.ok(context.includes('visitedDirectories < 24') && context.includes('depth < 3'), 'connected repository traversal must be bounded');
 assert.ok(context.includes("repository.capabilities.includes('code.read')"), 'remote file context must respect explicit provider read capability');
 assert.ok(companion.includes('visibleContextSources') && companion.includes('Filter files, notes, issues'), 'large context source lists must be searchable');
