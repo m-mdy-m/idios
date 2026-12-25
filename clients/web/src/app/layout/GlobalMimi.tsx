@@ -695,6 +695,53 @@ export function GlobalMimi() {
           </label>
         </div>
 
+        <section className="global-mimi__manager-section" aria-label="Manage Mimi skills">
+          <div className="global-mimi__manager-heading">
+            <div><strong>Skills</strong><small>{activeSkillIDs.length} enabled · {READING_SKILLS.length} registered</small></div>
+            <span>Prompt instructions only</span>
+          </div>
+          <label className="global-mimi__skill-search">
+            <Search size={12} />
+            <input type="search" value={skillSearch} onChange={(event) => setSkillSearch(event.target.value)} placeholder="Search registered skills…" aria-label="Search Mimi skills" />
+          </label>
+          <div className="global-mimi__skill-list">
+            {visibleMimiSkills.map((skill) => {
+              const enabled = activeSkillIDs.includes(skill.id);
+              const required = MIMI_MANDATORY_SKILL_IDS.includes(skill.id);
+              return <article className={enabled ? 'global-mimi__skill is-enabled' : 'global-mimi__skill'} key={skill.id}>
+                <label className="global-mimi__skill-toggle">
+                  <input type="checkbox" checked={enabled} disabled={required} onChange={(event) => setActiveSkillIDs((current) => {
+                    const next = new Set(current);
+                    if (event.target.checked) next.add(skill.id);
+                    else if (!required) next.delete(skill.id);
+                    next.add('core-reliability');
+                    return [...next];
+                  })} />
+                  <span><strong>{skill.name}</strong><small>{skill.description}</small><em>{skill.category}{required ? ' · required' : ''}</em></span>
+                </label>
+                <details className="global-mimi__skill-preview">
+                  <summary>View instructions</summary>
+                  <pre>{skill.content}</pre>
+                </details>
+              </article>;
+            })}
+            {!visibleMimiSkills.length && <p className="global-mimi__manager-empty">No registered skills match this search.</p>}
+          </div>
+          <p className="global-mimi__runtime-note">Enabled skills are included as bounded system instructions (maximum 14,000 characters). They do not install tools or grant filesystem, shell, browser, or network permissions. Bundled skills are read-only here; custom skill authoring is not available in this panel yet.</p>
+        </section>
+
+        <section className="global-mimi__manager-section" aria-label="Manage Mimi knowledge sources">
+          <div className="global-mimi__manager-heading">
+            <div><strong>Knowledge</strong><small>{attachedContexts.length} attached · up to {MAX_ATTACHED_CONTEXTS} sources</small></div>
+            <span>Read-only sources</span>
+          </div>
+          <p className="global-mimi__runtime-note">Browse the current section or catalogue sources across Shelf, repositories, issues, pull requests, projects, notes, and the knowledge graph. Source contents are fetched only after you select them.</p>
+          <div className="global-mimi__runtime-actions">
+            <button type="button" onClick={() => { setRuntimeSettingsOpen(false); void openContextPicker('workspace'); }}>Browse entire workspace</button>
+            <button type="button" onClick={() => { setRuntimeSettingsOpen(false); void openContextPicker('section'); }}>Browse current section</button>
+          </div>
+        </section>
+
         {cloudBlockedForMimi && <p className="global-mimi__runtime-note is-warning">
           Cloud inference is blocked for Mimi while the runtime is {runtimeStatus?.mode || 'not loaded'}. This chat sends privacy-sensitive requests; enabling the general cloud-fallback switch alone does not override that server policy. Choose Cloud-first in AI Runtime to use a cloud model.
         </p>}
@@ -721,7 +768,16 @@ export function GlobalMimi() {
         </span>)}
       </div>}
       {showContextPicker && <section className="global-mimi__context-picker" aria-label="Choose workspace context">
-        <div className="global-mimi__context-picker-heading"><strong>Attach from {activeModule}</strong><small>Choose up to six records Mimi may read. Search paths and records below.</small></div>
+        <div className="global-mimi__context-picker-heading">
+          <div className="global-mimi__context-picker-topline"><strong>{contextPickerScope === 'workspace' ? 'Workspace knowledge' : `Attach from ${activeModule}`}</strong>
+            <div className="global-mimi__context-picker-scopes">
+              <button type="button" className={contextPickerScope === 'section' ? 'is-active' : ''} onClick={() => void openContextPicker('section')}>This section</button>
+              <button type="button" className={contextPickerScope === 'workspace' ? 'is-active' : ''} onClick={() => void openContextPicker('workspace')}>Entire workspace</button>
+            </div>
+          </div>
+          <small>{contextPickerScope === 'workspace' ? 'A bounded inventory across your workspace. Select sources to fetch their read-only content.' : 'Choose up to six records Mimi may read. Search paths and records below.'}</small>
+          {contextPickerScope === 'workspace' && unavailableContextScopes.length > 0 && <small className="global-mimi__context-unavailable">Could not list: {unavailableContextScopes.join(', ')}.</small>}
+        </div>
         <label className="global-mimi__context-search"><Paperclip size={12} /><input type="search" value={contextQuery} onChange={(event) => setContextQuery(event.target.value)} placeholder="Filter files, notes, issues…" aria-label="Filter context sources" /></label>
         <div className="global-mimi__context-list">
           {visibleContextSources.map((item) => <label key={item.id} className="global-mimi__context-option">
