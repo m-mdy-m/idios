@@ -1,10 +1,15 @@
 $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$InstallDir = Join-Path $env:TEMP ("idios-local-install-smoke-" + [Guid]::NewGuid().ToString('N'))
-$DesktopShortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'IDIOS.lnk'
-$StartMenuShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'IDIOS/IDIOS.lnk'
+$TestRoot = Join-Path $env:TEMP ("idios-local-install-smoke-" + [Guid]::NewGuid().ToString('N'))
+$InstallDir = Join-Path $TestRoot 'install'
+$DesktopDir = Join-Path $TestRoot 'Desktop'
+$ProgramsDir = Join-Path $TestRoot 'Programs'
+$DesktopShortcut = Join-Path $DesktopDir 'IDIOS.lnk'
+$StartMenuShortcut = Join-Path $ProgramsDir 'IDIOS/IDIOS.lnk'
+$PriorUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+New-Item -ItemType Directory -Force -Path $DesktopDir, $ProgramsDir | Out-Null
 try {
-    & (Join-Path $PSScriptRoot 'install-local.ps1') -SourceDir (Join-Path $Root 'dist') -InstallDir $InstallDir
+    & (Join-Path $PSScriptRoot 'install-local.ps1') -SourceDir (Join-Path $Root 'dist') -InstallDir $InstallDir -DesktopDirectory $DesktopDir -ProgramsDirectory $ProgramsDir -SkipPathUpdate
     foreach ($Name in @('idios.exe', 'idios-desktop.exe', 'launch-idios.vbs', 'idios.ico')) {
         if (-not (Test-Path -LiteralPath (Join-Path $InstallDir $Name) -PathType Leaf)) {
             throw "Local installation is missing $Name."
@@ -23,13 +28,20 @@ try {
     if ($Launcher -notmatch 'idios-desktop\.exe') {
         throw 'Windows launcher does not start idios-desktop.exe.'
     }
-    & (Join-Path $PSScriptRoot 'install-local.ps1') -InstallDir $InstallDir -Uninstall
+
+    & (Join-Path $PSScriptRoot 'install-local.ps1') -InstallDir $InstallDir -DesktopDirectory $DesktopDir -ProgramsDirectory $ProgramsDir -SkipPathUpdate -Uninstall
     if (Test-Path -LiteralPath (Join-Path $InstallDir 'idios-desktop.exe')) {
         throw 'Uninstall left the native desktop executable behind.'
     }
-    Write-Host 'PASS: local Windows install and uninstall include the native IDIOS Desktop app.'
+    if (([Environment]::GetEnvironmentVariable('Path', 'User')) -ne $PriorUserPath) {
+        throw 'Smoke test changed the current user PATH.'
+    }
+    if ((Test-Path -LiteralPath $DesktopShortcut) -or (Test-Path -LiteralPath $StartMenuShortcut)) {
+        throw 'Uninstall left the test shortcuts behind.'
+    }
+    Write-Host 'PASS: local Windows install and uninstall include the native IDIOS Desktop app without touching the real user profile.'
 } finally {
-    if (Test-Path -LiteralPath $InstallDir) {
-        Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $TestRoot) {
+        Remove-Item -LiteralPath $TestRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
