@@ -274,6 +274,14 @@ func TestAIChatStreamDeliversProviderTranslationDeltas(t *testing.T) {
 		if !ok {
 			return
 		}
+		reasoningPayload, err := json.Marshal(map[string]any{
+			"choices": []any{map[string]any{"delta": map[string]string{"reasoning_content": "I should preserve the source meaning."}}},
+		})
+		if err != nil {
+			return
+		}
+		_, _ = fmt.Fprintf(w, "data: %s\\n\\n", reasoningPayload)
+		flusher.Flush()
 		for _, delta := range []string{
 			`{"translation":"سرعنوان‌های بخش‌ها،`,
 			` و نمایه، خواننده را به مطالب کتاب راهنمایی می‌کنند.","segments":[],"terms":[],"grammar":[],"ielts":[]}`,
@@ -317,7 +325,7 @@ func TestAIChatStreamDeliversProviderTranslationDeltas(t *testing.T) {
 		t.Fatalf("stream status = %d, want 200: %s", response.Code, response.Body.String())
 	}
 	stream := response.Body.String()
-	for _, expected := range []string{"event: start", "event: delta", "event: done", "سرعنوان‌های بخش‌ها", "راهنمایی می‌کنند"} {
+	for _, expected := range []string{"event: start", "event: reasoning", "I should preserve the source meaning.", "event: delta", "event: done", "سرعنوان‌های بخش‌ها", "راهنمایی می‌کنند"} {
 		if !strings.Contains(stream, expected) {
 			t.Fatalf("stream does not contain %q: %s", expected, stream)
 		}
