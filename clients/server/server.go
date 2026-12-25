@@ -250,7 +250,7 @@ func (s *Server) processQuoteReminder(ctx context.Context, now time.Time) {
 	s.mu.Unlock()
 
 	if r.DesktopEnabled {
-		s.deliverPendingNativeNotifications(ctx)
+		s.deliverPendingNativeNotificationsAt(ctx, now)
 	}
 }
 
