@@ -567,6 +567,18 @@ func decodeContent(raw json.RawMessage) (string, error) {
 }
 
 func (p *openAIProvider) Stream(ctx context.Context, input GenerateRequest, emit func(string) error) error {
+	return p.StreamEvents(ctx, input, func(event ProviderStreamEvent) error {
+		if event.Type == "delta" {
+			return emit(event.Text)
+		}
+		return nil
+	})
+}
+
+// StreamEvents keeps provider-native reasoning separate from the user-facing
+// answer. OpenAI-compatible gateways use several field names for this channel;
+// unknown fields are ignored so normal content streaming remains compatible.
+func (p *openAIProvider) StreamEvents(ctx context.Context, input GenerateRequest, emit func(ProviderStreamEvent) error) error {
 	payload := openAIPayload(input, true)
 	encoded, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint(p.cfg.BaseURL, "chat/completions"), bytes.NewReader(encoded))
@@ -584,7 +596,7 @@ func (p *openAIProvider) Stream(ctx context.Context, input GenerateRequest, emit
 			return &Error{Code: "request_cancelled", Message: "The AI request was cancelled"}
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			return &Error{Code: "request_timed_out", Message: "The AI provider request timed out"}
+			return &Error{Code: "request_timed_out", Message: "The AI request timed out"}
 		}
 		return &Error{Code: "provider_unavailable", Message: "Could not reach the configured AI provider"}
 	}
@@ -607,7 +619,15 @@ func (p *openAIProvider) Stream(ctx context.Context, input GenerateRequest, emit
 		var chunk struct {
 			Choices []struct {
 				Delta struct {
-					Content string `json:"content"`
+					Content          string `json:"content"`
+					ReasoningContent string `json:"reasoning_content"`
+					Reasoning        string `json:"reasoning"`
+					Thinking         string `json:"thinking"`
+					ReasoningDetails []struct {
+						Text    string `json:"text"`
+						Summary string `json:"summary"`
+						Content string `json:"content"`
+					} `json:"reasoning_details"`
 				} `json:"delta"`
 			} `json:"choices"`
 			Error any `json:"error"`
@@ -618,8 +638,34 @@ func (p *openAIProvider) Stream(ctx context.Context, input GenerateRequest, emit
 		if chunk.Error != nil {
 			return &Error{Code: "provider_request_failed", Message: "The AI provider reported a streaming error"}
 		}
-		if len(chunk.Choices) > 0 && chunk.Choices[0].Delta.Content != "" {
-			if err := emit(chunk.Choices[0].Delta.Content); err != nil {
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		delta := chunk.Choices[0].Delta
+		reasoning := delta.ReasoningContent
+		if reasoning == "" {
+			reasoning = delta.Reasoning
+		}
+		if reasoning == "" {
+			reasoning = delta.Thinking
+		}
+		if reasoning == "" && len(delta.ReasoningDetails) > 0 {
+			var parts strings.Builder
+			for _, part := range delta.ReasoningDetails {
+				text := part.Text
+				if text == "" { text = part.Summary }
+				if text == "" { text = part.Content }
+				parts.WriteString(text)
+			}
+			reasoning = parts.String()
+		}
+		if reasoning != "" {
+			if err := emit(ProviderStreamEvent{Type: "reasoning", Text: reasoning}); err != nil {
+				return err
+			}
+		}
+		if delta.Content != "" {
+			if err := emit(ProviderStreamEvent{Type: "delta", Text: delta.Content}); err != nil {
 				return err
 			}
 		}
@@ -627,6 +673,9 @@ func (p *openAIProvider) Stream(ctx context.Context, input GenerateRequest, emit
 	if err := scanner.Err(); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return &Error{Code: "request_cancelled", Message: "The AI request was cancelled"}
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return &Error{Code: "request_timed_out", Message: "The AI request timed out"}
 		}
 		return &Error{Code: "provider_request_failed", Message: "The provider stream ended unexpectedly"}
 	}
@@ -1014,6 +1063,17 @@ func (p *ollamaProvider) Generate(ctx context.Context, input GenerateRequest) (G
 }
 
 func (p *ollamaProvider) Stream(ctx context.Context, input GenerateRequest, emit func(string) error) error {
+	return p.StreamEvents(ctx, input, func(event ProviderStreamEvent) error {
+		if event.Type == "delta" {
+			return emit(event.Text)
+		}
+		return nil
+	})
+}
+
+// StreamEvents exposes Ollama's native message.thinking field separately from
+// message.content. Models that do not return thinking simply emit content deltas.
+func (p *ollamaProvider) StreamEvents(ctx context.Context, input GenerateRequest, emit func(ProviderStreamEvent) error) error {
 	options := map[string]any{}
 	if input.Temperature != nil {
 		options["temperature"] = *input.Temperature
@@ -1037,7 +1097,7 @@ func (p *ollamaProvider) Stream(ctx context.Context, input GenerateRequest, emit
 			return &Error{Code: "request_cancelled", Message: "The AI request was cancelled"}
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			return &Error{Code: "request_timed_out", Message: "The AI provider request timed out"}
+			return &Error{Code: "request_timed_out", Message: "The AI request timed out"}
 		}
 		return &Error{Code: "provider_unavailable", Message: "Could not reach the configured Ollama service"}
 	}
@@ -1056,7 +1116,8 @@ func (p *ollamaProvider) Stream(ctx context.Context, input GenerateRequest, emit
 		}
 		var chunk struct {
 			Message struct {
-				Content string `json:"content"`
+				Content  string `json:"content"`
+				Thinking string `json:"thinking"`
 			} `json:"message"`
 			Done  bool   `json:"done"`
 			Error string `json:"error"`
@@ -1067,8 +1128,13 @@ func (p *ollamaProvider) Stream(ctx context.Context, input GenerateRequest, emit
 		if strings.TrimSpace(chunk.Error) != "" {
 			return &Error{Code: "provider_request_failed", Message: "Ollama reported a streaming error"}
 		}
+		if chunk.Message.Thinking != "" {
+			if err := emit(ProviderStreamEvent{Type: "reasoning", Text: chunk.Message.Thinking}); err != nil {
+				return err
+			}
+		}
 		if chunk.Message.Content != "" {
-			if err := emit(chunk.Message.Content); err != nil {
+			if err := emit(ProviderStreamEvent{Type: "delta", Text: chunk.Message.Content}); err != nil {
 				return err
 			}
 		}
@@ -1082,7 +1148,7 @@ func (p *ollamaProvider) Stream(ctx context.Context, input GenerateRequest, emit
 			return &Error{Code: "request_cancelled", Message: "The AI request was cancelled"}
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			return &Error{Code: "request_timed_out", Message: "The AI provider request timed out"}
+			return &Error{Code: "request_timed_out", Message: "The AI request timed out"}
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -1090,7 +1156,7 @@ func (p *ollamaProvider) Stream(ctx context.Context, input GenerateRequest, emit
 			return &Error{Code: "request_cancelled", Message: "The AI request was cancelled"}
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			return &Error{Code: "request_timed_out", Message: "The AI provider request timed out"}
+			return &Error{Code: "request_timed_out", Message: "The AI request timed out"}
 		}
 		return &Error{Code: "provider_request_failed", Message: "Ollama's stream was interrupted before completion"}
 	}
