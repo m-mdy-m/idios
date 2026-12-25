@@ -175,6 +175,7 @@ type NotificationStore interface {
 	CreateNotification(context.Context, string, string, string) (domain.Notification, error)
 	QueueDesktopNotification(context.Context, string, string) error
 	ListDesktopNotificationsPending(context.Context, int) ([]domain.Notification, error)
+	ListDesktopNotificationsPendingAt(context.Context, int, time.Time) ([]domain.Notification, error)
 	BeginDesktopNotificationDelivery(context.Context, string, time.Time) error
 	CompleteDesktopNotificationDelivery(context.Context, string, time.Time) error
 	FailDesktopNotificationDelivery(context.Context, string, string, time.Time) error
