@@ -751,6 +751,10 @@ func TestDiscussionValidationCanRetainSafeCompleteAnswerWithMissingCitationWarni
 func TestBookDiscussionKeepsRepairedUncitedContributionWithWarning(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
 		call := calls.Add(1)
 		content := "Reading the pa"
 		if call == 2 {
@@ -765,7 +769,11 @@ func TestBookDiscussionKeepsRepairedUncitedContributionWithWarning(t *testing.T)
 		t.Fatal(err)
 	}
 	defer manager.Close()
-	if _, err := manager.UpsertProvider(ProviderConfig{ID: "local", Name: "Local", Type: ProviderOpenAI, BaseURL: server.URL, DefaultModel: "test-model", Enabled: true, MaxConcurrent: 1}, false); err != nil {
+	if _, err := manager.UpsertProvider(ProviderConfig{
+		ID: "local", Name: "Local", Type: ProviderOpenAI,
+		BaseURL: server.URL + "/v1", DefaultModel: "test-model",
+		Enabled: true, TrustedLocal: true, MaxConcurrent: 1,
+	}, false); err != nil {
 		t.Fatal(err)
 	}
 	cfg := manager.RuntimeConfig()
