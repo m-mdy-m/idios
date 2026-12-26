@@ -465,10 +465,9 @@ export function AgentsPage() {
     const matchesStatus = agentStatusFilter === 'all' || (agentStatusFilter === 'enabled' ? agent.enabled : !agent.enabled);
     return matchesSearch && matchesGroup && matchesStatus;
   });
-  const groupedAgents = [
-    { id: 'built-in', label: 'Built-in agents', items: filteredAgents.filter((agent) => !agent.id.startsWith('custom-')) },
-    { id: 'custom', label: 'Your agents', items: filteredAgents.filter((agent) => agent.id.startsWith('custom-')) },
-  ].filter((group) => group.items.length > 0);
+  const groupedAgents = [...new Set(filteredAgents.map((agent) => agent.role?.trim() || 'General'))]
+    .sort((left, right) => left.localeCompare(right))
+    .map((role) => ({ id: role, label: role, items: filteredAgents.filter((agent) => (agent.role?.trim() || 'General') === role) }));
 
 
   function chooseAgent(id: string) {
@@ -768,7 +767,7 @@ export function AgentsPage() {
         <div className="agents-roster-toolbar">
           <label className="agents-roster-search"><Search size={14} /><input type="search" value={agentSearch} onChange={(event) => setAgentSearch(event.target.value)} placeholder="Search agents…" aria-label="Search agents" /><kbd>{filteredAgents.length}</kbd></label>
           <div className="agents-roster-filters">
-            <select aria-label="Agent category" value={agentGroup} onChange={(event) => setAgentGroup(event.target.value as typeof agentGroup)}>
+            <select aria-label="Agent source" value={agentGroup} onChange={(event) => setAgentGroup(event.target.value as typeof agentGroup)}>
               <option value="all">All groups</option><option value="built-in">Built-in</option><option value="custom">Custom</option>
             </select>
             <select aria-label="Agent status" value={agentStatusFilter} onChange={(event) => setAgentStatusFilter(event.target.value as typeof agentStatusFilter)}>
