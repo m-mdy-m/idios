@@ -160,8 +160,8 @@ export function AgentCapabilityPanel({ agentId }: Props) {
       <div className="agent-capability-panel__title">
         <span className="agent-capability-panel__icon"><Shield size={22} /></span>
         <div>
-          <span className="eyebrow">ACCESS CONTROL</span>
-          <h2>Permissions &amp; audit</h2>
+          <span className="eyebrow">AGENT SECURITY</span>
+          <h2>Access control</h2>
           <p>Review access requests, manage approved resources, and inspect every decision.</p>
         </div>
       </div>
