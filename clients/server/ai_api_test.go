@@ -818,6 +818,14 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 	if safeCapabilityAuditCSVCell("=HYPERLINK(\"https://example.test\")") != "'=HYPERLINK(\"https://example.test\")" {
 		t.Fatal("CSV export must neutralize spreadsheet formulas")
 	}
+	for _, formula := range []string{"\n=1+1", "\t=1+1", "\r=1+1"} {
+		if got := safeCapabilityAuditCSVCell(formula); !strings.HasPrefix(got, "'") {
+			t.Fatalf("CSV formula prefix %q was not neutralized: %q", formula, got)
+		}
+	}
+	if got := redactCapabilityAuditURL("https://user:pass@bad host/secret"); got != "[REDACTED_URL]" {
+		t.Fatalf("malformed audit URL = %q, want redacted placeholder", got)
+	}
 
 	invalidExportRequest := httptest.NewRequest(http.MethodGet, "/api/ai/agents/"+agent.ID+"/capability-audit/export?format=xml", nil)
 	invalidExportRequest.SetPathValue("id", agent.ID)
