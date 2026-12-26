@@ -242,9 +242,11 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
       const notification = result.notification;
       if (notification.desktop_delivery_status === 'delivered') {
         setNotice('The operating system accepted the native desktop notification. Check the notification banner and system sound.');
+      } else if (notification.desktop_delivery_status === 'queued' || notification.desktop_delivery_status === 'pending' || !notification.desktop_delivery_status) {
+        setNotice('Desktop notification test queued. IDIOS will deliver it in the background and record the result in your notification inbox.');
       } else {
         const detail = notification.desktop_delivery_error ? ` — ${notification.desktop_delivery_error}` : '';
-        setNotice(`Native desktop notification ${notification.desktop_delivery_status || 'did not complete'}${detail}. Check Windows notification settings and the IDIOS Start Menu registration.`);
+        setNotice(`Native desktop notification ${notification.desktop_delivery_status}${detail}. Check your operating-system notification settings.`);
       }
       window.dispatchEvent(new CustomEvent('idios:notifications-updated'));
     } catch (cause) {
