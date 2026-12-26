@@ -401,8 +401,11 @@ func (s *Store) ListAIAgentCapabilityAudit(ctx context.Context, agentID string, 
 // ListAIAgentCapabilityAuditFiltered applies exact event/decision filters in
 // SQLite before the bounded result limit, so sparse filters do not lose matches.
 func (s *Store) ListAIAgentCapabilityAuditFiltered(ctx context.Context, agentID, event, decision string, limit int) ([]domain.AgentCapabilityAuditEvent, error) {
-	if limit < 1 || limit > 10001 {
+	if limit < 1 {
 		limit = 200
+	}
+	if limit > 10001 {
+		limit = 10001
 	}
 	query := `SELECT id,agent_id,capability,resource,event,decision,reason,created_at
 		FROM ai_agent_capability_audit WHERE 1=1`
