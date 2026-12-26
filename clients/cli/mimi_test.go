@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"idios/internal/mimi/agent"
@@ -58,5 +59,70 @@ func TestTerminalSafe(t *testing.T) {
 	want := "a]52;c;eA==b\n\tسلام\u200cدنیا"
 	if got != want {
 		t.Fatalf("terminalSafe = %q, want %q", got, want)
+	}
+}
+
+type recorder struct {
+	replies
+	seen []string
+}
+
+func (r *recorder) Complete(ctx context.Context, messages []agent.Message) (string, error) {
+	var all strings.Builder
+	for _, m := range messages {
+		all.WriteString(m.Content + "\n")
+	}
+	r.seen = append(r.seen, all.String())
+	return r.replies.Complete(ctx, messages)
+}
+
+func TestMimiLearnAskStaleForget(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("IDIOS_CONFIG", filepath.Join(config, "config.toml"))
+	dir := t.TempDir()
+	readme := filepath.Join(dir, "README.md")
+	if err := os.WriteFile(readme, []byte("Talken is a phone."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	previous := newMimiModel
+	t.Cleanup(func() { newMimiModel = previous })
+	var model *recorder
+	newMimiModel = func(mimiOptions) (agent.Model, func(), error) { return model, func() {}, nil }
+	run := func(script []string, args ...string) (string, string) {
+		t.Helper()
+		model = &recorder{replies: replies{script}}
+		var stdout, stderr bytes.Buffer
+		if code := Run(context.Background(), append([]string{"mimi"}, args...), &stdout, &stderr, nil); code != 0 {
+			t.Fatalf("%v: code=%d stderr=%q", args, code, stderr.String())
+		}
+		return stdout.String(), stderr.String()
+	}
+
+	out, _ := run([]string{`{"tool":"read","args":{"path":"README.md"}}`, `{"answer":"NOTE: a phone (README.md)"}`}, "learn", dir)
+	if !strings.Contains(out, "from 1 sources") {
+		t.Fatalf("learn output = %q", out)
+	}
+	if out, _ = run(nil, "knowledge"); !strings.Contains(out, "current") {
+		t.Fatalf("knowledge = %q", out)
+	}
+	// Current notes are in context and can answer without a tool call.
+	out, _ = run([]string{`{"answer":"A phone."}`}, "ask", dir, "what?")
+	if out != "A phone.\n" || !strings.Contains(model.seen[0], "NOTE: a phone") {
+		t.Fatalf("ask = %q, context = %q", out, model.seen[0])
+	}
+	if err := os.WriteFile(readme, []byte("Talken is a radio."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Stale notes require reading the files again.
+	out, progress := run([]string{`{"answer":"A phone."}`, `{"tool":"read","args":{"path":"README.md"}}`, `{"answer":"A radio."}`}, "ask", dir, "what?")
+	if out != "A radio.\n" || !strings.Contains(progress, "stale, changed: README.md") {
+		t.Fatalf("stale ask = %q, progress = %q", out, progress)
+	}
+	if out, _ = run(nil, "knowledge", dir); !strings.Contains(out, "stale (1 changed)") {
+		t.Fatalf("knowledge DIR = %q", out)
+	}
+	run(nil, "forget", dir)
+	if out, _ = run(nil, "knowledge"); !strings.Contains(out, "not learned") {
+		t.Fatalf("after forget = %q", out)
 	}
 }

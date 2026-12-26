@@ -11,8 +11,21 @@ import (
 
 const readLines = 150
 
+// Observer is told what the tools actually showed the model. Either field may be nil.
+type Observer struct {
+	File   func(workspace.File)
+	Listed func(path string, entries []workspace.Entry)
+}
+
 // WorkspaceTools exposes one read-only, root-confined directory to the agent.
-func WorkspaceTools(root *workspace.Root) []Tool {
+func WorkspaceTools(root *workspace.Root, observers ...Observer) []Tool {
+	sawFile := func(file workspace.File) {
+		for _, o := range observers {
+			if o.File != nil {
+				o.File(file)
+			}
+		}
+	}
 	return []Tool{
 		{Name: "list", Description: `list a directory. args: {"path": "."}`, Run: func(_ context.Context, args map[string]string) (string, error) {
 			path := args["path"]
@@ -22,6 +35,11 @@ func WorkspaceTools(root *workspace.Root) []Tool {
 			entries, err := root.List(path)
 			if err != nil {
 				return "", err
+			}
+			for _, o := range observers {
+				if o.Listed != nil {
+					o.Listed(path, entries)
+				}
 			}
 			var b strings.Builder
 			for _, e := range entries {
@@ -45,6 +63,7 @@ func WorkspaceTools(root *workspace.Root) []Tool {
 				return "", fmt.Errorf("file has only %d lines", len(lines))
 			}
 			last := min(first+readLines-1, len(lines))
+			sawFile(file)
 			return fmt.Sprintf("%s lines %d-%d of %d\n%s", file.Path, first, last, len(lines), strings.Join(lines[first-1:last], "\n")), nil
 		}},
 		{Name: "search", Description: `search file contents. args: {"query": "text"}`, Run: func(ctx context.Context, args map[string]string) (string, error) {
@@ -54,6 +73,17 @@ func WorkspaceTools(root *workspace.Root) []Tool {
 			}
 			if len(report.Results) == 0 {
 				return "no matches", nil
+			}
+			// Matched lines reach the model, so their files are sources too.
+			seen := map[string]bool{}
+			for _, r := range report.Results {
+				if len(observers) == 0 || seen[r.Path] {
+					continue
+				}
+				seen[r.Path] = true
+				if file, err := root.Read(r.Path); err == nil {
+					sawFile(file)
+				}
 			}
 			var b strings.Builder
 			for _, r := range report.Results {

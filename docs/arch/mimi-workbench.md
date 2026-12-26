@@ -32,7 +32,7 @@ No workspace writes, shell execution, Git mutations, network tools, or unrestric
 
 ## CLI agent
 
-`idios mimi ask` is a separate, Go-native, read-only tool loop (`internal/mimi/agent`). It exposes only `list`, `read` and `search` over the `os.Root` boundary above, copies and runs no Nodecode code, and grants no write, shell, Git or network tools. The Web Workbench does not use it yet. The statement above that agent execution is disabled applies to the Workbench.
+`idios mimi ask` is a separate, Go-native, read-only tool loop (`internal/mimi/agent`). It exposes only `list`, `read` and `search` over the `os.Root` boundary above, copies and runs no Nodecode code, and grants no write, shell, Git or network tools. `learn` stores its notes through `internal/mimi/knowledge`; they are untrusted reference data when `ask` reuses them. The Web Workbench does not use it yet. The statement above that agent execution is disabled applies to the Workbench.
 
 ## Nodecode core evaluation
 

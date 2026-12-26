@@ -35,6 +35,9 @@ idios project add-issue --project "Learning project" --issue Example#1
 
 ```sh
 idios mimi ask [--provider ID] [--model NAME] [--allow-cloud] DIR QUESTION...
+idios mimi learn [--provider ID] [--model NAME] [--allow-cloud] DIR
+idios mimi knowledge [DIR|ID]
+idios mimi forget DIR|ID
 ```
 
 Mimi lists, searches and reads files inside `DIR`, then answers. It cannot write files or run commands. Hidden files, common credential files, binary files and files over 1 MiB are refused.
@@ -42,6 +45,10 @@ Mimi lists, searches and reads files inside `DIR`, then answers. It cannot write
 Options must come before `DIR`. The command uses the providers configured in Settings and does not change that configuration. A local provider is required unless `--allow-cloud` is given, which sends the question and the file contents Mimi reads to the selected provider. The request stays on that provider and does not fall back to another one. The policy chosen in Settings still applies.
 
 Every Ollama provider counts as local, including one on a remote host.
+
+`learn` reads the directory and saves one Markdown note to `mimi/knowledge/` in the IDIOS configuration directory, with the date and a hash of every source. Learning the same directory again replaces the note. `ask` on that exact directory adds the note to the request, so with `--allow-cloud` the note is sent too. If a source changed, `ask` says so and reads the files again. `knowledge` lists notes and their state, and `forget` deletes one.
+
+Change detection covers the files Mimi was shown and the entry names of directories it listed. It does not notice changes elsewhere. Notes are model output and can be wrong; you can read and edit them.
 
 ## Reference syntax
 

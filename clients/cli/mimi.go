@@ -18,8 +18,12 @@ import (
 
 const mimiUsage = `Usage:
   idios mimi ask [--provider ID] [--model NAME] [--allow-cloud] DIR QUESTION...
+  idios mimi learn [--provider ID] [--model NAME] [--allow-cloud] DIR
+  idios mimi knowledge [DIR|ID]
+  idios mimi forget DIR|ID
 
 Options must appear before DIR.
+learn saves notes about DIR; ask uses them and says when their sources changed.
 Mimi reads files inside DIR only (read-only; credential and hidden files are skipped).
 A local model is required unless --allow-cloud is given, which sends file contents to that provider.
 `
@@ -37,18 +41,35 @@ func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, mimiUsage)
 		return 0
 	}
-	if args[0] != "ask" {
+	switch args[0] {
+	case "ask", "learn":
+	case "knowledge":
+		return runMimiKnowledge(args[1:], stdout, stderr)
+	case "forget":
+		return runMimiForget(args[1:], stdout, stderr)
+	default:
 		fmt.Fprintf(stderr, "unknown mimi command %q\n\n%s", args[0], mimiUsage)
 		return 2
 	}
 	var opts mimiOptions
-	flags := flag.NewFlagSet("mimi ask", flag.ContinueOnError)
+	flags := flag.NewFlagSet("mimi "+args[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.StringVar(&opts.provider, "provider", "", "AI provider ID")
 	flags.StringVar(&opts.model, "model", "", "model name")
 	flags.BoolVar(&opts.allowCloud, "allow-cloud", false, "allow sending file contents to a cloud provider")
 	if err := flags.Parse(args[1:]); err != nil {
 		return 2
+	}
+	if args[0] == "learn" {
+		if flags.NArg() != 1 {
+			fmt.Fprint(stderr, mimiUsage)
+			return 2
+		}
+		if err := mimiLearn(ctx, opts, flags.Arg(0), stdout, stderr); err != nil {
+			fmt.Fprintf(stderr, "mimi: %v\n", terminalSafe(err.Error()))
+			return 1
+		}
+		return 0
 	}
 	if flags.NArg() < 2 {
 		fmt.Fprint(stderr, mimiUsage)
@@ -92,14 +113,20 @@ func mimiAsk(ctx context.Context, opts mimiOptions, dir, question string, progre
 		return "", err
 	}
 	defer done()
+	reference, fresh := savedNotes(root, progress)
 	a := &agent.Agent{
-		Model: model, Tools: agent.WorkspaceTools(root), RequireTool: true,
-		OnEvent: func(e agent.Event) {
-			target := e.Args["path"] + e.Args["query"]
-			fmt.Fprintf(progress, "· %s %s\n", terminalSafe(e.Tool), strconv.Quote(target))
-		},
+		// Current notes may answer on their own; otherwise the files must be read.
+		Model: model, Tools: agent.WorkspaceTools(root), RequireTool: !fresh,
+		OnEvent: progressPrinter(progress),
 	}
-	return a.Run(ctx, question, "")
+	return a.Run(ctx, question, reference)
+}
+
+func progressPrinter(w io.Writer) func(agent.Event) {
+	return func(e agent.Event) {
+		target := e.Args["path"] + e.Args["query"]
+		fmt.Fprintf(w, "· %s %s\n", terminalSafe(e.Tool), strconv.Quote(target))
+	}
 }
 
 // terminalSafe drops control and format characters from model output, which can
