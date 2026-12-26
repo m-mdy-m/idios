@@ -6,7 +6,6 @@ import (
 	"io"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	appconfig "idios/internal/config"
@@ -85,22 +84,12 @@ func savedNotes(root *workspace.Root, progress io.Writer) (string, bool) {
 	}
 	changed := note.Changed(root)
 	date := note.Learned.Format(time.DateOnly)
-	reference := fmt.Sprintf("Notes you saved about this directory on %s:\n%s", date, note.Body)
 	if len(changed) == 0 {
 		fmt.Fprintf(progress, "· using notes from %s\n", date)
-		return reference, len(note.Sources) > 0
+		return note.Reference(nil), len(note.Sources) > 0
 	}
-	list := summarize(changed)
-	fmt.Fprintf(progress, "· notes from %s are stale, changed: %s\n", date, terminalSafe(list))
-	return reference + "\n\nThese sources changed since then, so read them again before relying on the notes: " + list, false
-}
-
-func summarize(paths []string) string {
-	const shown = 10
-	if len(paths) <= shown {
-		return strings.Join(paths, ", ")
-	}
-	return fmt.Sprintf("%s and %d more", strings.Join(paths[:shown], ", "), len(paths)-shown)
+	fmt.Fprintf(progress, "· notes from %s are stale, changed: %s\n", date, terminalSafe(knowledge.Summarize(changed)))
+	return note.Reference(changed), false
 }
 
 func noteStatus(note knowledge.Note) string {

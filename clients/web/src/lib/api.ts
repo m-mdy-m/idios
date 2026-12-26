@@ -184,6 +184,66 @@ async function streamAIChat(
   }, signal);
 }
 
+export type MimiAgentRequest = {
+  question: string;
+  root: string;
+  provider_id: string;
+  model: string;
+  allow_cloud: boolean;
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+};
+
+export type MimiAgentEvent =
+  | { type: 'start'; provider_id: string; model: string; local?: boolean; notes?: 'current' | 'stale' }
+  | { type: 'tool'; step: number; tool: string; target?: string; failed?: boolean }
+  | { type: 'answer'; text: string }
+  | { type: 'error'; code: string; message: string }
+  | { type: 'done' };
+
+async function streamMimiAgent(body: MimiAgentRequest, onEvent: (event: MimiAgentEvent) => void, signal?: AbortSignal): Promise<void> {
+  const response = await fetch('/api/mimi/agent/stream', {
+    method: 'POST',
+    headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok || !response.body) {
+    let message = 'Mimi request failed (' + response.status + ')';
+    try {
+      const payload = await response.json() as { error?: string | { message?: string } };
+      message = (typeof payload.error === 'string' ? payload.error : payload.error?.message) || message;
+    } catch {
+      // Preserve the HTTP status when the server did not return JSON.
+    }
+    throw new APIError(message, response.status);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let completed = false;
+  try {
+    while (!completed) {
+      const part = await reader.read();
+      buffer += decoder.decode(part.value, { stream: !part.done });
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        const data = frame.split('\n').find((line) => line.startsWith('data: '));
+        if (!data) continue;
+        const event = JSON.parse(data.slice(6)) as MimiAgentEvent;
+        if (event.type === 'error') throw new APIError(event.message, 502);
+        if (event.type === 'done') completed = true;
+        onEvent(event);
+      }
+      if (part.done) break;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (!completed) throw new Error('The Mimi stream ended before the answer was complete.');
+}
+
 export type AIExecutionMode = 'cloud-first' | 'local-first' | 'offline-only';
 export type AIProviderKind = 'openrouter' | 'openai-compatible' | 'ollama' | 'custom-adapter';
 export type AIRuntimeConfig = {
@@ -553,6 +613,7 @@ export const api = {
   },
   saveAIAgent: (agent: AIAgent) => agent.id ? request<AIAgent>(`/api/ai/agents/${encodeURIComponent(agent.id)}`, json('PUT', agent)) : request<AIAgent>('/api/ai/agents', json('POST', agent)),
   deleteAIAgent: (id: string) => request<{ deleted: boolean }>(`/api/ai/agents/${encodeURIComponent(id)}`, json('DELETE')),
+  mimiAgentStream: streamMimiAgent,
   mimiWorkspace: () => request<MimiWorkspaceState>('/api/mimi/workspace'),
   configureMimiWorkspace: (body: { path: string; name?: string; confirm_read: true }) => request<MimiWorkspaceState>('/api/mimi/workspace', json('POST', body)),
   revokeMimiWorkspace: () => request<{ revoked: boolean }>('/api/mimi/workspace', json('DELETE')),

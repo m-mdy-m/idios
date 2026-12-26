@@ -17,8 +17,16 @@ type Observer struct {
 	Listed func(path string, entries []workspace.Entry)
 }
 
+// Files is read-only access to one directory. *workspace.Root implements it;
+// callers can wrap it to recheck a permission grant on every access.
+type Files interface {
+	List(path string) ([]workspace.Entry, error)
+	Read(path string) (workspace.File, error)
+	Search(ctx context.Context, query string) (workspace.SearchReport, error)
+}
+
 // WorkspaceTools exposes one read-only, root-confined directory to the agent.
-func WorkspaceTools(root *workspace.Root, observers ...Observer) []Tool {
+func WorkspaceTools(root Files, observers ...Observer) []Tool {
 	sawFile := func(file workspace.File) {
 		for _, o := range observers {
 			if o.File != nil {

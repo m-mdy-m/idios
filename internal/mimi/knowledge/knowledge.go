@@ -86,8 +86,32 @@ func ID(directory string) string {
 	return slug + "-" + hash(filepath.Clean(directory))[:8]
 }
 
+// Reader is the directory access needed to check sources. *workspace.Root implements it.
+type Reader interface {
+	List(path string) ([]workspace.Entry, error)
+	Read(path string) (workspace.File, error)
+}
+
+// Reference renders the note as background for the agent, naming changed sources.
+func (n Note) Reference(changed []string) string {
+	text := fmt.Sprintf("Notes you saved about this directory on %s:\n%s", n.Learned.Format(time.DateOnly), n.Body)
+	if len(changed) == 0 {
+		return text
+	}
+	return text + "\n\nThese sources changed since then, so read them again before relying on the notes: " + Summarize(changed)
+}
+
+// Summarize joins a bounded number of changed paths.
+func Summarize(paths []string) string {
+	const shown = 10
+	if len(paths) <= shown {
+		return strings.Join(paths, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(paths[:shown], ", "), len(paths)-shown)
+}
+
 // Changed lists the sources that no longer match what was learned.
-func (n Note) Changed(root *workspace.Root) []string {
+func (n Note) Changed(root Reader) []string {
 	var changed []string
 	for _, source := range n.Sources {
 		current, ok := Source{}, false

@@ -77,6 +77,17 @@ A wrapper that merely scans prompt text or refuses a few command spellings is no
 - Verify that a revoked workspace cannot be read or written by an existing session.
 - Do not expose a “Run” or “Edit” control until the relevant sandbox and approval tests pass.
 
+## Folder mode in the chat
+
+`POST /api/mimi/agent/stream` takes `question`, `root`, `provider_id`, `model`, `allow_cloud` and `history`, and answers with server-sent events: `start`, one `tool` per call, then `answer` and `done`, or `error`. It runs the same read-only loop as `idios mimi ask` on the folder granted through `/api/mimi/workspace`; there is no second grant.
+
+- `root` must equal the granted folder, so a switch made elsewhere is not used silently.
+- The grant is rechecked before every tool call and every model call. After a revoke or switch nothing more is sent.
+- A local model is required unless `allow_cloud` is set. The checked provider is pinned for the whole run.
+- `history` holds recent chat turns. It is dropped for a non-local model, and the chat leaves earlier folder answers out of its own non-local requests.
+- A note saved by `idios mimi learn` for the same folder is added. While its sources are unchanged Mimi may answer from it without reading; `start` reports `notes` as `current` or `stale`.
+- A run is limited to the agent step limit and ten minutes.
+
 ## Planned Workbench layers
 
 1. **Workspace host (Go):** folder grants, canonical roots, safe file operations, process lifecycle, policy checks and audit.
