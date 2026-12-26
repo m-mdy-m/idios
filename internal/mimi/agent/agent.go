@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -15,7 +16,9 @@ const (
 	DefaultMaxSteps = 12
 	maxToolOutput   = 8000
 	maxHistoryBytes = 60000
-	maxMessages     = 38
+	// The AI Runtime accepts 40 messages: up to 3 head messages and 1
+	// last-step notice surround the history.
+	maxMessages = 36
 )
 
 var ErrStepLimit = errors.New("agent reached its step limit without an answer")
@@ -162,7 +165,13 @@ func parseReply(output string) (reply, bool) {
 func stringArgs(in map[string]any) map[string]string {
 	out := make(map[string]string, len(in))
 	for key, value := range in {
-		out[key] = fmt.Sprint(value)
+		switch v := value.(type) {
+		case nil: // treat null as an omitted argument
+		case float64: // avoid exponent notation such as 1e+06
+			out[key] = strconv.FormatFloat(v, 'f', -1, 64)
+		default:
+			out[key] = fmt.Sprint(v)
+		}
 	}
 	return out
 }

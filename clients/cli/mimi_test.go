@@ -52,3 +52,11 @@ func TestMimiRejectsFlagsAfterDirectory(t *testing.T) {
 		t.Fatalf("missing flag-order explanation: %q", stderr.String())
 	}
 }
+
+func TestTerminalSafe(t *testing.T) {
+	got := terminalSafe("a\x1b]52;c;eA==\x07\r\u202eb\n\tسلام\u200cدنیا")
+	want := "a]52;c;eA==b\n\tسلام\u200cدنیا"
+	if got != want {
+		t.Fatalf("terminalSafe = %q, want %q", got, want)
+	}
+}

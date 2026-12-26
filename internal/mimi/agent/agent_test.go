@@ -160,3 +160,26 @@ func TestToolOutputIsBoundedBeforeHistory(t *testing.T) {
 		t.Fatalf("tool output was not bounded in history: len=%d", len(last))
 	}
 }
+
+func TestStringArgs(t *testing.T) {
+	got := stringArgs(map[string]any{"line": float64(1000000), "path": nil})
+	if got["line"] != "1000000" {
+		t.Fatalf("line = %q", got["line"])
+	}
+	if _, ok := got["path"]; ok {
+		t.Fatalf("null argument kept: %q", got["path"])
+	}
+}
+
+func TestLongRunStaysWithinRuntimeMessageLimit(t *testing.T) {
+	model := &scripted{replies: []string{`{"tool":"list","args":{}}`}}
+	a := &Agent{Model: model, Tools: WorkspaceTools(testRoot(t)), MaxSteps: 30}
+	if _, err := a.Run(context.Background(), "loop", "notes"); !errors.Is(err, ErrStepLimit) {
+		t.Fatalf("err = %v", err)
+	}
+	for step, messages := range model.seen {
+		if len(messages) > 40 {
+			t.Fatalf("step %d sent %d messages", step+1, len(messages))
+		}
+	}
+}

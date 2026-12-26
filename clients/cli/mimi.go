@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"idios/internal/ai"
 	appconfig "idios/internal/config"
@@ -67,7 +69,7 @@ func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "mimi: %v\n", err)
 		return 1
 	}
-	fmt.Fprintln(stdout, answer)
+	fmt.Fprintln(stdout, terminalSafe(answer))
 	return 0
 }
 
@@ -94,10 +96,21 @@ func mimiAsk(ctx context.Context, opts mimiOptions, dir, question string, progre
 		Model: model, Tools: agent.WorkspaceTools(root), RequireTool: true,
 		OnEvent: func(e agent.Event) {
 			target := e.Args["path"] + e.Args["query"]
-			fmt.Fprintf(progress, "· %s %s\n", e.Tool, target)
+			fmt.Fprintf(progress, "· %s %s\n", terminalSafe(e.Tool), strconv.Quote(target))
 		},
 	}
 	return a.Run(ctx, question, "")
+}
+
+// terminalSafe drops control and format characters from model output, which can
+// be steered by file contents, so it cannot drive the user's terminal.
+func terminalSafe(value string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
+			return -1
+		}
+		return r
+	}, value)
 }
 
 type managerModel struct {
@@ -134,6 +147,6 @@ func runtimeModel(opts mimiOptions) (agent.Model, func(), error) {
 		return nil, nil, fmt.Errorf("provider %q is not local; use a local model or pass --allow-cloud", providerID)
 	}
 	// Pin the checked route so later steps cannot move to another provider.
-	request.ProviderID, request.Model = providerID, model
+	request.ProviderID, request.Model, request.NoFallback = providerID, model, true
 	return managerModel{manager: manager, request: request}, done, nil
 }
