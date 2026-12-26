@@ -15,7 +15,7 @@ Run: node clients/web/scripts/check-theme-contract.mjs
 
 ## Notification adapter matrix
 
-The adapter contract tests build the exact command plan for Linux (notify-send/libnotify), macOS (osascript/Notification Center), and Windows (native Windows Shell toast notifications with the Windows default notification sound and the IDIOS AppUserModelID). They cover command selection, XML escaping, payload truncation, AppUserModelID selection, the system sound URI, and UTF-16LE command encoding. The Windows installer must create the IDIOS Start Menu shortcut and register its `System.AppUserModel.ID` property before native toasts can be shown. These tests run on every OS runner and do not claim that a desktop notification was visibly displayed.
+The adapter contract tests build the exact command plan for Linux (notify-send/libnotify), macOS (osascript/Notification Center), and Windows (native Windows Shell toast notifications with the Windows default notification sound and the IDIOS AppUserModelID). Windows toasts are informational and do not activate the notification's local action URL; follow-up actions remain available from the durable IDIOS inbox entry. They cover command selection, XML escaping, payload truncation, AppUserModelID selection, the system sound URI, and UTF-16LE command encoding. The Windows installer must create the IDIOS Start Menu shortcut and register its `System.AppUserModel.ID` property before native toasts can be shown. These tests run on every OS runner and do not claim that a desktop notification was visibly displayed.
 
 Run: go test ./internal/desktopnotify -count=1
 
