@@ -61,6 +61,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
   const [confirmUpdate, setConfirmUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateInProgress, setUpdateInProgress] = useState(false);
+  const [themeDraft, setThemeDraft] = useState({ name: 'My Night', base: 'dark' as 'dark' | 'light', background: '#090d16', surface: '#151d2b', text: '#e8eef8', muted: '#94a3b8', accent: '#8bb8ff', border: '#2a3850', success: '#69d6a5', warning: '#e8bd70', danger: '#ff858b' });
 
   async function load() {
     setLoading(true);
@@ -346,6 +347,18 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
               })}
             </div>
             <p className="settings-muted-copy">The selected palette applies immediately. Save changes to keep it in your IDIOS configuration.</p>
+            <section className="theme-builder" aria-labelledby="theme-builder-title">
+              <div className="theme-builder__heading"><div><h3 id="theme-builder-title">Create your own palette</h3><p>Build a personal color system and save it alongside the built-in themes.</p></div><Badge tone="neutral">{Object.keys(config.web.custom_themes ?? {}).length} custom</Badge></div>
+              <div className="theme-builder__fields">
+                <Field label="Theme name"><input value={themeDraft.name} maxLength={32} onChange={(event) => setThemeDraft((current) => ({ ...current, name: event.target.value }))} placeholder="My Night" /></Field>
+                <Field label="Base mode"><select value={themeDraft.base} onChange={(event) => setThemeDraft((current) => ({ ...current, base: event.target.value as 'dark' | 'light' }))}><option value="dark">Dark</option><option value="light">Light</option></select></Field>
+                {([['background','Background'],['surface','Surface'],['text','Text'],['muted','Muted text'],['accent','Accent'],['border','Borders'],['success','Success'],['warning','Warning'],['danger','Danger']] as const).map(([key,label]) => <label className="theme-builder__color" key={key}><span>{label}</span><input type="color" value={themeDraft[key]} onChange={(event) => setThemeDraft((current) => ({ ...current, [key]: event.target.value }))} /><code>{themeDraft[key]}</code></label>)}
+              </div>
+              <div className="theme-builder__preview" style={{ background: themeDraft.background, color: themeDraft.text, borderColor: themeDraft.border }}>
+                <span style={{ color: themeDraft.muted }}>PREVIEW · {themeDraft.name || 'Untitled palette'}</span><strong>Workspace, your way.</strong><i style={{ background: themeDraft.accent }} /><small style={{ color: themeDraft.muted }}>Readable surfaces · semantic colors</small>
+              </div>
+              <div className="theme-builder__actions"><Button type="button" variant="secondary" onClick={() => setThemeDraft({ name: 'My Night', base: 'dark', background: '#090d16', surface: '#151d2b', text: '#e8eef8', muted: '#94a3b8', accent: '#8bb8ff', border: '#2a3850', success: '#69d6a5', warning: '#e8bd70', danger: '#ff858b' })}>Reset</Button><Button type="button" disabled={!themeDraft.name.trim()} onClick={() => { const id = themeDraft.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); if (!id || BUILTIN_WEB_THEMES.some((item) => item.id === id)) { setNotice('Choose a name that does not match a built-in theme.'); return; } const customThemes = { ...(config.web.custom_themes ?? {}), [id]: { ...themeDraft, name: themeDraft.name.trim() } }; patchConfig({ web: { ...config.web, custom_themes: customThemes, theme: id } }); setNotice('Custom palette created. Save settings to keep it.'); }}><Save size={14} /> Create & apply</Button></div>
+            </section>
 
             <ToggleSetting title="Compact density" description="Fit more rows and activity into the same viewport." checked={config.web.compact} onChange={(value) => patchConfig({ web: { ...config.web, compact: value } })} />
             <ToggleSetting title="Collapse sidebar by default" description="Keep more space for content on smaller screens." checked={config.web.sidebar_collapsed} onChange={(value) => patchConfig({ web: { ...config.web, sidebar_collapsed: value } })} />
