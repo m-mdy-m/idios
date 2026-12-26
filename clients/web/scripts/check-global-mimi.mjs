@@ -144,11 +144,12 @@ assert.ok(companion.includes('visibleContextSources') && companion.includes('Fil
 assert.ok(companion.includes('aria-labelledby="global-mimi-dialog-title"') && companion.includes('id="global-mimi-dialog-title"'), 'Mimi dialog must have a programmatic heading');
 assert.ok(companion.includes('role="log"') && companion.includes('aria-relevant="additions"') && companion.includes('aria-atomic="false"'), 'conversation must expose appended messages without repeatedly announcing the entire history');
 assert.ok(companion.includes('composerRef.current?.focus()') && companion.includes('launcherRef.current?.focus()'), 'opening and closing Mimi must move and restore keyboard focus');
-assert.ok(companion.includes('event.key !== \'Escape\'') && companion.includes('setOpen(false)'), 'Escape must close the assistant even while a response is generating');
+assert.ok(companion.includes('event.key !== \'Escape\'') && companion.includes('if (busy) streamAbortRef.current?.abort()') && companion.includes('setOpen(false)'), 'Escape must close the assistant and cancel an active response');
 assert.ok(companion.includes('aria-controls="global-mimi-memory-panel"') && companion.includes('role="region" aria-labelledby="global-mimi-memory-title"'), 'Memory toggle and panel must have a labelled relationship');
 assert.ok(companion.includes('memoryDraftRef.current?.focus()') && companion.includes('memoryToggleRef.current?.focus()'), 'opening and closing Memory must move and restore keyboard focus');
 assert.ok(companion.includes('aria-describedby="global-mimi-memory-counter"'), 'Memory editor must expose its character limit to assistive technology');
 assert.ok(companion.includes('Remove memory note: ${item.content.slice(0, 80)}'), 'each Memory delete control must have a distinguishable accessible name');
 assert.ok(styles.includes('.global-mimi :is(button, input, select, textarea, summary, a, [tabindex]:not([tabindex="-1"])):focus-visible'), 'all keyboard-operable Mimi controls must retain a visible focus indicator');
+assert.ok(styles.includes('outline: 2px solid var(--accent-strong, currentColor)'), 'focus indicators must have a fallback color when the accent token is unavailable');
 
 console.log('PASS: Global Mimi accessibility contracts, persistent history and explicit workspace context at the application root; selected workspace context is explicit, bounded, searchable, removable, read-only, and capability-checked.');
