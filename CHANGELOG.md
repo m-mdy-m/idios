@@ -18,7 +18,7 @@
 
 ### Added
 
-- Add eleven Web themes (Sumi, Ai, Washi, Matcha, Nord, Gruvbox, Tokyo Night, Mocha, Dracula, Solarized, High contrast) and a top-bar theme switcher.
+- Add eleven Web themes (Sumi, Indigo, Washi, Matcha, Nord, Gruvbox, Tokyo Night, Mocha, Dracula, Solarized, High contrast) and a top-bar theme switcher.
 - Refresh the Web shell and the Mimi chat: one composer for text and context tools, a compact header, and a copy button on answers.
 - Add provider-backed Repository Hub Releases, separate Git Tags, bounded history loading, asset metadata, and tag-to-tag comparison for GitHub, GitLab and SourceForge where supported.
 
