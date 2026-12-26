@@ -24,9 +24,8 @@ func Send(ctx context.Context, title, body string) error {
 	return SendWithAction(ctx, title, body, "")
 }
 
-// SendWithAction optionally opens a local follow-up URL when the Windows balloon is clicked.
-// Platforms whose native notification API does not expose click actions still show the notification;
-// the IDIOS inbox remains actionable on every platform.
+// SendWithAction carries a local follow-up URL for platform adapters that support click actions.
+// The Windows Toast currently remains informational; the durable IDIOS inbox remains actionable.
 func SendWithAction(ctx context.Context, title, body, actionURL string) error {
 	title = compact(title, 100)
 	body = compact(body, 400)
