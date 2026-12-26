@@ -24,3 +24,5 @@
 
 @import './styles/classic-workspace.css';
 @import './app/layout/AppShell.responsive.css';
+@import './styles/themes.css';
+@import './styles/refresh.css';

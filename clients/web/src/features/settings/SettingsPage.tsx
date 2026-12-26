@@ -1,3 +1,4 @@
+import { BUILTIN_WEB_THEMES } from '@/lib/themes';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import {
@@ -13,19 +14,6 @@ import { activateNotificationAudio, notificationSoundEnabled, notificationSoundV
 import { PrivatePath } from '@/components/privacy/PrivatePath';
 
 type SettingsSection = 'appearance' | 'workspace' | 'notifications' | 'updates';
-
-const BUILTIN_WEB_THEMES = [
-  { id: 'dark', name: 'Graphite', description: 'Neutral charcoal with cool, quiet contrast.' },
-  { id: 'midnight', name: 'Midnight', description: 'Deep navy with a crisp blue accent.' },
-  { id: 'slate', name: 'Slate', description: 'Soft blue-grey with a restrained teal accent.' },
-  { id: 'oled', name: 'OLED', description: 'True black surfaces for dark rooms and OLED displays.' },
-  { id: 'forest', name: 'Forest', description: 'Deep green surfaces with a calm mint accent.' },
-  { id: 'sand', name: 'Sand', description: 'Warm paper surfaces and earthy accents.' },
-  { id: 'light', name: 'Light', description: 'Clean, neutral light surfaces.' },
-  { id: 'violet', name: 'Violet', description: 'Subtle violet accent on low-light surfaces.' },
-  { id: 'rose', name: 'Rose', description: 'Muted rose accent on warm charcoal.' },
-  { id: 'system', name: 'System', description: 'Follow your operating-system appearance.' },
-] as const;
 
 type QuoteReminderSettings = {
   enabled?: boolean;
@@ -327,7 +315,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
                   aria-pressed={active}
                   onClick={() => patchConfig({ web: { ...config.web, theme: item.id } })}
                 >
-                  <span className={`theme-preview theme-preview--${item.id}`} aria-hidden="true"><span className="theme-preview__accent" /><span className="theme-preview__surface" /></span>
+                  <span className="theme-preview" style={{ background: item.id === 'system' ? `linear-gradient(90deg, ${item.swatch[0]} 50%, ${item.swatch[1]} 50%)` : item.swatch[0], color: item.swatch[2] }} aria-hidden="true"><span className="theme-preview__accent" /><span className="theme-preview__surface" /></span>
                   <strong>{item.name}</strong>
                   <small>{item.description}</small>
                 </button>;

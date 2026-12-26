@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Check, Maximize2, Minimize2, Minus, Paperclip, Search, Send, Settings2, Sparkles, Trash2, X, SmilePlus } from 'lucide-react';
+import { Check, Maximize2, Minimize2, Minus, Paperclip, Search, Send, Settings2, Sparkles, Trash2, X, SmilePlus, Copy } from 'lucide-react';
 import { api, type AIAgentConversation, type AIAgentMemory, type AIStatus } from '@/lib/api';
 import { listMimiContextSources, listMimiWorkspaceContextSources, type MimiContextSource } from './global-mimi-context';
 import { READING_SKILLS } from '@/features/reading-skills';
 import { GlobalMimiMarkdown } from './GlobalMimiMarkdown';
 import './GlobalMimi.css';
+import './GlobalMimi.refresh.css';
 
 type MimiMessage = {
   id: string;
@@ -836,12 +837,10 @@ export function GlobalMimi() {
         <span className="global-mimi__avatar"><span className="global-mimi__avatar-glyph" aria-hidden="true">m</span><i /></span>
         <div className="global-mimi__identity">
           <h2 id="global-mimi-dialog-title" className="global-mimi__dialog-title">Mimi</h2>
-          <small>Your IDIOS companion</small>
+          <small title={activeRoute ? `Last route: ${activeRoute.provider_id}/${activeRoute.model}` : 'Mimi model routing'}>
+            {activeModule} · {activeRoute ? `${activeRoute.local ? 'Local' : 'Cloud'} ${activeRoute.model}` : (mimiSettings.provider_id ? 'Model selected' : 'Auto model')}
+          </small>
         </div>
-        <span className={activeRoute ? `global-mimi__route-pill ${activeRoute.local ? 'is-local' : 'is-cloud'}` : 'global-mimi__route-pill'} title={activeRoute ? `Last route: ${activeRoute.local ? 'local' : 'cloud'} · ${activeRoute.provider_id}/${activeRoute.model}` : 'Mimi model routing'}>
-          {activeRoute ? `${activeRoute.local ? 'Local' : 'Cloud'} · ${activeRoute.model}` : (mimiSettings.provider_id ? 'Model selected' : 'Auto model')}
-        </span>
-        <span className="global-mimi__module" title="Current module context">{activeModule}</span>
         <button type="button" className={runtimeSettingsOpen ? 'global-mimi__icon-button is-active' : 'global-mimi__icon-button'} onClick={() => void toggleMimiSettings()} aria-label="Mimi model and connection settings" title="Mimi settings" aria-expanded={runtimeSettingsOpen}><Settings2 size={16} /></button>
         <button type="button" className="global-mimi__icon-button" onClick={() => void clearConversation()} disabled={busy || messages.length === 0} aria-label="Clear conversation" title="Clear conversation"><Trash2 size={15} /></button>
         <button type="button" className="global-mimi__icon-button" onClick={() => setExpanded((value) => !value)} aria-label={expanded ? 'Restore chat size' : 'Expand chat'} title={expanded ? 'Restore size' : 'Expand'}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
@@ -990,14 +989,6 @@ export function GlobalMimi() {
         {runtimeNotice && <p className="global-mimi__runtime-notice" role="status">{runtimeNotice}</p>}
       </section>}
 
-      <div className="global-mimi__context-toolbar">
-        <button type="button" className={showContextPicker ? 'is-active' : ''} onClick={() => void openContextPicker()} disabled={loadingContextSources || attachingContext} aria-expanded={showContextPicker} aria-controls="global-mimi-context-picker">
-          {loadingContextSources ? <span className="global-mimi__spinner" /> : <Paperclip size={13} />}
-          {loadingContextSources ? 'Finding sources…' : 'Attach context'}
-        </button>
-        <button ref={memoryToggleRef} type="button" className={memoryPanelOpen ? 'is-active' : ''} onClick={() => setMemoryPanelOpen((value) => !value)} aria-expanded={memoryPanelOpen} aria-controls="global-mimi-memory-panel"><SmilePlus size={13} /> Memory <span className="global-mimi__memory-count">{memories.length}</span></button>
-        <span>{attachedContexts.length ? `${attachedContexts.length} attached` : 'Private data stays detached until selected'}</span>
-      </div>
       {memoryPanelOpen && <section id="global-mimi-memory-panel" className="global-mimi__memory-panel" role="region" aria-labelledby="global-mimi-memory-title">
         <div className="global-mimi__memory-heading"><div><strong id="global-mimi-memory-title">Long-term memory</strong><small>{memories.length} saved in this IDIOS workspace</small></div><button type="button" onClick={() => setMemoryPanelOpen(false)} aria-label="Close long-term memory panel"><X size={14} /></button></div>
         <p>Save a preference, decision, useful fact, or ongoing thread. Mimi receives these notes in future conversations. This is separate from access to a folder on your computer.</p>
@@ -1041,7 +1032,7 @@ export function GlobalMimi() {
       </section>}
       <div className="global-mimi__messages" role="log" aria-label="Conversation with Mimi" aria-live="polite" aria-relevant="additions" aria-atomic="false">
         {!messages.length && <div className="global-mimi__welcome">
-          <span className="global-mimi__welcome-mark" aria-hidden="true">☺</span>
+          <span className="global-mimi__welcome-mark" aria-hidden="true">m</span>
           <h2>Hey, I’m Mimi.</h2>
           <p>I’m here across your IDIOS workspace. I know which module you’re in, but page contents and private records stay out of chat unless you share them.</p>
           <div className="global-mimi__suggestions">
@@ -1052,6 +1043,7 @@ export function GlobalMimi() {
         </div>}
         {messages.map((message) => <article key={message.id} className={`global-mimi__message global-mimi__message--${message.role}`} aria-label={message.role === 'assistant' ? 'Mimi message' : 'Your message'}>
           <span>{message.role === 'assistant' ? 'Mimi' : 'You'}</span>
+          {message.role === 'assistant' && message.content && streamingMessageID !== message.id && <button type="button" className="global-mimi__copy" onClick={() => void navigator.clipboard?.writeText(message.content)} aria-label="Copy answer" title="Copy"><Copy size={13} /></button>}
           {message.role === 'assistant' && streamingMessageID === message.id && <details className="global-mimi__progress-summary" open>
             <summary><Sparkles size={12} /> Progress summary</summary>
             <p>{streamingSummary || 'Mimi is working through the request. The final answer will appear below.'}</p>
@@ -1069,7 +1061,7 @@ export function GlobalMimi() {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           placeholder="Ask Mimi anything…"
-          rows={2}
+          rows={1}
           disabled={busy}
           aria-label="Message Mimi"
           aria-describedby="global-mimi-composer-help"
@@ -1081,16 +1073,19 @@ export function GlobalMimi() {
           }}
         />
         <div className="global-mimi__composer-footer">
-          <span id="global-mimi-composer-help">Enter to send · Shift+Enter for a new line</span>
+          <div className="global-mimi__tools">
+        <button type="button" className={showContextPicker ? 'is-active' : ''} onClick={() => void openContextPicker()} disabled={loadingContextSources || attachingContext} aria-expanded={showContextPicker} aria-controls="global-mimi-context-picker">
+          {loadingContextSources ? <span className="global-mimi__spinner" /> : <Paperclip size={13} />}
+          {loadingContextSources ? 'Finding sources…' : 'Attach context'}
+        </button>
+        <button ref={memoryToggleRef} type="button" className={memoryPanelOpen ? 'is-active' : ''} onClick={() => setMemoryPanelOpen((value) => !value)} aria-expanded={memoryPanelOpen} aria-controls="global-mimi-memory-panel"><SmilePlus size={13} /> Memory <span className="global-mimi__memory-count">{memories.length}</span></button>
+          </div>
+          <span id="global-mimi-composer-help" className="global-mimi__sr-only">Enter to send, Shift+Enter for a new line</span>
           {busy ? <button type="button" className="global-mimi__stop" onClick={cancelGeneration} aria-label="Stop generation" title="Stop generation"><X size={15} /></button> : <button type="submit" disabled={!draft.trim()} aria-label="Send message" title="Send message">
             <Send size={16} />
           </button>}
         </div>
       </form>
-      <footer className="global-mimi__footer">
-        <span><i /> Uses IDIOS AI Runtime settings</span>
-        <button type="button" onClick={() => { setOpen(false); navigate('/settings/ai'); }}><Settings2 size={12} /> AI settings</button>
-      </footer>
     </section> : <button ref={launcherRef} type="button" className="global-mimi__launcher" onClick={() => setOpen(true)} aria-label="Open Mimi assistant" title="Talk to Mimi">
       <span className="global-mimi__launcher-glyph" aria-hidden="true">m</span>
     </button>}

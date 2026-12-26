@@ -1,0 +1,41 @@
+/* Mimi chat: compact header, one composer that holds text and tools. */
+.global-mimi__panel { border-color: var(--border-strong); border-radius: 16px; background: var(--bg-elevated); }
+.global-mimi__header { min-height: 58px; gap: 8px; padding: 10px 12px; background: var(--bg-elevated); }
+.global-mimi__avatar { width: 34px; height: 34px; flex-basis: 34px; border-radius: 10px; }
+.global-mimi__identity { gap: 1px; }
+.global-mimi__dialog-title { margin: 0; font-size: 14px; }
+.global-mimi__identity small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.global-mimi__welcome { justify-content: flex-end; }
+.global-mimi__welcome-mark { font-size: 20px; font-weight: 720; }
+.global-mimi__suggestions { width: 100%; flex-direction: column; gap: 6px; }
+.global-mimi__suggestions button { width: 100%; padding: 10px 12px; border-radius: 10px; background: transparent; font-size: 12px; text-align: left; }
+
+.global-mimi__message { position: relative; }
+.global-mimi__message--user { border: 0; background: var(--surface-raised); }
+.global-mimi__message--user > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.global-mimi__message .global-mimi__copy {
+  position: absolute; top: -4px; right: 0; display: grid; width: 28px; height: 28px; place-items: center;
+  border: 0; border-radius: 7px; color: var(--muted); background: transparent; cursor: pointer; opacity: 0;
+}
+.global-mimi__message:hover .global-mimi__copy, .global-mimi__copy:focus-visible { opacity: 1; }
+.global-mimi__copy:hover { color: var(--text); background: var(--surface-hover); }
+@media (hover: none) { .global-mimi__message .global-mimi__copy { opacity: 1; } }
+
+.global-mimi__composer { gap: 6px; margin: 0 12px 12px; padding: 10px; border-radius: 14px; background: var(--surface); }
+.global-mimi .global-mimi__composer textarea:is(:focus, :focus-visible) { border: 0; outline: 0 !important; box-shadow: none; }
+.global-mimi__composer textarea { border: 0; }
+.global-mimi__composer textarea { field-sizing: content; min-height: 40px; max-height: 180px; resize: none; padding: 2px 4px; }
+.global-mimi__tools { display: flex; min-width: 0; flex-wrap: wrap; gap: 4px; }
+.global-mimi__composer-footer .global-mimi__tools button {
+  display: inline-flex; width: auto; height: 30px; flex: 0 0 auto; align-items: center; gap: 6px; padding: 0 9px;
+  border: 1px solid transparent; border-radius: 8px; color: var(--muted); background: transparent; font-size: 11px;
+}
+.global-mimi__composer-footer .global-mimi__tools button:hover:not(:disabled),
+.global-mimi__composer-footer .global-mimi__tools button.is-active { border-color: var(--border); color: var(--text); background: var(--surface-hover); }
+.global-mimi__composer-footer > button { margin-left: auto; }
+.global-mimi__sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.global-mimi__message--assistant .global-mimi__copy { top: -6px; }
+.global-mimi__markdown ul { list-style: disc; padding-left: 18px; }
+.global-mimi__markdown ol { list-style: decimal; padding-left: 20px; }

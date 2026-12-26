@@ -1,0 +1,71 @@
+/* Additional IDIOS palettes. Each block defines the full semantic token set. */
+:root[data-theme='sumi'] {
+  color-scheme: dark;
+  --bg: #000000; --bg-elevated: #000000; --surface: #070707; --surface-raised: #101010; --surface-hover: #181818; --surface-subtle: #000000;
+  --text: #ededed; --text-soft: #cccccc; --muted: #9a9a9a; --muted-2: #737373; --border: #242424; --border-strong: #3d3d3d;
+  --accent: #e6e6e6; --accent-strong: #ffffff; --accent-soft: rgb(230 230 230 / 13%); --green: #9ec5a4; --amber: #d9c08c; --red: #e08a8a; --violet: #bcb0d6;
+}
+:root[data-theme='indigo'] {
+  color-scheme: dark;
+  --bg: #0f1420; --bg-elevated: #121826; --surface: #172033; --surface-raised: #1f2a42; --surface-hover: #283552; --surface-subtle: #121826;
+  --text: #e8ecf4; --text-soft: #c3ccdd; --muted: #97a3bb; --muted-2: #74819b; --border: #2a3650; --border-strong: #43547a;
+  --accent: #9db4e6; --accent-strong: #7c97d6; --accent-soft: rgb(157 180 230 / 13%); --green: #8cc4a8; --amber: #dcbd82; --red: #e39191; --violet: #bba9e0;
+}
+:root[data-theme='nord'] {
+  color-scheme: dark;
+  --bg: #2e3440; --bg-elevated: #323946; --surface: #3b4252; --surface-raised: #434c5e; --surface-hover: #4c566a; --surface-subtle: #323946;
+  --text: #eceff4; --text-soft: #d8dee9; --muted: #b4bfd2; --muted-2: #929db3; --border: #434c5e; --border-strong: #5b667d;
+  --accent: #88c0d0; --accent-strong: #81a1c1; --accent-soft: rgb(136 192 208 / 13%); --green: #a3be8c; --amber: #ebcb8b; --red: #e59aa1; --violet: #c7a7c2;
+}
+:root[data-theme='gruvbox'] {
+  color-scheme: dark;
+  --bg: #1d2021; --bg-elevated: #232627; --surface: #282828; --surface-raised: #32302f; --surface-hover: #3c3836; --surface-subtle: #232627;
+  --text: #ebdbb2; --text-soft: #d5c4a1; --muted: #bdae93; --muted-2: #928374; --border: #3c3836; --border-strong: #665c54;
+  --accent: #fabd2f; --accent-strong: #d79921; --accent-soft: rgb(250 189 47 / 13%); --green: #b8bb26; --amber: #fe8019; --red: #fb6a55; --violet: #d3869b;
+}
+:root[data-theme='tokyo'] {
+  color-scheme: dark;
+  --bg: #16161e; --bg-elevated: #1a1b26; --surface: #1f2030; --surface-raised: #292e42; --surface-hover: #343a52; --surface-subtle: #1a1b26;
+  --text: #c0caf5; --text-soft: #a9b1d6; --muted: #8a93bd; --muted-2: #6b739c; --border: #2f334d; --border-strong: #454b6e;
+  --accent: #7aa2f7; --accent-strong: #5d85e0; --accent-soft: rgb(122 162 247 / 13%); --green: #9ece6a; --amber: #e0af68; --red: #f7768e; --violet: #bb9af7;
+}
+:root[data-theme='mocha'] {
+  color-scheme: dark;
+  --bg: #181825; --bg-elevated: #1e1e2e; --surface: #242437; --surface-raised: #313244; --surface-hover: #45475a; --surface-subtle: #1e1e2e;
+  --text: #cdd6f4; --text-soft: #bac2de; --muted: #9ca3c0; --muted-2: #7f849c; --border: #313244; --border-strong: #4c4f69;
+  --accent: #cba6f7; --accent-strong: #b48ae8; --accent-soft: rgb(203 166 247 / 13%); --green: #a6e3a1; --amber: #f9e2af; --red: #f38ba8; --violet: #cba6f7;
+}
+:root[data-theme='dracula'] {
+  color-scheme: dark;
+  --bg: #21222c; --bg-elevated: #262732; --surface: #282a36; --surface-raised: #343746; --surface-hover: #44475a; --surface-subtle: #262732;
+  --text: #f8f8f2; --text-soft: #dcdce4; --muted: #a9aec9; --muted-2: #7f88b0; --border: #3a3d4f; --border-strong: #565a75;
+  --accent: #bd93f9; --accent-strong: #a476ea; --accent-soft: rgb(189 147 249 / 13%); --green: #50fa7b; --amber: #f1fa8c; --red: #ff7b7b; --violet: #bd93f9;
+}
+:root[data-theme='contrast'] {
+  color-scheme: dark;
+  --bg: #000000; --bg-elevated: #000000; --surface: #000000; --surface-raised: #141414; --surface-hover: #222222; --surface-subtle: #000000;
+  --text: #ffffff; --text-soft: #f2f2f2; --muted: #d6d6d6; --muted-2: #b3b3b3; --border: #6e6e6e; --border-strong: #a6a6a6;
+  --accent: #ffd60a; --accent-strong: #ffe45c; --accent-soft: rgb(255 214 10 / 13%); --green: #4ade80; --amber: #ffb020; --red: #ff7a7a; --violet: #d0b0ff;
+}
+:root[data-theme='washi'] {
+  color-scheme: light;
+  --bg: #f4f1ea; --bg-elevated: #faf8f3; --surface: #fffdf8; --surface-raised: #f1ede4; --surface-hover: #e8e2d6; --surface-subtle: #faf8f3;
+  --text: #23211d; --text-soft: #47433b; --muted: #67625a; --muted-2: #847e73; --border: #ded8ca; --border-strong: #bfb7a5;
+  --accent: #a63d2a; --accent-strong: #86301f; --accent-soft: rgb(166 61 42 / 13%); --green: #3f7350; --amber: #8a5d14; --red: #a8322f; --violet: #6b568f;
+  --graph-issue:#397ee7; --graph-repo:#238d65; --graph-project:#8261d6; --graph-concept:#ab7d26; --graph-note:#bf547a; --graph-pr:#218a91; --graph-branch:#6f42c1; --graph-label:#9a6700; --graph-milestone:#bf3989; --graph-completion:#4d7c0f; --graph-other:#667286; --graph-edge:#b1bdcc; --graph-grid:#e2e8f0;
+}
+:root[data-theme='matcha'] {
+  color-scheme: light;
+  --bg: #eef2e6; --bg-elevated: #f6f8f0; --surface: #fdfef9; --surface-raised: #e9eedf; --surface-hover: #dfe7d2; --surface-subtle: #f6f8f0;
+  --text: #1f2a1c; --text-soft: #3d4a38; --muted: #5b6854; --muted-2: #77836f; --border: #d3dcc4; --border-strong: #b0bd9c;
+  --accent: #4a6b2a; --accent-strong: #38531f; --accent-soft: rgb(74 107 42 / 13%); --green: #2f7044; --amber: #86600f; --red: #a63f3a; --violet: #6a5a8c;
+  --graph-issue:#397ee7; --graph-repo:#238d65; --graph-project:#8261d6; --graph-concept:#ab7d26; --graph-note:#bf547a; --graph-pr:#218a91; --graph-branch:#6f42c1; --graph-label:#9a6700; --graph-milestone:#bf3989; --graph-completion:#4d7c0f; --graph-other:#667286; --graph-edge:#b1bdcc; --graph-grid:#e2e8f0;
+}
+:root[data-theme='solar'] {
+  color-scheme: light;
+  --bg: #fdf6e3; --bg-elevated: #fdf6e3; --surface: #fffbef; --surface-raised: #f3ecd7; --surface-hover: #eee8d5; --surface-subtle: #fdf6e3;
+  --text: #073642; --text-soft: #2f4f58; --muted: #52666d; --muted-2: #7b8b8e; --border: #e4dcc3; --border-strong: #c9c0a3;
+  --accent: #1f6fa8; --accent-strong: #185a89; --accent-soft: rgb(31 111 168 / 13%); --green: #5c6e00; --amber: #8a6700; --red: #c0302d; --violet: #5d60ac;
+  --graph-issue:#397ee7; --graph-repo:#238d65; --graph-project:#8261d6; --graph-concept:#ab7d26; --graph-note:#bf547a; --graph-pr:#218a91; --graph-branch:#6f42c1; --graph-label:#9a6700; --graph-milestone:#bf3989; --graph-completion:#4d7c0f; --graph-other:#667286; --graph-edge:#b1bdcc; --graph-grid:#e2e8f0;
+}
+:root[data-theme='sumi'] { --font-sans: var(--font-mono); }

@@ -1,0 +1,45 @@
+/* Shell refresh: one spacing scale, 1px lines, flat surfaces. Uses theme tokens only. */
+*, *::before, *::after { box-sizing: border-box; }
+
+.unix-sidebar { padding: 18px 12px 14px; }
+.unix-nav-link { min-height: 36px; margin-block: 1px; }
+.unix-nav-link.is-active { background: var(--accent-soft); box-shadow: none; color: var(--text); }
+.unix-nav-link.is-active svg { color: var(--accent); }
+.unix-topbar { min-height: 56px; position: sticky; top: 0; z-index: 30; }
+.unix-page-content { max-width: 1280px; margin-inline: auto; width: 100%; padding-top: 32px; }
+
+.page-stack { gap: 24px; }
+.page-heading { border-bottom: 0; padding-bottom: 0; }
+.panel, .tile, .card { border: 1px solid var(--border); background: var(--surface); background-image: none; }
+.button, .unix-search-trigger, .unix-new-button { transition: background var(--transition), border-color var(--transition); }
+.unix-page-content :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea) { border-radius: 8px; }
+:where(button, a, input, select, textarea, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.repository-card:hover { background: var(--surface-hover) !important; }
+::selection { background: var(--accent-soft); }
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+
+.theme-menu { position: relative; }
+.theme-menu__popover {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 60;
+  display: grid; grid-template-columns: repeat(2, minmax(150px, 1fr)); gap: 2px;
+  max-height: min(70dvh, 520px); overflow-y: auto; padding: 8px;
+  border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg-elevated);
+  box-shadow: 0 18px 48px rgb(0 0 0 / 30%);
+}
+.theme-menu__popover button {
+  display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 6px 8px;
+  border: 0; border-radius: 7px; color: var(--text-soft); background: transparent; font-size: 12px; text-align: left; cursor: pointer;
+}
+.theme-menu__popover button:hover, .theme-menu__popover button[aria-pressed='true'] { color: var(--text); background: var(--surface-hover); }
+.theme-menu__popover button > span:nth-child(2) { flex: 1; }
+.theme-menu__swatch { display: grid; width: 20px; height: 20px; flex: 0 0 20px; place-items: center; border: 1px solid var(--border-strong); border-radius: 50%; }
+.theme-menu__swatch::after { width: 8px; height: 8px; border-radius: 50%; background: currentColor; content: ''; }
+
+@media (max-width: 760px) {
+  .theme-menu__popover { position: fixed; top: 60px; right: 10px; left: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* The bundled wordmark is drawn for dark surfaces; ink it on light palettes. */
+:root:is([data-theme='light'], [data-theme='sand'], [data-theme='washi'], [data-theme='matcha'], [data-theme='solar']) img[src^='/brand/'] {
+  filter: brightness(0) opacity(0.82);
+}

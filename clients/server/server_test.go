@@ -21,7 +21,7 @@ import (
 )
 
 func TestValidateWebThemeConfigAcceptsBuiltInAndCustomThemes(t *testing.T) {
-	builtinNames := []string{"system", "dark", "light", "midnight", "slate", "forest", "sand", "violet", "rose", "oled"}
+	builtinNames := []string{"system", "dark", "light", "midnight", "slate", "forest", "sand", "violet", "rose", "oled", "sumi", "indigo", "nord", "gruvbox", "tokyo", "mocha", "dracula", "contrast", "washi", "matcha", "solar"}
 	for _, name := range builtinNames {
 		if got := validateWebThemeConfig(config.WebConfig{Theme: name}); got != "" {
 			t.Errorf("built-in theme %q rejected: %s", name, got)
