@@ -857,3 +857,48 @@ func TestRetryDesktopNotificationDeliveryEndpointRejectsUnknownNotification(t *t
 		t.Fatalf("POST missing desktop delivery retry status = %d, want 404: %s", response.Code, response.Body.String())
 	}
 }
+
+func TestNativeDesktopNotificationEndpointDeliversAndReturnsStatus(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "native-desktop-test.sqlite3"))
+	if err != nil { t.Fatal(err) }
+	defer store.Close()
+
+	s := New(application.New(store), Options{
+		Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}},
+	})
+	calls := 0
+	s.sendDesktopNotification = func(_ context.Context, title, body string) error {
+		calls++
+		if !strings.Contains(title, "IDIOS desktop notification test") {
+			t.Fatalf("native notification title = %q", title)
+		}
+		if !strings.Contains(body, "native desktop notifications are working") {
+			t.Fatalf("native notification body = %q", body)
+		}
+		return nil
+	}
+
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43170/api/notifications/desktop/test", strings.NewReader("{}"))
+	response := httptest.NewRecorder()
+	s.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("POST native desktop test status = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	var payload struct {
+		Notification domain.Notification `json:"notification"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode native desktop test response: %v", err)
+	}
+	if payload.Notification.ID == "" || payload.Notification.DesktopDeliveryStatus != "delivered" {
+		t.Fatalf("native desktop test notification = %+v, want delivered", payload.Notification)
+	}
+	if calls != 1 {
+		t.Fatalf("native notification adapter calls = %d, want 1", calls)
+	}
+	items, err := store.ListNotifications(ctx, 10)
+	if err != nil || len(items) != 1 || items[0].ID != payload.Notification.ID {
+		t.Fatalf("durable test notification = %+v err=%v", items, err)
+	}
+}
