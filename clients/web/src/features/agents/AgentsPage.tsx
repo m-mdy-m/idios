@@ -782,6 +782,7 @@ export function AgentsPage() {
       <Card className="agents-roster">
         <div className="agents-panel-heading"><div><span className="eyebrow">YOUR AGENTS</span><h2>Roster</h2></div><Badge tone="neutral">{agents.length}</Badge></div>
         <div className="agents-roster-toolbar">
+          <div className="agents-roster-bulk-select"><span>{filteredAgents.length} visible</span><button type="button" onClick={() => setBulkAgentIDs((current) => [...new Set([...current, ...filteredAgents.map((agent) => agent.id)])])}>Select visible</button>{bulkAgentIDs.length > 0 && <button type="button" onClick={() => setBulkAgentIDs([])}>Clear selection</button>}</div>
           <label className="agents-roster-search"><Search size={14} /><input type="search" value={agentSearch} onChange={(event) => setAgentSearch(event.target.value)} placeholder="Search agents…" aria-label="Search agents" /><kbd>{filteredAgents.length}</kbd></label>
           <div className="agents-roster-filters">
             <select aria-label="Agent source" value={agentGroup} onChange={(event) => setAgentGroup(event.target.value as typeof agentGroup)}>
