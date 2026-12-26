@@ -182,7 +182,7 @@ foreach ($LinkPath in @((Join-Path $DesktopDir 'IDIOS.lnk'), (Join-Path $StartMe
 }
 $ToastHelper = Join-Path $Root 'packaging/windows/register-toast.ps1'
 $StartMenuLink = Join-Path $StartMenuDir 'IDIOS.lnk'
-& (Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $ToastHelper -ShortcutPath $StartMenuLink -AppID 'IDIOS.Desktop' -DisplayName 'IDIOS' -IconPath $IconPath
+& (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $ToastHelper -ShortcutPath $StartMenuLink -AppID 'IDIOS.Desktop' -DisplayName 'IDIOS' -IconPath $IconPath
 if ($LASTEXITCODE -ne 0) { throw 'Could not register the IDIOS Windows toast notification identity.' }
 Write-Host "Installed IDIOS local build to $InstallDir" -ForegroundColor Green
 Write-Host 'Native desktop app, Desktop and Start Menu shortcuts installed.'
