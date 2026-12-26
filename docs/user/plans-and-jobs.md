@@ -19,7 +19,7 @@ Task completion and timestamps are stored in the workspace database.
 
 Open **Settings → Notifications** to configure Daily Plan reminders and other notification preferences. Reminders are processed by the local service. The service must be running at the configured time for a reminder to be delivered.
 
-Browser sound requires the Web page to be open and the browser to allow audio playback. Browser notifications require browser permission. Native desktop notifications are a separate operating-system feature and must be enabled where supported.
+Browser sound requires the Web page to be open and the browser to allow audio playback. Browser notifications require browser permission. Windows desktop alerts use native Windows toast banners and the system notification sound; allow IDIOS in Windows Settings → System → Notifications. The local service must remain running when a reminder is due.
 
 ## Scheduled Jobs
 
