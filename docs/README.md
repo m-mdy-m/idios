@@ -52,6 +52,7 @@ IDIOS is a local workspace for learning and development. You can use it from the
 - [Storage model](arch/storage.md)
 - [AI and Shelf design](arch/ai-and-shelf.md)
 - [Global agent platform](arch/agent-platform.md)
+- [Mimi Workbench](arch/mimi-workbench.md)
 - [HTTP API](arch/http-api.md)
 - [CLI reference](reference/cli.md)
 - [Configuration reference](reference/configuration.md)

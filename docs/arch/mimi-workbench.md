@@ -1,0 +1,84 @@
+# Mimi Workbench architecture
+
+Status: first workspace milestone implemented as an explicit, read-only local folder grant, bounded explorer, preview, and recursive text search. The Nodecode RPC contract has been evaluated and prototyped behind a mandatory sandbox interface, but no real sandbox launcher is shipped and model-driven Nodecode sessions are not enabled. Agent execution, file mutation, terminal commands, and Git mutations remain disabled.
+
+## Product intent
+
+Mimi is the primary persistent personal/coding agent inside IDIOS. A workspace can be a software repository, a learning folder, personal notes, or a mixture of those. A Mimi session should eventually be able to inspect the workspace, plan work, use skills and MCP tools, propose changes, run approved commands, show diffs, and resume after IDIOS restarts.
+
+This is not only a vector-search or passive-RAG folder. Files remain user-owned and human-readable; structured facts and decisions continue to use IDIOS's SQLite memory store.
+
+## Current workspace boundary
+
+The current milestone provides:
+
+- An explicit folder grant stored in the local IDIOS configuration.
+- A read-only filesystem API and a Mimi Workbench file explorer with path filtering, bounded recursive text search, file previews, and an explicit `Ask Mimi about this file` action.
+- A server-owned `os.Root` handle is pinned for the lifetime of the grant. On first grant, the opened handle is checked against the canonical path; before each operation, the canonical path and OS file identity must still match the granted directory.
+- Every requested path component is walked through its own directory handle. Internal symlinks are refused, each opened directory/file is compared with its prior `Lstat` result, and traversal outside the authorized root is rejected.
+- Rejection of absolute/relative traversal, hidden paths (except a small allowlist of project metadata), common credential directories/files, unsupported file types, binary or invalid UTF-8 data, and files over 1 MiB.
+- Directory listings are capped at 500 returned entries and 2,000 scanned entries.
+- Recursive search is capped at depth 8, 200 directories, 500 files, 256 KiB per file, 32 MiB total scanned content, and 50 results; each result includes a source path and line number.
+- Explicit user action before file content is attached to Mimi chat. Attached file contents are untrusted reference data.
+- Revocation/replacement takes an exclusive workspace lock, waits for current reads, then closes the previous handle. Generic settings saves preserve the Mimi grant; only the dedicated consent/revocation endpoints can change it.
+- The post-restart lazy-open path releases its exclusive initialization lock before running long read/search operations, then reacquires a shared lock and revalidates the root/grant pair. This allows concurrent readers without racing revocation.
+- Client-cancelled search is treated as cancellation rather than an internal server error; deadline expiry maps to a gateway timeout.
+- A per-session Workspace Broker can issue a cryptographically random bearer token (stored server-side as a SHA-256 hash, 12-hour TTL) bound to the current `GrantID`. The token grants only read/list/search on the pinned root; each session can be revoked independently.
+- Replacing or revoking the folder grant invalidates every token from the previous grant. Broker requests hold the workspace read lock for the entire operation, so revoke waits for active reads.
+
+The Workbench uses an explicit path entry plus a separate read-consent checkbox for regular browsers. In the native Wails desktop shell, the system tray menu provides “Choose Mimi workspace folder…” and opens the operating system's native directory picker; the selected folder is then sent directly to the local IDIOS service and the Workbench refreshes. The path alone never creates a grant; selecting the folder and the explicit read-consent confirmation create a read-only grant.
+
+No workspace writes, shell execution, Git mutations, network tools, or unrestricted filesystem access are granted by this milestone. The Workbench shows those capabilities as disabled rather than implying they work.
+
+## Nodecode core evaluation
+
+Candidate upstream: [nodecode-ai/nodecode](https://github.com/nodecode-ai/nodecode)
+
+- Exact upstream pin: release tag `v0.1.23`, commit `4512b74b29585f9d1260edfc60c444ddaa99037e` (published December 9, 2026). The release's `nodecode.asd` declares `0.1.23`. Do not substitute the moving `main` branch.
+- Published Windows x64 release assets and GitHub's SHA-256 digests:
+  - `nodecode-4512b74b2-x86_64-windows.tar.zst`: `6d2ee8fa55978f955cce02fce6dd4ddd6221d54f96c99f9e11e30d5736dd0ab6`.
+  - `nodecode-4512b74b2-x86_64-windows.zip`: `725e86bbd2e29c8d2f3ff62bac2d1596905d40d0dc1cb24f4e29118607651a3e`.
+  - The release also publishes matching `.sha256` sidecars. Verify the sidecar and independently compare GitHub's release-asset digest before extraction.
+- Programmatic interface at that pinned release: `nodecode rpc [SESSION-ID] [--cursor N] [--store PATH | --ephemeral]`. It reads one JSON command per stdin line and emits protocol frames on stdout. The schema includes `start_turn`, `steer_turn`, `cancel_turn`, `withdraw_prompt`, `get_state`, and related session commands.
+- License: MIT. Any distribution of the release must preserve upstream `LICENSE` and `NOTICE`, including third-party attributions.
+- Runtime: one SBCL/Common Lisp process with a persistent store, sessions, provider routing, cells/skills, and a loopback gateway.
+- Windows packaging: the published bundle includes the executable, launcher, DLLs, source tree and shipped cells. SBCL and Quicklisp are build-time requirements, not prerequisites for a user installing the published bundle. The upstream Windows installer verifies the SHA-256 sidecar and documents Git for Windows as a runtime dependency for Git-backed persistence and shell support.
+
+The install directory and Nodecode data home are separate concepts: `NODECODE_HOME` is read by the binary and contains its config/store/cells, whereas `NODECODE_INSTALL_DIR` is read by the Windows installer and controls where release versions are laid out. IDIOS must create a private `NODECODE_HOME` per local profile/session and keep it separate from the user workspace.
+
+Do not run the upstream installer as an unrestricted shell script during IDIOS setup. Pin the release and commit, verify the exact asset digest, preserve upstream `LICENSE`/`NOTICE`, install the self-contained release beside IDIOS-managed data, and check for Git for Windows. Missing Git must be reported rather than silently presenting a partially working agent.
+
+The RPC interface is a plausible adapter seam: IDIOS can own the desktop UX, workspace grants, permission prompts, and persistent product data while one long-lived Nodecode RPC session backs each Mimi session. The Go host now has a session-scoped, read-only broker endpoint for tree/list, file preview and bounded search, plus a separate-token revoke endpoint. Broker tokens are bound to a workspace `GrantID`, expire, and are invalidated on grant replacement/revocation. However, the raw user workspace must **never** be mounted into Nodecode's process: its unrestricted Lisp `eval` could bypass Go path filters and read files such as `.env`. Instead, Nodecode can reach only a per-session loopback Workspace Broker and a local model-provider proxy. The broker enforces the same filtered file APIs and grant revocation that IDIOS uses in its own UI. The token-issuance function and adapter contract exist, but no session manager yet calls them and no production sandbox or model proxy is shipped.
+
+### Blocking security condition
+
+Nodecode v0.1.23's security documentation says it ships **no sandbox**. Its `eval` tool can evaluate Lisp in the running process; its shell helper runs commands with the host user's authority. Its guard is explicitly not a security boundary. A child process by itself does not restrict filesystem, key, or network access.
+
+The Go RPC adapter prototype therefore requires an injected `SandboxLauncher` and refuses to start a session when no launcher is supplied. Its launch contract grants read-only access only to the pinned Nodecode distribution, read/write access only to the private Nodecode home, and exposes the selected workspace only by a scoped loopback broker token. The process receives an explicit minimal environment; host `PATH`, provider keys, home directories, and the raw workspace are not inherited or mounted. Network access is deny-by-default except for the separate loopback Workspace Broker and model proxy. This is a fail-closed interface and test contract, not an implemented OS sandbox. The loopback read-only Workspace Broker server is implemented with random session-scoped bearer tokens, grant binding, expiry, individual revocation, and grant-wide invalidation. The Nodecode-side broker client/tool integration and a production OS sandbox launcher are not shipped yet.
+
+Therefore IDIOS must not start a model-driven Nodecode turn directly on the host. Before the RPC adapter is enabled, one of these must be proven:
+
+1. Run the entire Nodecode process inside an OS/container sandbox that exposes only the selected workspace and a private Nodecode home, denies unrelated user files and secrets, and applies an explicit network policy for the selected model provider; or
+2. Maintain an IDIOS fork that removes unrestricted `eval`/shell authority and replaces them with discrete Go-brokered tools whose every invocation checks exact workspace grants and asks for approval where required.
+
+A wrapper that merely scans prompt text or refuses a few command spellings is not sufficient. The security boundary must be enforced by the host OS or by an engine architecture that cannot bypass the broker.
+
+### Adapter acceptance tests
+
+- Pin the upstream commit and preserve MIT/NOTICE/third-party license material.
+- Build/launch on Windows x64, Linux x64 and macOS, with a packaged SBCL/runtime strategy that does not require the user to install a Lisp toolchain manually.
+- Keep one RPC process/session alive; verify replay, cursor resume, streamed output, queueing, cancellation, failure recovery and persistence.
+- Prove workspace-only file access and deny path traversal, symlink/junction escape, access to home folders, credentials, and unapproved network destinations.
+- Test prompt injection and malicious cell/skill code; the sandbox must hold even when the model asks to inspect secrets or execute a destructive command.
+- Verify that a revoked workspace cannot be read or written by an existing session.
+- Do not expose a “Run” or “Edit” control until the relevant sandbox and approval tests pass.
+
+## Planned Workbench layers
+
+1. **Workspace host (Go):** folder grants, canonical roots, safe file operations, process lifecycle, policy checks and audit.
+2. **Agent engine adapter:** start with the pinned Nodecode RPC protocol behind a mandatory sandbox launcher. Keep the interface replaceable if upstream integration proves too costly.
+3. **Session service:** persistent sessions, streamed events, cancellation, recovery, task history and subagent coordination.
+4. **Tool broker:** file read/search/edit/write, terminal, Git, network, MCP and browser tools. Each operation is scoped to an exact resource and checked against the SQLite capability broker.
+5. **Workbench UI:** file tree, editor, diff review, terminal output, sessions, tool activity, approvals, skills, MCP and audit history.
+
+The existing IDIOS agent memory and conversation tables remain the durable home for structured memory and chat history. The selected folder remains the source of truth for project/personal files.

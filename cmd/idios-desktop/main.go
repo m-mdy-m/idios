@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -156,6 +159,9 @@ func (d *desktopApp) createTrayMenu() *application.Menu {
 	menu.Add("Service status…").OnClick(func(*application.Context) {
 		d.showServiceStatus()
 	})
+	menu.Add("Choose Mimi workspace folder…").OnClick(func(*application.Context) {
+		d.chooseMimiWorkspaceFolder()
+	})
 	menu.AddSeparator()
 	menu.Add("Start service").OnClick(func(*application.Context) {
 		d.startService()
@@ -174,6 +180,97 @@ func (d *desktopApp) createTrayMenu() *application.Menu {
 		d.app.Quit()
 	})
 	return menu
+}
+
+// chooseMimiWorkspaceFolder opens the OS-native folder picker. Selecting a
+// folder is not itself a grant: the user must confirm the separate read-only
+// permission dialog before IDIOS records the workspace grant.
+func (d *desktopApp) chooseMimiWorkspaceFolder() {
+	if err := d.ensureService(); err != nil {
+		d.showError("Mimi workspace unavailable", err)
+		return
+	}
+
+	folder, err := d.app.Dialog.OpenFile().
+		SetTitle("Choose Mimi workspace folder").
+		CanChooseDirectories(true).
+		CanChooseFiles(false).
+		PromptForSingleSelection()
+	if err != nil {
+		d.showError("Could not choose Mimi workspace", err)
+		return
+	}
+	if strings.TrimSpace(folder) == "" {
+		return
+	}
+
+	dialog := d.app.Dialog.Question().
+		SetTitle("Allow Mimi to read this folder?").
+		SetMessage("Mimi will be able to list, search and read supported text files in this folder. Access is read-only: Mimi cannot edit files or run commands. You can revoke access at any time.")
+	dialog.AddButton("Grant read-only access").OnClick(func() {
+		d.connectMimiWorkspaceFolder(folder)
+	})
+	dialog.AddButton("Cancel").SetAsCancel().SetAsDefault()
+	dialog.Show()
+}
+
+func (d *desktopApp) connectMimiWorkspaceFolder(folder string) {
+	payload, err := json.Marshal(map[string]any{
+		"path":         folder,
+		"name":         "",
+		"confirm_read": true,
+	})
+	if err != nil {
+		d.showError("Could not connect Mimi workspace", err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(d.baseURL, "/")+"/api/mimi/workspace", bytes.NewReader(payload))
+	if err != nil {
+		d.showError("Could not connect Mimi workspace", err)
+		return
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		d.showError("Could not connect Mimi workspace", err)
+		return
+	}
+	defer response.Body.Close()
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		var apiError struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(response.Body, 4<<10)).Decode(&apiError)
+		message := strings.TrimSpace(apiError.Error)
+		if message == "" {
+			message = "The IDIOS service rejected the selected folder."
+		}
+		d.showError("Could not connect Mimi workspace", errors.New(message))
+		return
+	}
+
+	if target, err := mimiWorkspacePageURL(d.baseURL, time.Now()); err == nil {
+		d.window.SetURL(target)
+	}
+	d.window.Show().Focus()
+}
+
+func mimiWorkspacePageURL(baseURL string, refreshAt time.Time) (string, error) {
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		return "", err
+	}
+	if parsed.Scheme != "http" || parsed.Host == "" {
+		return "", errors.New("Mimi workspace page requires a local HTTP service URL")
+	}
+	parsed.Path = strings.TrimRight(parsed.Path, "/") + "/mimi"
+	query := parsed.Query()
+	query.Set("workspace_refresh", strconv.FormatInt(refreshAt.UnixNano(), 10))
+	parsed.RawQuery = query.Encode()
+	parsed.Fragment = ""
+	return parsed.String(), nil
 }
 
 func (d *desktopApp) ensureService() error {

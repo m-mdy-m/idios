@@ -11,6 +11,7 @@ import (
 	"idios/internal/desktopnotify"
 	"idios/internal/diagnostics"
 	"idios/internal/domain"
+	"idios/internal/mimi/workspace"
 	"idios/internal/reminders"
 	"idios/internal/storage/sqlite"
 	"io"
@@ -42,6 +43,10 @@ type Server struct {
 	listenAddr                        string
 	schedulerOwnerID                  string
 	mu                                sync.RWMutex
+	mimiWorkspaceMu                   sync.RWMutex
+	mimiWorkspaceRoot                 *workspace.Root
+	mimiBrokerMu                      sync.Mutex
+	mimiBrokerSessions                map[string]mimiWorkspaceBrokerSession
 	aiMu                              sync.Mutex
 	aiRuntime                         *ai.Manager
 	aiRuntimeErr                      error
@@ -64,7 +69,7 @@ type Server struct {
 
 // New creates an HTTP adapter over the existing Application service.
 func New(app *application.Service, opts Options) *Server {
-	return &Server{app: app, opts: opts, cfg: opts.Config, sendDesktopNotification: desktopnotify.Send, sendDesktopNotificationWithAction: desktopnotify.SendWithAction, schedulerOwnerID: domain.NewID()}
+	return &Server{app: app, opts: opts, cfg: opts.Config, mimiBrokerSessions: make(map[string]mimiWorkspaceBrokerSession), sendDesktopNotification: desktopnotify.Send, sendDesktopNotificationWithAction: desktopnotify.SendWithAction, schedulerOwnerID: domain.NewID()}
 }
 
 // Address returns the configured loopback address.
@@ -173,6 +178,7 @@ func (s *Server) Run(ctx context.Context) error {
 	<-schedulerDone
 	s.closeAIRuntime()
 	s.closeAIWorkspaceStore()
+	s.closeMimiWorkspace()
 	if errors.Is(err, http.ErrServerClosed) {
 		diagnostics.Write("INFO", "local HTTP server stopped", s.debugEnabled())
 		return nil
@@ -462,6 +468,16 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/ai/agents/{id}/capabilities/check", s.checkAIAgentCapability)
 	mux.HandleFunc("DELETE /api/ai/agents/{id}/capabilities/{grantID}", s.revokeAIAgentCapability)
 	mux.HandleFunc("GET /api/ai/agents/{id}/capability-audit", s.listAIAgentCapabilityAudit)
+	mux.HandleFunc("GET /api/mimi/workspace", s.getMimiWorkspace)
+	mux.HandleFunc("POST /api/mimi/workspace", s.configureMimiWorkspace)
+	mux.HandleFunc("DELETE /api/mimi/workspace", s.revokeMimiWorkspace)
+	mux.HandleFunc("GET /api/mimi/workspace/tree", s.listMimiWorkspaceDirectory)
+	mux.HandleFunc("GET /api/mimi/workspace/file", s.readMimiWorkspaceFile)
+	mux.HandleFunc("GET /api/mimi/workspace/search", s.searchMimiWorkspace)
+	mux.HandleFunc("GET /api/mimi/broker/{session}/tree", s.mimiBrokerTree)
+	mux.HandleFunc("GET /api/mimi/broker/{session}/file", s.mimiBrokerFile)
+	mux.HandleFunc("GET /api/mimi/broker/{session}/search", s.mimiBrokerSearch)
+	mux.HandleFunc("DELETE /api/mimi/broker/{session}", s.revokeMimiBrokerSession)
 	mux.HandleFunc("GET /api/ai/agent-memories", s.listAIAgentMemories)
 	mux.HandleFunc("POST /api/ai/agent-memories", s.createAIAgentMemory)
 	mux.HandleFunc("PUT /api/ai/agent-memories/{id}", s.updateAIAgentMemory)

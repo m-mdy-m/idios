@@ -320,6 +320,45 @@ export interface AppConfig {
   PULL_REQUEST_TEMPLATE: { title_prefix: string; body: string }
   server: { host: string; port: number; open_browser: boolean; refresh_interval_seconds: number }
   web: { theme: string; custom_themes?: Record<string, CustomWebTheme>; sidebar_collapsed: boolean; compact: boolean }
+  mimi: { root: string; name: string; read_enabled: boolean }
+}
+
+export interface MimiWorkspaceState {
+  configured: boolean
+  root?: string
+  name?: string
+  read_enabled: boolean
+}
+export interface MimiWorkspaceEntry {
+  name: string
+  path: string
+  directory: boolean
+  symlink: boolean
+  previewable: boolean
+  size: number
+  modified_at: string
+}
+export interface MimiWorkspaceTree {
+  path: string
+  entries: MimiWorkspaceEntry[]
+  limit: number
+}
+export interface MimiWorkspaceSearchResult {
+  path: string
+  line: number
+  snippet: string
+}
+export interface MimiWorkspaceSearchReport {
+  query: string
+  results: MimiWorkspaceSearchResult[]
+  files_scanned: number
+  truncated: boolean
+}
+export interface MimiWorkspaceFile {
+  path: string
+  size: number
+  modified_at: string
+  content: string
 }
 
 export interface HealthPayload {
