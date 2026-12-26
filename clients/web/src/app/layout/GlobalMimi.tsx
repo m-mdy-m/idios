@@ -360,6 +360,12 @@ export function GlobalMimi() {
   const [attachedContexts, setAttachedContexts] = useState<AttachedContext[]>(readAttachedContexts);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
+  const launcherRef = useRef<HTMLButtonElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const memoryToggleRef = useRef<HTMLButtonElement>(null);
+  const memoryDraftRef = useRef<HTMLTextAreaElement>(null);
+  const wasOpenRef = useRef(false);
+  const wasMemoryPanelOpenRef = useRef(false);
   const [streamingMessageID, setStreamingMessageID] = useState('');
   const [streamingSummary, setStreamingSummary] = useState('');
   const [mimiSettings, setMimiSettings] = useState<MimiModelPreferences>(readMimiSettings);
@@ -521,11 +527,33 @@ export function GlobalMimi() {
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) { setOpen(false); setExpanded(false); }
+      if (event.key !== 'Escape') return;
+      if (showContextPicker) { setShowContextPicker(false); return; }
+      if (memoryPanelOpen) { setMemoryPanelOpen(false); return; }
+      if (runtimeSettingsOpen) { setRuntimeSettingsOpen(false); return; }
+      if (busy) streamAbortRef.current?.abort();
+      setOpen(false);
+      setExpanded(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [busy, open]);
+  }, [busy, memoryPanelOpen, open, runtimeSettingsOpen, showContextPicker]);
+
+  // Move keyboard focus into the assistant when it opens and return it to the
+  // launcher when it closes. Do not steal focus on the component's first mount.
+  useEffect(() => {
+    if (open) composerRef.current?.focus();
+    else if (wasOpenRef.current) launcherRef.current?.focus();
+    wasOpenRef.current = open;
+  }, [open]);
+
+  // The Memory disclosure behaves like a small nested panel: opening moves focus
+  // to its editor; closing returns focus to the control that opened it.
+  useEffect(() => {
+    if (memoryPanelOpen) memoryDraftRef.current?.focus();
+    else if (wasMemoryPanelOpenRef.current) memoryToggleRef.current?.focus();
+    wasMemoryPanelOpenRef.current = memoryPanelOpen;
+  }, [memoryPanelOpen]);
 
   useEffect(() => {
     if (open) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -803,11 +831,11 @@ export function GlobalMimi() {
   if (isShelfReaderRoute) return null;
 
   return <div className={expanded ? 'global-mimi is-expanded' : 'global-mimi'}>
-    {open ? <section className="global-mimi__panel" role="dialog" aria-modal="false" aria-label="Mimi assistant">
+    {open ? <section className="global-mimi__panel" role="dialog" aria-modal="false" aria-labelledby="global-mimi-dialog-title">
       <header className="global-mimi__header">
         <span className="global-mimi__avatar"><span className="global-mimi__avatar-glyph" aria-hidden="true">☺</span><i /></span>
         <div className="global-mimi__identity">
-          <strong>Mimi</strong>
+          <h2 id="global-mimi-dialog-title" className="global-mimi__dialog-title">Mimi</h2>
           <small>Your IDIOS companion</small>
         </div>
         <span className={activeRoute ? `global-mimi__route-pill ${activeRoute.local ? 'is-local' : 'is-cloud'}` : 'global-mimi__route-pill'} title={activeRoute ? `Last route: ${activeRoute.local ? 'local' : 'cloud'} · ${activeRoute.provider_id}/${activeRoute.model}` : 'Mimi model routing'}>
@@ -820,7 +848,7 @@ export function GlobalMimi() {
         <button type="button" className="global-mimi__icon-button" onClick={() => { setOpen(false); setExpanded(false); }} aria-label="Minimize Mimi" title="Minimize"><Minus size={16} /></button>
       </header>
 
-      {runtimeSettingsOpen && <section className="global-mimi__runtime-settings" aria-label="Mimi model and connectivity settings">
+      {runtimeSettingsOpen && <section id="global-mimi-runtime-settings" className="global-mimi__runtime-settings" aria-label="Mimi model and connectivity settings">
         <div className="global-mimi__runtime-heading">
           <div><strong>Model & connection</strong><small>These settings apply to Global Mimi only.</small></div>
           <div className="global-mimi__runtime-heading-actions">
@@ -963,21 +991,21 @@ export function GlobalMimi() {
       </section>}
 
       <div className="global-mimi__context-toolbar">
-        <button type="button" className={showContextPicker ? 'is-active' : ''} onClick={() => void openContextPicker()} disabled={loadingContextSources || attachingContext} aria-expanded={showContextPicker}>
+        <button type="button" className={showContextPicker ? 'is-active' : ''} onClick={() => void openContextPicker()} disabled={loadingContextSources || attachingContext} aria-expanded={showContextPicker} aria-controls="global-mimi-context-picker">
           {loadingContextSources ? <span className="global-mimi__spinner" /> : <Paperclip size={13} />}
           {loadingContextSources ? 'Finding sources…' : 'Attach context'}
         </button>
-        <button type="button" className={memoryPanelOpen ? 'is-active' : ''} onClick={() => setMemoryPanelOpen((value) => !value)} aria-expanded={memoryPanelOpen}><Brain size={13} /> Memory <span className="global-mimi__memory-count">{memories.length}</span></button>
+        <button ref={memoryToggleRef} type="button" className={memoryPanelOpen ? 'is-active' : ''} onClick={() => setMemoryPanelOpen((value) => !value)} aria-expanded={memoryPanelOpen} aria-controls="global-mimi-memory-panel"><Brain size={13} /> Memory <span className="global-mimi__memory-count">{memories.length}</span></button>
         <span>{attachedContexts.length ? `${attachedContexts.length} attached` : 'Private data stays detached until selected'}</span>
       </div>
-      {memoryPanelOpen && <section className="global-mimi__memory-panel" aria-label="Mimi long-term memory">
-        <div className="global-mimi__memory-heading"><div><strong>Long-term memory</strong><small>{memories.length} saved in this IDIOS workspace</small></div><button type="button" onClick={() => setMemoryPanelOpen(false)} aria-label="Close memory panel"><X size={14} /></button></div>
+      {memoryPanelOpen && <section id="global-mimi-memory-panel" className="global-mimi__memory-panel" role="region" aria-labelledby="global-mimi-memory-title">
+        <div className="global-mimi__memory-heading"><div><strong id="global-mimi-memory-title">Long-term memory</strong><small>{memories.length} saved in this IDIOS workspace</small></div><button type="button" onClick={() => setMemoryPanelOpen(false)} aria-label="Close long-term memory panel"><X size={14} /></button></div>
         <p>Save a preference, decision, useful fact, or ongoing thread. Mimi receives these notes in future conversations. This is separate from access to a folder on your computer.</p>
         <form className="global-mimi__memory-form" onSubmit={saveMemoryNote}>
-          <textarea value={memoryDraft} onChange={(event) => setMemoryDraft(event.target.value)} maxLength={4000} rows={3} placeholder="Remember that…" aria-label="New long-term memory note" />
-          <div><small>{memoryDraft.length}/4000 characters · stored in the local IDIOS database</small><button type="submit" disabled={!memoryDraft.trim() || savingMemory}>{savingMemory ? 'Saving…' : 'Save memory'}</button></div>
+          <textarea ref={memoryDraftRef} value={memoryDraft} onChange={(event) => setMemoryDraft(event.target.value)} maxLength={4000} rows={3} placeholder="Remember that…" aria-label="New long-term memory note" aria-describedby="global-mimi-memory-counter" />
+          <div><small id="global-mimi-memory-counter">{memoryDraft.length}/4000 characters · stored in the local IDIOS database</small><button type="submit" disabled={!memoryDraft.trim() || savingMemory}>{savingMemory ? 'Saving…' : 'Save memory'}</button></div>
         </form>
-        {memories.length ? <div className="global-mimi__memory-list">{memories.slice().reverse().slice(0, 10).map((item) => <article key={item.id}><p>{item.content}</p><button type="button" onClick={() => void removeMemoryNote(item.id)} aria-label="Remove memory note" title="Remove memory"><Trash2 size={13} /></button></article>)}</div> : <div className="global-mimi__memory-empty">No saved notes yet. Add something Mimi should carry into later conversations.</div>}
+        {memories.length ? <div className="global-mimi__memory-list">{memories.slice().reverse().slice(0, 10).map((item) => <article key={item.id}><p>{item.content}</p><button type="button" onClick={() => void removeMemoryNote(item.id)} aria-label={`Remove memory note: ${item.content.slice(0, 80)}`} title="Remove memory"><Trash2 size={13} /></button></article>)}</div> : <div className="global-mimi__memory-empty">No saved notes yet. Add something Mimi should carry into later conversations.</div>}
         {memoryNotice && <p className="global-mimi__memory-notice" role="status">{memoryNotice}</p>}
       </section>}
       {persistenceNotice && <p className="global-mimi__persistence-notice" role="status">{persistenceNotice}</p>}
@@ -987,7 +1015,7 @@ export function GlobalMimi() {
           <button type="button" onClick={() => setAttachedContexts((current) => current.filter((entry) => entry.id !== item.id))} aria-label={`Remove ${item.label} context`} title="Remove attachment"><X size={11} /></button>
         </span>)}
       </div>}
-      {showContextPicker && <section className="global-mimi__context-picker" aria-label="Choose workspace context">
+      {showContextPicker && <section id="global-mimi-context-picker" className="global-mimi__context-picker" role="region" aria-label="Choose workspace context">
         <div className="global-mimi__context-picker-heading">
           <div className="global-mimi__context-picker-topline"><strong>{contextPickerScope === 'workspace' ? 'Workspace knowledge' : `Attach from ${activeModule}`}</strong>
             <div className="global-mimi__context-picker-scopes">
@@ -1011,7 +1039,7 @@ export function GlobalMimi() {
           <button type="button" onClick={() => void attachSelectedContext()} disabled={!selectedContextIDs.length || attachingContext}>{attachingContext ? 'Attaching…' : <><Check size={12} /> Attach selected</>}</button>
         </div>
       </section>}
-      <div className="global-mimi__messages" aria-live="polite">
+      <div className="global-mimi__messages" role="log" aria-label="Conversation with Mimi" aria-live="polite" aria-relevant="additions" aria-atomic="false">
         {!messages.length && <div className="global-mimi__welcome">
           <span className="global-mimi__welcome-mark" aria-hidden="true">☺</span>
           <h2>Hey, I’m Mimi.</h2>
@@ -1022,7 +1050,7 @@ export function GlobalMimi() {
             <button type="button" onClick={() => setDraft('I have an idea. Help me examine it critically.')}>Think through an idea</button>
           </div>
         </div>}
-        {messages.map((message) => <article key={message.id} className={`global-mimi__message global-mimi__message--${message.role}`}>
+        {messages.map((message) => <article key={message.id} className={`global-mimi__message global-mimi__message--${message.role}`} aria-label={message.role === 'assistant' ? 'Mimi message' : 'Your message'}>
           <span>{message.role === 'assistant' ? 'Mimi' : 'You'}</span>
           {message.role === 'assistant' && streamingMessageID === message.id && <details className="global-mimi__progress-summary" open>
             <summary><Sparkles size={12} /> Progress summary</summary>
@@ -1030,19 +1058,21 @@ export function GlobalMimi() {
           </details>}
           {message.content ? (message.role === 'assistant' ? <GlobalMimiMarkdown content={message.content} /> : <p>{message.content}</p>) : (message.role === 'assistant' && streamingMessageID === message.id ? <div className="global-mimi__answer-pending">Preparing the final answer…</div> : null)}
         </article>)}
-        {busy && <div className="global-mimi__thinking"><span /><span /><span /> Mimi is generating…</div>}
+        {busy && <div className="global-mimi__thinking" role="status" aria-live="polite" aria-label="Mimi is generating a response"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /> Mimi is generating…</div>}
         <div ref={messagesEndRef} />
       </div>
 
       {error && <div className="global-mimi__error" role="alert">{error}</div>}
       <form className="global-mimi__composer" onSubmit={submit}>
         <textarea
+          ref={composerRef}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           placeholder="Ask Mimi anything…"
           rows={2}
           disabled={busy}
           aria-label="Message Mimi"
+          aria-describedby="global-mimi-composer-help"
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault();
@@ -1051,7 +1081,7 @@ export function GlobalMimi() {
           }}
         />
         <div className="global-mimi__composer-footer">
-          <span>Enter to send · Shift+Enter for a new line</span>
+          <span id="global-mimi-composer-help">Enter to send · Shift+Enter for a new line</span>
           {busy ? <button type="button" className="global-mimi__stop" onClick={cancelGeneration} aria-label="Stop generation" title="Stop generation"><X size={15} /></button> : <button type="submit" disabled={!draft.trim()} aria-label="Send message" title="Send message">
             <Send size={16} />
           </button>}
@@ -1061,7 +1091,7 @@ export function GlobalMimi() {
         <span><i /> Uses IDIOS AI Runtime settings</span>
         <button type="button" onClick={() => { setOpen(false); navigate('/settings/ai'); }}><Settings2 size={12} /> AI settings</button>
       </footer>
-    </section> : <button type="button" className="global-mimi__launcher" onClick={() => setOpen(true)} aria-label="Open Mimi assistant" title="Talk to Mimi">
+    </section> : <button ref={launcherRef} type="button" className="global-mimi__launcher" onClick={() => setOpen(true)} aria-label="Open Mimi assistant" title="Talk to Mimi">
       <span className="global-mimi__launcher-glyph" aria-hidden="true">☺</span>
     </button>}
   </div>;

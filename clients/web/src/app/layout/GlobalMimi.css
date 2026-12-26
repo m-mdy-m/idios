@@ -25,7 +25,7 @@
   transition: transform 140ms ease, box-shadow 140ms ease, filter 140ms ease;
 }
 .global-mimi__launcher:hover { transform: translateY(-2px); filter: brightness(1.06); box-shadow: 0 15px 40px rgb(0 0 0 / 38%), inset 0 1px rgb(255 255 255 / 55%); }
-.global-mimi__launcher:focus-visible, .global-mimi :where(button, textarea):focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 3px; }
+.global-mimi__launcher:focus-visible, .global-mimi :where(button, textarea):focus-visible { outline: 2px solid var(--accent-strong, currentColor); outline-offset: 3px; }
 .global-mimi__launcher-label { font-size: 12px; font-weight: 720; letter-spacing: -.01em; }
 .global-mimi__launcher-mark { position: absolute; top: -4px; right: 3px; display: grid; width: 21px; height: 21px; place-items: center; border: 1px solid var(--border-strong); border-radius: 50%; color: var(--accent); background: var(--surface); }
 .global-mimi__panel {
@@ -1324,4 +1324,19 @@
 @media (max-width: 420px) {
   .global-mimi__launcher { width: 58px; min-width: 58px; height: 58px; }
   .global-mimi__panel { width: 100vw; }
+}
+
+
+/* Keyboard and screen-reader refinements for the assistant and Memory panel. */
+.global-mimi__identity .global-mimi__dialog-title {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.global-mimi :is(button, input, select, textarea, summary, a, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--accent-strong, currentColor);
+  outline-offset: 3px;
 }
