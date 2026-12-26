@@ -128,6 +128,17 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 	if err != nil {
 		return nil, fmt.Errorf("resolve Nodecode store path: %w", err)
 	}
+	// Temp roots on macOS may be exposed through /var while their canonical
+	// path is under /private/var. Resolve the parent before enforcing the
+	// private-home boundary; otherwise a legitimate store is rejected.
+	storeParent, err := filepath.EvalSymlinks(filepath.Dir(storePath))
+	if err != nil {
+		return nil, fmt.Errorf("resolve Nodecode store directory: %w", err)
+	}
+	storePath = filepath.Join(storeParent, filepath.Base(storePath))
+	if resolvedStore, resolveErr := filepath.EvalSymlinks(storePath); resolveErr == nil {
+		storePath = resolvedStore
+	}
 	if !withinRoot(privateHome, storePath) {
 		return nil, errors.New("Nodecode store must be inside its private home")
 	}
