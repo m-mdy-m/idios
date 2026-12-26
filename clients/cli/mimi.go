@@ -59,7 +59,7 @@ func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	// (especially --allow-cloud) as ordinary prompt text.
 	for _, arg := range flags.Args()[1:] {
 		if strings.HasPrefix(arg, "-") {
-			fmt.Fprintf(stderr, "mimi: options must appear before DIR; unexpected option %q\\n", arg)
+			fmt.Fprintf(stderr, "mimi: options must appear before DIR; unexpected option %q\n", arg)
 			fmt.Fprint(stderr, mimiUsage)
 			return 2
 		}
