@@ -15,14 +15,16 @@ import { PrivatePath } from '@/components/privacy/PrivatePath';
 type SettingsSection = 'appearance' | 'workspace' | 'notifications' | 'updates';
 
 const BUILTIN_WEB_THEMES = [
-  { id: 'dark', name: 'Classic', description: 'Graphite, muted terminal green, no glow.' },
-  { id: 'midnight', name: 'Midnight', description: 'Cool blue-black surfaces.' },
-  { id: 'oled', name: 'OLED', description: 'Near-black, high contrast.' },
-  { id: 'forest', name: 'Forest', description: 'Quiet green tones.' },
-  { id: 'violet', name: 'Violet', description: 'Low-light violet accents.' },
-  { id: 'rose', name: 'Rose', description: 'Muted rose on charcoal.' },
-  { id: 'light', name: 'Light', description: 'A restrained light workspace.' },
-  { id: 'system', name: 'System', description: 'Follow the operating-system preference.' },
+  { id: 'dark', name: 'Graphite', description: 'Neutral charcoal with cool, quiet contrast.' },
+  { id: 'midnight', name: 'Midnight', description: 'Deep navy with a crisp blue accent.' },
+  { id: 'slate', name: 'Slate', description: 'Soft blue-grey with a restrained teal accent.' },
+  { id: 'oled', name: 'OLED', description: 'True black surfaces for dark rooms and OLED displays.' },
+  { id: 'forest', name: 'Forest', description: 'Deep green surfaces with a calm mint accent.' },
+  { id: 'sand', name: 'Sand', description: 'Warm paper surfaces and earthy accents.' },
+  { id: 'light', name: 'Light', description: 'Clean, neutral light surfaces.' },
+  { id: 'violet', name: 'Violet', description: 'Subtle violet accent on low-light surfaces.' },
+  { id: 'rose', name: 'Rose', description: 'Muted rose accent on warm charcoal.' },
+  { id: 'system', name: 'System', description: 'Follow your operating-system appearance.' },
 ] as const;
 
 type QuoteReminderSettings = {
@@ -45,6 +47,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testingReminder, setTestingReminder] = useState(false);
+  const [testingDesktop, setTestingDesktop] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(() => notificationSoundEnabled());
   const [soundVolume, setSoundVolume] = useState(() => notificationSoundVolume());
   const [testingSound, setTestingSound] = useState(false);
@@ -161,7 +164,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
       await activateNotificationAudio();
       await playPlanReminderDemo();
       if (!soundEnabled) setNotice('Notification sound is muted. Turn it on to preview the chime.');
-      else setNotice('Played the gentle IDIOS notification chime.');
+      else setNotice('Played the IDIOS notification preview.');
     } finally { setTestingSound(false); }
   }
 
@@ -230,6 +233,29 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
     }
   }
 
+  async function testNativeDesktopNotification() {
+    setTestingDesktop(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.testDesktopNotification();
+      const notification = result.notification;
+      if (notification.desktop_delivery_status === 'delivered') {
+        setNotice('The operating system accepted the native desktop notification. Check the notification banner and system sound.');
+      } else if (notification.desktop_delivery_status === 'queued' || notification.desktop_delivery_status === 'pending' || !notification.desktop_delivery_status) {
+        setNotice('Desktop notification test queued. IDIOS will deliver it in the background and record the result in your notification inbox.');
+      } else {
+        const detail = notification.desktop_delivery_error ? ` — ${notification.desktop_delivery_error}` : '';
+        setNotice(`Native desktop notification ${notification.desktop_delivery_status}${detail}. Check your operating-system notification settings.`);
+      }
+      window.dispatchEvent(new CustomEvent('idios:notifications-updated'));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not send the native desktop notification test.');
+    } finally {
+      setTestingDesktop(false);
+    }
+  }
+
   async function sendTestQuoteReminder() {
     setTestingReminder(true);
     setError('');
@@ -287,7 +313,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
         <div className="settings-active-heading"><h2>{sectionInfo[activeSection].title}</h2><p>{sectionInfo[activeSection].description}</p></div>
         {activeSection === 'appearance' && <>
         <Card className="settings-card">
-          <div className="settings-card__heading"><span className="settings-heading-icon"><Palette size={17} /></span><div><h2>Color palette</h2><p>An old-school workstation aesthetic: dark surfaces, restrained contrast and no bright decorative colors.</p></div></div>
+          <div className="settings-card__heading"><span className="settings-heading-icon"><Palette size={17} /></span><div><h2>Color palette</h2><p>Choose a workspace palette. Changes apply immediately across the app; custom palettes remain supported.</p></div></div>
           <div className="settings-section">
             <div className="theme-options theme-options--extended" role="group" aria-label="Color themes">
               {BUILTIN_WEB_THEMES.map((item) => {
@@ -375,14 +401,14 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
               <Field label="Midday" hint="A kind check-in"><input type="time" required value={config.notifications.plan_reminders?.midday_time || '13:00'} onChange={(event) => patchPlanReminders({ midday_time: event.target.value })} /></Field>
               <Field label="Evening" hint="Close the day"><input type="time" required value={config.notifications.plan_reminders?.evening_time || '20:30'} onChange={(event) => patchPlanReminders({ evening_time: event.target.value })} /></Field>
             </div>
-            <div className="settings-subsection-heading"><span className="settings-heading-icon"><Volume2 size={16} /></span><div><h3>Notification sound</h3><p>New inbox updates play a short, warm three-note chime. Plan reminders use a slightly longer variation of the same sound. Audio is generated locally in your browser, stays gentle at every volume setting, and requires an open IDIOS tab after a user interaction.</p></div></div>
-            <ToggleSetting title="Play a sound for new notifications" description="A soft, short chime for new inbox updates and plan reminders. This preference is saved in this browser." checked={soundEnabled} onChange={toggleNotificationSound} />
+            <div className="settings-subsection-heading"><span className="settings-heading-icon"><Volume2 size={16} /></span><div><h3>Notification sound</h3><p>Inbox updates use a clearer, short three-note chime; Windows desktop banners use the system notification sound. Browser audio is generated locally and needs an open IDIOS tab after a user interaction.</p></div></div>
+            <ToggleSetting title="Play a sound for new notifications" description="A clear, short alert for inbox updates and plan reminders. This browser preference is separate from Windows notification delivery." checked={soundEnabled} onChange={toggleNotificationSound} />
             <div className="settings-sound-volume">
               <label htmlFor="idios-notification-volume"><span>Alert volume</span><strong>{Math.round(soundVolume * 100)}%</strong></label>
               <input id="idios-notification-volume" type="range" min="0" max="1" step="0.05" value={soundVolume} onChange={(event) => { const next = Number(event.target.value); setSoundVolume(next); setNotificationSoundVolume(next); }} aria-label="Notification alert volume" />
-              <small>A few soft bell-like notes, with no speech, alarm bursts, or sudden loud peaks.</small>
+              <small>A short, tuned chime with a quick attack. Adjust the volume to suit your speakers.</small>
             </div>
-            <div className="settings-reminder-actions settings-notification-actions"><Button type="button" variant="secondary" onClick={() => void testNotificationSound()} loading={testingSound}>{soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />} <Play size={13}/> Preview chime</Button><Button type="button" variant="secondary" onClick={() => void requestBrowserNotifications()} disabled={browserPermission === 'granted' || browserPermission === 'unsupported'}><BellRing size={14}/>{browserPermission === 'granted' ? 'Browser alerts enabled' : browserPermission === 'denied' ? 'Browser alerts blocked' : browserPermission === 'unsupported' ? 'Browser alerts unavailable' : 'Allow browser alerts'}</Button><span>{soundEnabled ? 'Sound enabled in this browser' : 'Sound muted'}</span></div>
+            <div className="settings-reminder-actions settings-notification-actions"><Button type="button" variant="secondary" onClick={() => void testNotificationSound()} loading={testingSound}>{soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />} <Play size={13}/> Preview chime</Button><Button type="button" variant="secondary" onClick={() => void requestBrowserNotifications()} disabled={browserPermission === 'granted' || browserPermission === 'unsupported'}><BellRing size={14}/>{browserPermission === 'granted' ? 'Browser alerts enabled' : browserPermission === 'denied' ? 'Browser alerts blocked' : browserPermission === 'unsupported' ? 'Browser alerts unavailable' : 'Allow browser alerts'}</Button><Button type="button" variant="secondary" onClick={() => void testNativeDesktopNotification()} loading={testingDesktop}><BellRing size={14}/> Test desktop notification</Button><span>{soundEnabled ? 'Browser sound enabled' : 'Browser sound muted'}</span></div>
 
             <div className="settings-subsection-heading"><span className="settings-heading-icon"><Sparkles size={16} /></span><div><h3>Quote of the moment</h3><p>Random quote reminders are scheduled by the Go background service.</p></div></div>
             <ToggleSetting title="Enable random quote reminders" description="Save a quote to your IDIOS inbox at a random interval." checked={Boolean(reminder.enabled)} onChange={(value) => patchQuoteReminders({ enabled: value }, true)} />

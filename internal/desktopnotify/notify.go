@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"html"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -23,9 +24,9 @@ func Send(ctx context.Context, title, body string) error {
 	return SendWithAction(ctx, title, body, "")
 }
 
-// SendWithAction optionally opens a local follow-up URL when the Windows balloon is clicked.
-// Platforms whose native notification API does not expose click actions still show the notification;
-// the IDIOS inbox remains actionable on every platform.
+// SendWithAction carries a local follow-up URL for platform adapters that support click actions.
+// Windows Shell toasts are intentionally informational for now; actionURL is not activated there.
+// Open the corresponding durable IDIOS inbox entry to follow its action.
 func SendWithAction(ctx context.Context, title, body, actionURL string) error {
 	title = compact(title, 100)
 	body = compact(body, 400)
@@ -70,18 +71,21 @@ func buildCommandPlan(goos, title, body, actionURL string, lookPath func(string)
 				return commandPlan{}, fmt.Errorf("PowerShell is unavailable for Windows desktop notification: %w", err)
 			}
 		}
-		clickHandler := ""
-		if strings.HasPrefix(actionURL, "http://127.0.0.1:") {
-			clickHandler = "$actionUrl='" + escapePowerShell(actionURL) + "'; $n.add_BalloonTipClicked({ if ($actionUrl) { Start-Process -FilePath $actionUrl } }); "
-		}
-		script := "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; " +
-			"$n=New-Object System.Windows.Forms.NotifyIcon; $n.Icon=[System.Drawing.SystemIcons]::Information; " +
-			"$n.BalloonTipTitle='" + escapePowerShell(title) + "'; $n.BalloonTipText='" + escapePowerShell(body) + "'; " + clickHandler +
-			"$n.Visible=$true; $n.ShowBalloonTip(6000); $deadline=[DateTime]::UtcNow.AddMilliseconds(6500); " +
-			"while([DateTime]::UtcNow -lt $deadline) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }; " +
-			"$n.Visible=$false; $n.Dispose()"
+		// Use the Windows Shell toast API rather than the legacy WinForms tray balloon.
+		// The installer registers this exact AppUserModelID on IDIOS's Start Menu shortcut.
+		const appUserModelID = "IDIOS.Desktop"
+		toastXML := "<toast><visual><binding template=\"ToastGeneric\"><text>" +
+			html.EscapeString(title) + "</text><text>" + html.EscapeString(body) +
+			"</text></binding></visual><audio src=\"ms-winsoundevent:Notification.Default\" /></toast>"
+		script := "$ErrorActionPreference='Stop'; " +
+			"$null=[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime]; " +
+			"$null=[Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType=WindowsRuntime]; " +
+			"$null=[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime]; " +
+			"$xml=New-Object Windows.Data.Xml.Dom.XmlDocument; $xml.LoadXml('" + escapePowerShell(toastXML) + "'); " +
+			"$toast=[Windows.UI.Notifications.ToastNotification]::new($xml); " +
+			"[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('" + appUserModelID + "').Show($toast)"
 		encoded := base64.StdEncoding.EncodeToString(utf16LE(script))
-		return commandPlan{path: path, args: []string{"-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", encoded}}, nil
+		return commandPlan{path: path, args: []string{"-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-STA", "-EncodedCommand", encoded}}, nil
 	default:
 		return commandPlan{}, fmt.Errorf("desktop notifications are not implemented for %s", goos)
 	}

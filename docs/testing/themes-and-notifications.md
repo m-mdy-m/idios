@@ -2,7 +2,7 @@
 
 ## Theme matrix
 
-The built-in appearance options are Classic/dark, Midnight, OLED, Forest, Violet, Rose, Light, and System. Also verify a user-defined palette. For each theme, inspect:
+The built-in appearance options are Graphite, Midnight, Slate, OLED, Forest, Sand, Light, Violet, Rose, and System. Also verify a user-defined palette. For each theme, inspect:
 
 - Overview, navigation/sidebar, tables and forms, dialogs, toasts, empty/loading/error states, notification inbox, Shelf reader, Graph canvas, and AI/Agents pages.
 - Contrast for body text, muted text, borders, active navigation, focus ring, success/warning/error badges, graph node categories, and selected PDF text.
@@ -15,11 +15,11 @@ Run: node clients/web/scripts/check-theme-contract.mjs
 
 ## Notification adapter matrix
 
-The adapter contract tests build the exact command plan for Linux (notify-send/libnotify), macOS (osascript/Notification Center), and Windows (PowerShell/WinForms notification icon). They cover command selection, escaping, payload truncation, action URL restrictions, and UTF-16LE command encoding. These tests run on every OS runner and do not claim that a desktop notification was visibly displayed.
+The adapter contract tests build the exact command plan for Linux (notify-send/libnotify), macOS (osascript/Notification Center), and Windows (native Windows Shell toast notifications with the Windows default notification sound and the IDIOS AppUserModelID). Windows toasts are informational and do not activate the notification's local action URL; follow-up actions remain available from the durable IDIOS inbox entry. They cover command selection, XML escaping, payload truncation, AppUserModelID selection, the system sound URI, and UTF-16LE command encoding. The Windows installer must create the IDIOS Start Menu shortcut and register its `System.AppUserModel.ID` property before native toasts can be shown. These tests run on every OS runner and do not claim that a desktop notification was visibly displayed.
 
 Run: go test ./internal/desktopnotify -count=1
 
-The live desktop smoke is separate. Run it from an interactive logged-in desktop session with the notification service enabled. Linux needs a working user DBus session and notify-send; macOS needs a logged-in GUI session with notifications permitted; Windows needs an interactive user session able to show tray notifications. Headless CI can validate adapter plans but cannot prove the OS displayed a banner.
+The live desktop smoke is separate. Run it from an interactive logged-in desktop session with the notification service enabled. Linux needs a working user DBus session and notify-send; macOS needs a logged-in GUI session with notifications permitted; Windows needs an interactive user session, the IDIOS Start Menu shortcut registered with `IDIOS.Desktop`, and Windows notification banners/sounds enabled for IDIOS. Headless CI can validate adapter plans but cannot prove the OS displayed a banner.
 
 ## Scheduler and delivery behavior
 

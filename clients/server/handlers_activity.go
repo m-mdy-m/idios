@@ -1,9 +1,11 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func (s *Server) getNotifications(w http.ResponseWriter, r *http.Request) {
@@ -25,6 +27,41 @@ func (s *Server) getNotifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, items)
+}
+
+// testDesktopNotification creates a durable inbox item and immediately sends it through
+// the same OS adapter and delivery ledger used by scheduled reminders.
+func (s *Server) testDesktopNotification(w http.ResponseWriter, r *http.Request) {
+	ctx := requestContext(r)
+	item, err := s.app.CreateNotification(ctx, "IDIOS desktop notification test", "If you can read this, native desktop notifications are working.", "info")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := s.app.QueueDesktopNotification(ctx, item.ID, ""); err != nil {
+		writeError(w, err)
+		return
+	}
+	items, err := s.app.ListNotifications(ctx, 100)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	for _, current := range items {
+		if current.ID == item.ID {
+			item = current
+			break
+		}
+	}
+
+	// Never hold the HTTP request open while spawning an operating-system notification
+	// process. The durable delivery queue records success/failure for the inbox to display.
+	writeJSON(w, http.StatusAccepted, map[string]any{"notification": item})
+	go func() {
+		deliveryCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		s.deliverPendingNativeNotificationsAt(deliveryCtx, time.Now().UTC())
+	}()
 }
 
 func (s *Server) markNotificationsRead(w http.ResponseWriter, r *http.Request) {

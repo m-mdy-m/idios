@@ -9,7 +9,7 @@ const [settings, tokens, theme, shellThemes, base] = await Promise.all([
   readFile(new URL('styles/shell-pages.css', root), 'utf8'),
   readFile(new URL('styles/base.css', root), 'utf8'),
 ]);
-const requiredThemes = ['dark', 'midnight', 'oled', 'forest', 'violet', 'rose', 'light', 'system'];
+const requiredThemes = ['dark', 'midnight', 'slate', 'oled', 'forest', 'sand', 'violet', 'rose', 'light', 'system'];
 for (const id of requiredThemes) {
   assert.ok(settings.includes("id: '" + id + "'"), 'missing theme option: ' + id);
 }
@@ -29,7 +29,7 @@ function paletteRule(id) {
   assert.notEqual(end, -1, 'unterminated palette rule for ' + id);
   return source.slice(start, end);
 }
-for (const id of ['dark', 'midnight', 'oled', 'forest', 'violet', 'rose', 'light']) {
+for (const id of ['dark', 'midnight', 'slate', 'oled', 'forest', 'sand', 'violet', 'rose', 'light']) {
   const block = paletteRule(id);
   for (const token of semanticTokens) {
     assert.ok(block.includes(token + ':'), id + ' palette is missing ' + token);
@@ -38,4 +38,4 @@ for (const id of ['dark', 'midnight', 'oled', 'forest', 'violet', 'rose', 'light
 assert.ok(theme.includes('prefers-color-scheme'), 'system theme must follow OS preference');
 assert.ok(theme.includes('custom_themes'), 'custom palettes must remain supported');
 assert.ok(base.includes('@media (prefers-reduced-motion: reduce)'), 'global reduced-motion fallback missing');
-console.log('PASS: all eight theme options, seven concrete semantic palettes, custom palette mapping, system preference, and reduced-motion behavior.');
+console.log('PASS: all ten theme options, nine concrete semantic palettes, custom palette mapping, system preference, and reduced-motion behavior.');

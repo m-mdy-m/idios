@@ -31,7 +31,7 @@ func TestPlatformCommandPlans(t *testing.T) {
 	}{
 		{name: "linux", goos: "linux", paths: map[string]string{"notify-send": "/usr/bin/notify-send"}, wantPath: "/usr/bin/notify-send", wantPrefix: []string{"--app-name=IDIOS", "--icon=dialog-information"}},
 		{name: "macOS", goos: "darwin", paths: map[string]string{"osascript": "/usr/bin/osascript"}, wantPath: "/usr/bin/osascript", wantPrefix: []string{"-e"}},
-		{name: "windows", goos: "windows", paths: map[string]string{"powershell.exe": "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"}, wantPath: "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe", wantPrefix: []string{"-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand"}},
+		{name: "windows", goos: "windows", paths: map[string]string{"powershell.exe": "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"}, wantPath: "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe", wantPrefix: []string{"-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-STA", "-EncodedCommand"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -83,9 +83,16 @@ func TestWindowsCommandEncodesPowerShellAsUTF16LEAndRestrictsActions(t *testing.
 		t.Fatal(err)
 	}
 	script := decodePowerShell(t, plan.args[len(plan.args)-1])
-	for _, expected := range []string{"NotifyIcon", "BalloonTipClicked", "http://127.0.0.1:43170/plans"} {
+	for _, expected := range []string{"ToastNotificationManager", "ToastGeneric", "ms-winsoundevent:Notification.Default", "IDIOS.Desktop"} {
 		if !strings.Contains(script, expected) {
-			t.Fatalf("PowerShell script missing %q: %s", expected, script)
+			t.Fatalf("Windows toast script missing %q: %s", expected, script)
+		}
+	}
+	// The toast intentionally contains no click-action payload: IDIOS inbox entries
+	// remain actionable, while the OS banner is a native informational notification.
+	for _, forbidden := range []string{"127.0.0.1:43170", "example.com", "NotifyIcon", "ShowBalloonTip"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("Windows toast unexpectedly contains legacy or unhandled action data %q: %s", forbidden, script)
 		}
 	}
 

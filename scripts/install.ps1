@@ -88,6 +88,16 @@ try {
         $Shortcut.Description = 'Open the native IDIOS desktop workspace'
         $Shortcut.Save()
     }
+    $ToastHelper = Join-Path $TempDir 'register-toast.ps1'
+    Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$Owner/$Repo/$($Release.tag_name)/packaging/windows/register-toast.ps1" -OutFile $ToastHelper
+    $ExpectedToastHelperHash = '636323E6844B804613CBB578B2BFD76BD4F7B62A8CDF220263003700053ECF87'
+    $ActualToastHelperHash = (Get-FileHash -LiteralPath $ToastHelper -Algorithm SHA256).Hash
+    if ($ActualToastHelperHash -ne $ExpectedToastHelperHash) {
+        throw 'The downloaded IDIOS toast registration helper failed SHA-256 verification.'
+    }
+    $StartMenuLink = Join-Path $StartMenu 'IDIOS.lnk'
+    & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $ToastHelper -ShortcutPath $StartMenuLink -AppID 'IDIOS.Desktop' -DisplayName 'IDIOS' -IconPath (Join-Path $InstallDir 'idios.ico')
+    if ($LASTEXITCODE -ne 0) { throw 'Could not register the IDIOS Windows toast notification identity.' }
     Write-Host "Installed IDIOS $($Release.tag_name -replace '^v', '') to $InstallDir" -ForegroundColor Green
     Write-Host 'Desktop and Start Menu shortcuts created. Double-click IDIOS to open the native desktop workspace.'
 } finally { Remove-Item -LiteralPath $TempDir -Recurse -Force -ErrorAction SilentlyContinue }

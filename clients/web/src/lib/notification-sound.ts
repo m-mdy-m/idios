@@ -21,14 +21,14 @@ export function setNotificationSoundEnabled(enabled: boolean): void {
 export function notificationSoundVolume(): number {
   try {
     const raw = localStorage.getItem(VOLUME_KEY);
-    if (raw === null || raw.trim() === '') return 0.55;
+    if (raw === null || raw.trim() === '') return 0.85;
     const stored = Number(raw);
-    return Number.isFinite(stored) ? Math.min(1, Math.max(0, stored)) : 0.55;
-  } catch { return 0.55; }
+    return Number.isFinite(stored) ? Math.min(1, Math.max(0, stored)) : 0.85;
+  } catch { return 0.85; }
 }
 
 export function setNotificationSoundVolume(volume: number): void {
-  const normalized = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 0.55;
+  const normalized = Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 0.85;
   try { localStorage.setItem(VOLUME_KEY, String(normalized)); } catch { /* Keep the in-session preference. */ }
   window.dispatchEvent(new CustomEvent('idios:notification-volume-updated', { detail: normalized }));
 }
@@ -45,16 +45,16 @@ export async function activateNotificationAudio(): Promise<boolean> {
 type ChimeNote = { frequency: number; delay: number; duration: number; strength: number };
 
 const inboxNotes: ChimeNote[] = [
-  { frequency: 587.33, delay: 0, duration: 0.62, strength: 0.27 },       // D5
-  { frequency: 739.99, delay: 0.12, duration: 0.66, strength: 0.24 },    // F#5
-  { frequency: 880, delay: 0.25, duration: 0.78, strength: 0.22 },      // A5
+  { frequency: 659.25, delay: 0, duration: 0.38, strength: 0.42 },       // E5
+  { frequency: 783.99, delay: 0.10, duration: 0.44, strength: 0.37 },    // G5
+  { frequency: 987.77, delay: 0.21, duration: 0.54, strength: 0.32 },    // B5
 ];
 
 const reminderNotes: ChimeNote[] = [
-  { frequency: 523.25, delay: 0, duration: 0.72, strength: 0.25 },       // C5
-  { frequency: 659.25, delay: 0.14, duration: 0.76, strength: 0.23 },    // E5
-  { frequency: 783.99, delay: 0.29, duration: 0.86, strength: 0.21 },    // G5
-  { frequency: 1046.5, delay: 0.44, duration: 0.92, strength: 0.18 },    // C6
+  { frequency: 523.25, delay: 0, duration: 0.42, strength: 0.40 },       // C5
+  { frequency: 659.25, delay: 0.12, duration: 0.46, strength: 0.36 },    // E5
+  { frequency: 783.99, delay: 0.24, duration: 0.52, strength: 0.32 },    // G5
+  { frequency: 1046.5, delay: 0.36, duration: 0.62, strength: 0.28 },    // C6
 ];
 
 function scheduleBellPartial(
@@ -90,8 +90,8 @@ function scheduleBell(context: AudioContext, output: AudioNode, start: number, n
 
 function createChimeBus(context: AudioContext, volume: number): GainNode {
   const bus = context.createGain();
-  // Limit the master gain so old saved 100% preferences cannot turn the new sound into an alarm.
-  bus.gain.setValueAtTime(0.2 * volume, context.currentTime);
+  // A clear, short alert at the default volume; the user-controlled slider remains the final gain control.
+  bus.gain.setValueAtTime(0.36 * volume, context.currentTime);
   bus.connect(context.destination);
   activeBuses.add(bus);
   return bus;
@@ -123,7 +123,7 @@ async function playGentleChime(notes: ChimeNote[]): Promise<void> {
   releaseBus(bus, token, Math.ceil((tail + 0.2) * 1000));
 }
 
-/** A short, warm three-note chime for newly received inbox notifications. */
+/** A clear, modern three-note chime for newly received inbox notifications. */
 export function playNotificationChime(): Promise<void> {
   return playGentleChime(inboxNotes);
 }

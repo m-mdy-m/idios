@@ -1211,7 +1211,10 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
       </section>
     </div>}
 
-    {!selected && !standalone && <HubSyncCenter />}
+    {!selected && !standalone && <details className="hub-sync-disclosure">
+      <summary><span><strong>Sync Center</strong><small>Offline publishing, queued changes and conflict recovery. Open only when needed.</small></span><ChevronDown size={16} /></summary>
+      <HubSyncCenter compact />
+    </details>}
 
     {repositories.length > 0 && (standalone || !loading) && <div className={standalone ? 'hub-browser hub-browser--standalone' : 'hub-browser'}>
       <aside className="hub-sidebar">

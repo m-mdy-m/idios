@@ -21,7 +21,7 @@ import (
 )
 
 func TestValidateWebThemeConfigAcceptsBuiltInAndCustomThemes(t *testing.T) {
-	builtinNames := []string{"system", "dark", "light", "midnight", "forest", "violet", "rose", "oled"}
+	builtinNames := []string{"system", "dark", "light", "midnight", "slate", "forest", "sand", "violet", "rose", "oled"}
 	for _, name := range builtinNames {
 		if got := validateWebThemeConfig(config.WebConfig{Theme: name}); got != "" {
 			t.Errorf("built-in theme %q rejected: %s", name, got)
@@ -788,7 +788,6 @@ func TestLocalGitAPIUsesRealOfflineWorkingCopy(t *testing.T) {
 	}
 }
 
-
 func TestRetryDesktopNotificationDeliveryEndpointRequeuesFailedNotification(t *testing.T) {
 	ctx := context.Background()
 	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "notification-delivery-api.sqlite3"))
@@ -855,5 +854,69 @@ func TestRetryDesktopNotificationDeliveryEndpointRejectsUnknownNotification(t *t
 	s.routes().ServeHTTP(response, request)
 	if response.Code != http.StatusNotFound {
 		t.Fatalf("POST missing desktop delivery retry status = %d, want 404: %s", response.Code, response.Body.String())
+	}
+}
+
+func TestNativeDesktopNotificationEndpointQueuesBeforeBackgroundDelivery(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "native-desktop-test.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	s := New(application.New(store), Options{
+		Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}},
+	})
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan struct{})
+	s.sendDesktopNotification = func(_ context.Context, title, body string) error {
+		defer close(done)
+		if !strings.Contains(title, "IDIOS · IDIOS desktop notification test") {
+			t.Errorf("native notification title = %q", title)
+		}
+		if !strings.Contains(body, "native desktop notifications are working") {
+			t.Errorf("native notification body = %q", body)
+		}
+		close(started)
+		<-release
+		return nil
+	}
+
+	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43170/api/notifications/desktop/test", strings.NewReader("{}"))
+	response := httptest.NewRecorder()
+	s.routes().ServeHTTP(response, request)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("POST native desktop test status = %d, want 202: %s", response.Code, response.Body.String())
+	}
+	var payload struct {
+		Notification domain.Notification `json:"notification"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode native desktop test response: %v", err)
+	}
+	if payload.Notification.ID == "" || payload.Notification.DesktopDeliveryStatus != "pending" {
+		t.Fatalf("native desktop test notification = %+v, want pending", payload.Notification)
+	}
+	items, err := store.ListNotifications(ctx, 10)
+	if err != nil || len(items) != 1 || items[0].ID != payload.Notification.ID {
+		t.Fatalf("durable test notification = %+v err=%v", items, err)
+	}
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background native notification delivery did not start")
+	}
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background native notification delivery did not finish")
+	}
+	items, err = store.ListNotifications(ctx, 10)
+	if err != nil || len(items) != 1 || items[0].DesktopDeliveryStatus != "delivered" {
+		t.Fatalf("background delivery result = %+v err=%v, want delivered", items, err)
 	}
 }

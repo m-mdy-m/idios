@@ -529,6 +529,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/profile", s.getProfile)
 	mux.HandleFunc("GET /api/pins", s.getPins)
 	mux.HandleFunc("GET /api/notifications", s.getNotifications)
+	mux.HandleFunc("POST /api/notifications/desktop/test", s.testDesktopNotification)
 	mux.HandleFunc("POST /api/notifications/read", s.markNotificationsRead)
 	mux.HandleFunc("POST /api/notifications/{ref}/desktop-delivery/retry", s.retryDesktopNotificationDelivery)
 	mux.HandleFunc("GET /api/activity", s.getActivity)
@@ -724,7 +725,7 @@ type updateReleaseResponse struct {
 // Built-in palettes are CSS presets; custom palettes are fully validated before config is persisted.
 func validateWebThemeConfig(web config.WebConfig) string {
 	builtins := map[string]struct{}{
-		"system": {}, "dark": {}, "light": {}, "midnight": {}, "forest": {}, "violet": {}, "rose": {}, "oled": {},
+		"system": {}, "dark": {}, "light": {}, "midnight": {}, "slate": {}, "forest": {}, "sand": {}, "violet": {}, "rose": {}, "oled": {},
 	}
 	for key, theme := range web.CustomThemes {
 		if !validCustomThemeKey(key) {
