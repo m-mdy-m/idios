@@ -236,7 +236,7 @@ function skillPrompt(ids: string[]): string {
   if (!selected.length) return '';
   return selected.map((skill) => '## ' + skill.name + ' (' + skill.id + ')\n' + skill.content).join('\n\n');
 }
-function routeForAgent(agent: AIAgent, config: AIRuntimeConfig | null, status: AIStatus | null) {
+function routeForAgent(agent: AIAgent, config: AIRuntimeConfig | null, status: AIStatus | null): { provider_id?: string; model?: string } {
   const route = agent.preferred_model || config?.default_model || status?.default_model || '';
   const separator = route.indexOf('/');
   return separator > 0 ? { provider_id: route.slice(0, separator), model: route.slice(separator + 1) } : {};
@@ -456,7 +456,7 @@ export function AgentsPage() {
   const activeMemories = memories.filter((item) => item.agent_id === selectedAgentID);
   const enabledAgents = agents.filter((item) => item.enabled);
   const selectedPanelAgents = enabledAgents.filter((item) => panelAgentIDs.includes(item.id));
-  const selectedRoute = selectedAgent ? routeForAgent(selectedAgent, config, status) : {};
+  const selectedRoute = selectedAgent ? routeForAgent(selectedAgent, config, status) : { provider_id: undefined, model: undefined };
   const webSearchAvailable = Boolean(selectedRoute.provider_id && status?.providers.some((provider) => provider.id === selectedRoute.provider_id && provider.type === 'openrouter'));
 
   function chooseAgent(id: string) {
