@@ -412,7 +412,7 @@ export function AgentsPage() {
     if (!selectedAgentID) { setRecentRuns([]); return; }
     let active = true;
     api.aiAgentRuns(selectedAgentID)
-      .then((items) => { if (active) setRecentRuns(items); })
+      .then((items) => { if (active) setRecentRuns(Array.isArray(items) ? items : []); })
       .catch(() => { if (active) setRecentRuns([]); });
     return () => { active = false; };
   }, [selectedAgentID]);
@@ -432,7 +432,7 @@ export function AgentsPage() {
         ]);
         if (!active) return;
         setAgentRuntimeStatus(runtime);
-        setAgentEvents(events);
+        setAgentEvents(Array.isArray(events) ? events : []);
       } catch {
         if (active) {
           setAgentRuntimeStatus(null);
@@ -453,8 +453,8 @@ export function AgentsPage() {
   const activeMemories = memories.filter((item) => item.agent_id === selectedAgentID);
   const enabledAgents = agents.filter((item) => item.enabled);
   const selectedPanelAgents = enabledAgents.filter((item) => panelAgentIDs.includes(item.id));
-  const availableModels = status?.models ?? [];
-  const selectedSkills = selectedAgent?.skill_ids ?? [];
+  const availableModels = Array.isArray(status?.models) ? status.models : [];
+  const selectedSkills = Array.isArray(selectedAgent?.skill_ids) ? selectedAgent.skill_ids : [];
 
   function chooseAgent(id: string) {
     setSelectedAgentID(id);
@@ -490,8 +490,8 @@ export function AgentsPage() {
         api.aiAgentEvents(selectedAgent.id),
         api.aiAgentRuns(selectedAgent.id),
       ]);
-      setAgentEvents(events);
-      setRecentRuns(runs);
+      setAgentEvents(Array.isArray(events) ? events : []);
+      setRecentRuns(Array.isArray(runs) ? runs : []);
       setNotice(action === 'start'
         ? 'Agent profile enabled. New runs may now be queued.'
         : action === 'stop'
