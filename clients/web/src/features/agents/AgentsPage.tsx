@@ -784,7 +784,6 @@ export function AgentsPage() {
             </button>
             <label className="agents-panel-check" title="Include in parallel panel"><input type="checkbox" checked={panelAgentIDs.includes(agent.id)} disabled={!agent.enabled} onChange={() => togglePanelAgent(agent.id)} aria-label={'Include ' + agent.name + ' in panel'} /></label>
           </div>)}
-            })}
           </section>)}
           {!agents.length && <EmptyState title="No agents configured" body="Create an agent or open AI Runtime settings to configure providers and models." />}
           {agents.length > 0 && filteredAgents.length === 0 && <EmptyState title="No matching agents" body="Try another name, role, group, or status filter." />}
