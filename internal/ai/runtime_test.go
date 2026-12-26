@@ -2042,26 +2042,23 @@ func TestCompactDiscussionExcerptPreservesSourceMarkers(t *testing.T) {
 func TestNormalizeReasoningForModelNeverThinksDuringTranslation(t *testing.T) {
 	translation := GenerateRequest{Task: "translation", ReasoningEffort: "low", DisableThinking: true}
 	got := normalizeReasoningForModel(translation, true, true)
-	if got.ReasoningEffort != "" || !got.DisableThinking {
-		t.Fatalf("translation request must disable native thinking when supported: %#v", got)
-	}
+	if got.ReasoningEffort != "" || !got.DisableThinking { t.Fatalf("translation request must disable native thinking when supported: %#v", got) }
 	unsupported := GenerateRequest{Task: "book_discussion", ReasoningEffort: "medium", DisableThinking: true}
 	got = normalizeReasoningForModel(unsupported, false, true)
-	if got.ReasoningEffort != "" || got.DisableThinking {
-		t.Fatalf("known unsupported model retained reasoning controls: %#v", got)
-	}
+	if got.ReasoningEffort != "" || got.DisableThinking { t.Fatalf("known unsupported model retained reasoning controls: %#v", got) }
 	unknown := GenerateRequest{Task: "chat", ReasoningEffort: "low"}
 	got = normalizeReasoningForModel(unknown, false, false)
-	if got.ReasoningEffort != "low" {
-		t.Fatalf("unknown model capability must not erase an explicit request: %#v", got)
-	}
+	if got.ReasoningEffort != "low" { t.Fatalf("unknown model capability must not erase an explicit request: %#v", got) }
 	supported := GenerateRequest{Task: "book_discussion", ReasoningEffort: "high"}
 	got = normalizeReasoningForModel(supported, true, true)
-	if got.ReasoningEffort != "high" {
-		t.Fatalf("capable model lost explicit reasoning preference: %#v", got)
-	}
+	if got.ReasoningEffort != "high" || got.DisableThinking { t.Fatalf("capable model lost explicit reasoning preference: %#v", got) }
+	ordinaryChat := GenerateRequest{Task: "chat"}
+	got = normalizeReasoningForModel(ordinaryChat, true, true)
+	if !got.DisableThinking { t.Fatalf("ordinary chat should disable implicit native thinking: %#v", got) }
+	explicitOff := GenerateRequest{Task: "chat", DisableThinking: true}
+	got = normalizeReasoningForModel(explicitOff, true, true)
+	if !got.DisableThinking { t.Fatalf("explicit thinking-off preference was lost: %#v", got) }
 }
-
 func TestDiscussionPeerTargetsFollowAgentSpecialty(t *testing.T) {
 	previous := []AgentContribution{
 		{AgentID: "reader", AgentName: "Orion · Reader", Status: "completed", Content: "Reader claim. [source:page-1]"},

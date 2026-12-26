@@ -1218,6 +1218,12 @@ func normalizeReasoningForModel(req GenerateRequest, supportsReasoning, capabili
 	// Only suppress a reasoning request when the catalogue tells us the model
 	// is incompatible. Unknown model metadata is not proof of incompatibility:
 	// keep explicit legacy/user choices rather than breaking older integrations.
+	// Reasoning-capable Ollama models may enable hidden thinking by default.
+	// Unless the user explicitly selected a reasoning effort, disable that implicit
+	// mode so the ordinary chat token budget is spent on a visible answer.
+	if capabilityKnown && supportsReasoning && req.ReasoningEffort == "" {
+		req.DisableThinking = true
+	}
 	if capabilityKnown && !supportsReasoning {
 		req.ReasoningEffort = ""
 		req.DisableThinking = false
@@ -1252,7 +1258,12 @@ func (m *Manager) generateWith(parent context.Context, cfg ProviderConfig, req G
 	req.Model = model
 	supportsReasoning, capabilityKnown := m.modelReasoningCapability(cfg.ID, model)
 	req = normalizeReasoningForModel(req, supportsReasoning, capabilityKnown)
-	return provider.Generate(ctx, req)
+	response, err := provider.Generate(ctx, req)
+	if err != nil { return GenerateResponse{}, err }
+	if strings.TrimSpace(response.Content) == "" {
+		return GenerateResponse{}, &Error{Code: "provider_request_failed", Message: "The model completed without a user-facing answer. It may have spent its output budget on hidden reasoning or returned tool calls that this runtime cannot execute. Reduce reasoning effort, disable thinking, or choose a text-generation model."}
+	}
+	return response, nil
 }
 
 func (m *Manager) notifyRequestWaitersLocked() {
@@ -1384,23 +1395,25 @@ func (m *Manager) Stream(ctx context.Context, req GenerateRequest, emit func(Str
 	if err := emit(StreamEvent{Type: "start", ProviderID: cfg.ID, Model: model}); err != nil {
 		return err
 	}
+	visibleAnswer := false
 	if eventStreamer, ok := provider.(interface {
 		StreamEvents(context.Context, GenerateRequest, func(ProviderStreamEvent) error) error
 	}); ok {
 		err = eventStreamer.StreamEvents(child, req, func(chunk ProviderStreamEvent) error {
-			if chunk.Type != "delta" && chunk.Type != "reasoning_summary" {
-				return nil
-			}
+			if chunk.Type != "delta" && chunk.Type != "reasoning_summary" { return nil }
+			if chunk.Type == "delta" && strings.TrimSpace(chunk.Text) != "" { visibleAnswer = true }
 			return emit(StreamEvent{Type: chunk.Type, Text: chunk.Text, ProviderID: cfg.ID, Model: model})
 		})
 	} else {
 		// Third-party/custom adapters keep their original text-only contract.
 		err = provider.Stream(child, req, func(chunk string) error {
+			if strings.TrimSpace(chunk) != "" { visibleAnswer = true }
 			return emit(StreamEvent{Type: "delta", Text: chunk, ProviderID: cfg.ID, Model: model})
 		})
 	}
-	if err != nil {
-		return err
+	if err != nil { return err }
+	if !visibleAnswer {
+		return &Error{Code: "provider_request_failed", Message: "The model finished without producing a user-facing answer. Hidden reasoning and unexecuted tool calls are not displayed as a response."}
 	}
 	return emit(StreamEvent{Type: "done", ProviderID: cfg.ID, Model: model})
 }
