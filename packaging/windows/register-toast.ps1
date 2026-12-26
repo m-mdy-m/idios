@@ -77,11 +77,11 @@ public static class IdiosShortcutIdentity
 Add-Type -TypeDefinition $source
 [IdiosShortcutIdentity]::SetAppId([System.IO.Path]::GetFullPath($ShortcutPath), $AppID)
 
-$registration = Join-Path $env:LOCALAPPDATA ("Software\Classes\AppUserModelId\" + $AppID)
+$registration = 'HKCU:\Software\Classes\AppUserModelId\' + $AppID
 New-Item -Path $registration -Force | Out-Null
-Set-ItemProperty -Path $registration -Name 'DisplayName' -Value $DisplayName -Type String
+New-ItemProperty -Path $registration -Name 'DisplayName' -Value $DisplayName -PropertyType String -Force | Out-Null
 if ($IconPath -and (Test-Path -LiteralPath $IconPath -PathType Leaf)) {
     $iconUri = ([System.Uri]([System.IO.Path]::GetFullPath($IconPath))).AbsoluteUri
-    Set-ItemProperty -Path $registration -Name 'IconUri' -Value $iconUri -Type String
+    New-ItemProperty -Path $registration -Name 'IconUri' -Value $iconUri -PropertyType String -Force | Out-Null
 }
 Write-Output "Registered Windows toast identity $AppID."
