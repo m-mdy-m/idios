@@ -51,11 +51,11 @@ export function AgentCapabilityPanel({ agentId }: Props) {
       api.aiAgentCapabilityApprovals(agentId),
       api.aiAgentCapabilityAudit(agentId, 100, { event: auditEventFilter, decision: auditDecisionFilter }),
     ]);
-    setAvailable(capabilityResponse.available);
-    setGrants(capabilityResponse.grants);
-    setApprovals(nextApprovals);
-    setAudit(nextAudit);
-    setExecutionNote(capabilityResponse.execution_note);
+    setAvailable(Array.isArray(capabilityResponse?.available) ? capabilityResponse.available : []);
+    setGrants(Array.isArray(capabilityResponse?.grants) ? capabilityResponse.grants : []);
+    setApprovals(Array.isArray(nextApprovals) ? nextApprovals : []);
+    setAudit(Array.isArray(nextAudit) ? nextAudit : []);
+    setExecutionNote(typeof capabilityResponse?.execution_note === 'string' ? capabilityResponse.execution_note : '');
   }
 
   useEffect(() => {
@@ -66,13 +66,14 @@ export function AgentCapabilityPanel({ agentId }: Props) {
       api.aiAgentCapabilityAudit(agentId, 100, { event: auditEventFilter, decision: auditDecisionFilter }),
     ]).then(([capabilityResponse, nextApprovals, nextAudit]) => {
       if (!active) return;
-      setAvailable(capabilityResponse.available);
-      setGrants(capabilityResponse.grants);
-      setApprovals(nextApprovals);
-      setAudit(nextAudit);
-      setExecutionNote(capabilityResponse.execution_note);
-      if (!capabilityResponse.available.includes(capability)) {
-        setCapability(capabilityResponse.available[0] ?? '');
+      const nextAvailable = Array.isArray(capabilityResponse?.available) ? capabilityResponse.available : [];
+      setAvailable(nextAvailable);
+      setGrants(Array.isArray(capabilityResponse?.grants) ? capabilityResponse.grants : []);
+      setApprovals(Array.isArray(nextApprovals) ? nextApprovals : []);
+      setAudit(Array.isArray(nextAudit) ? nextAudit : []);
+      setExecutionNote(typeof capabilityResponse?.execution_note === 'string' ? capabilityResponse.execution_note : '');
+      if (!nextAvailable.includes(capability)) {
+        setCapability(nextAvailable[0] ?? '');
       }
     }).catch((cause: unknown) => {
       if (active) setError(cause instanceof Error ? cause.message : 'Could not load agent permissions.');
