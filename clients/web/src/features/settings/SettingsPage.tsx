@@ -15,14 +15,16 @@ import { PrivatePath } from '@/components/privacy/PrivatePath';
 type SettingsSection = 'appearance' | 'workspace' | 'notifications' | 'updates';
 
 const BUILTIN_WEB_THEMES = [
-  { id: 'dark', name: 'Classic', description: 'Graphite, muted terminal green, no glow.' },
-  { id: 'midnight', name: 'Midnight', description: 'Cool blue-black surfaces.' },
-  { id: 'oled', name: 'OLED', description: 'Near-black, high contrast.' },
-  { id: 'forest', name: 'Forest', description: 'Quiet green tones.' },
-  { id: 'violet', name: 'Violet', description: 'Low-light violet accents.' },
-  { id: 'rose', name: 'Rose', description: 'Muted rose on charcoal.' },
-  { id: 'light', name: 'Light', description: 'A restrained light workspace.' },
-  { id: 'system', name: 'System', description: 'Follow the operating-system preference.' },
+  { id: 'dark', name: 'Graphite', description: 'Neutral charcoal with cool, quiet contrast.' },
+  { id: 'midnight', name: 'Midnight', description: 'Deep navy with a crisp blue accent.' },
+  { id: 'slate', name: 'Slate', description: 'Soft blue-grey with a restrained teal accent.' },
+  { id: 'oled', name: 'OLED', description: 'True black surfaces for dark rooms and OLED displays.' },
+  { id: 'forest', name: 'Forest', description: 'Deep green surfaces with a calm mint accent.' },
+  { id: 'sand', name: 'Sand', description: 'Warm paper surfaces and earthy accents.' },
+  { id: 'light', name: 'Light', description: 'Clean, neutral light surfaces.' },
+  { id: 'violet', name: 'Violet', description: 'Subtle violet accent on low-light surfaces.' },
+  { id: 'rose', name: 'Rose', description: 'Muted rose accent on warm charcoal.' },
+  { id: 'system', name: 'System', description: 'Follow your operating-system appearance.' },
 ] as const;
 
 type QuoteReminderSettings = {
@@ -287,7 +289,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
         <div className="settings-active-heading"><h2>{sectionInfo[activeSection].title}</h2><p>{sectionInfo[activeSection].description}</p></div>
         {activeSection === 'appearance' && <>
         <Card className="settings-card">
-          <div className="settings-card__heading"><span className="settings-heading-icon"><Palette size={17} /></span><div><h2>Color palette</h2><p>An old-school workstation aesthetic: dark surfaces, restrained contrast and no bright decorative colors.</p></div></div>
+          <div className="settings-card__heading"><span className="settings-heading-icon"><Palette size={17} /></span><div><h2>Color palette</h2><p>Choose a workspace palette. Changes apply immediately across the app; custom palettes remain supported.</p></div></div>
           <div className="settings-section">
             <div className="theme-options theme-options--extended" role="group" aria-label="Color themes">
               {BUILTIN_WEB_THEMES.map((item) => {
