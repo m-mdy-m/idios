@@ -833,7 +833,7 @@ export function GlobalMimi() {
   return <div className={expanded ? 'global-mimi is-expanded' : 'global-mimi'}>
     {open ? <section className="global-mimi__panel" role="dialog" aria-modal="false" aria-labelledby="global-mimi-dialog-title">
       <header className="global-mimi__header">
-        <span className="global-mimi__avatar"><span className="global-mimi__avatar-glyph" aria-hidden="true">☺</span><i /></span>
+        <span className="global-mimi__avatar"><span className="global-mimi__avatar-glyph" aria-hidden="true">m</span><i /></span>
         <div className="global-mimi__identity">
           <h2 id="global-mimi-dialog-title" className="global-mimi__dialog-title">Mimi</h2>
           <small>Your IDIOS companion</small>
@@ -1092,7 +1092,7 @@ export function GlobalMimi() {
         <button type="button" onClick={() => { setOpen(false); navigate('/settings/ai'); }}><Settings2 size={12} /> AI settings</button>
       </footer>
     </section> : <button ref={launcherRef} type="button" className="global-mimi__launcher" onClick={() => setOpen(true)} aria-label="Open Mimi assistant" title="Talk to Mimi">
-      <span className="global-mimi__launcher-glyph" aria-hidden="true">☺</span>
+      <span className="global-mimi__launcher-glyph" aria-hidden="true">m</span>
     </button>}
   </div>;
 }
