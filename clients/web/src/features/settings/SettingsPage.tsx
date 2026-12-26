@@ -241,7 +241,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
       const result = await api.testDesktopNotification();
       const notification = result.notification;
       if (notification.desktop_delivery_status === 'delivered') {
-        setNotice('Windows accepted the native toast notification. Check the notification banner and system sound.');
+        setNotice('The operating system accepted the native desktop notification. Check the notification banner and system sound.');
       } else {
         const detail = notification.desktop_delivery_error ? ` — ${notification.desktop_delivery_error}` : '';
         setNotice(`Native desktop notification ${notification.desktop_delivery_status || 'did not complete'}${detail}. Check Windows notification settings and the IDIOS Start Menu registration.`);
