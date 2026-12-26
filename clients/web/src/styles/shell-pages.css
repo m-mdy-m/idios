@@ -421,3 +421,9 @@
 .theme-builder__actions { display:flex; justify-content:flex-end; gap:8px; }
 @media (max-width:760px) { .theme-builder__fields { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media (max-width:420px) { .theme-builder__fields { grid-template-columns:minmax(0,1fr); } .theme-builder__color { min-height:38px; } }
+
+.theme-option-wrap { display:grid; gap:5px; min-width:0; }
+.theme-option-wrap > .theme-option { width:100%; }
+.theme-option-actions { display:flex; justify-content:flex-end; gap:5px; }
+.theme-option-actions button { padding:3px 7px; border:1px solid var(--border); border-radius:5px; background:var(--surface-subtle); color:var(--muted); font-size:9px; cursor:pointer; }
+.theme-option-actions button:hover { border-color:var(--accent); color:var(--text); }
