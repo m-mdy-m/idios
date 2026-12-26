@@ -75,11 +75,17 @@ func TestWindowsToastContentIsXMLQuoted(t *testing.T) {
 	plan, err := buildCommandPlan("windows", "Build <done> & safe", "Use 'quotes' & <tags>.", "", func(string) (string, error) {
 		return "powershell.exe", nil
 	})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	raw, err := base64.StdEncoding.DecodeString(plan.args[len(plan.args)-1])
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	units := make([]uint16, len(raw)/2)
-	for i := range units { units[i] = uint16(raw[i*2]) | uint16(raw[i*2+1])<<8 }
+	for i := range units {
+		units[i] = uint16(raw[i*2]) | uint16(raw[i*2+1])<<8
+	}
 	script := string(utf16.Decode(units))
 	if !strings.Contains(script, "Build &lt;done&gt; &amp; safe") || !strings.Contains(script, "Use &#39;quotes&#39; &amp; &lt;tags&gt;.") {
 		t.Fatalf("toast XML did not safely escape user content: %s", script)
