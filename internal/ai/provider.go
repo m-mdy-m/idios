@@ -539,7 +539,7 @@ func appendOpenRouterSources(content string, annotations []openAIAnnotation) str
 		sources = append(sources, "- ["+title+"]("+url+")")
 	}
 	if len(sources) == 0 { return content }
-	return strings.TrimRight(content, "\\n") + "\\n\\nSources\\n" + strings.Join(sources, "\\n")
+	return strings.TrimRight(content, "\n") + "\n\nSources\n" + strings.Join(sources, "\n")
 }
 
 func openAIProviderPayload(cfg ProviderConfig, input GenerateRequest, stream bool) (map[string]any, error) {
