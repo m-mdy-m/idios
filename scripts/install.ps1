@@ -91,7 +91,7 @@ try {
     $ToastHelper = Join-Path $TempDir 'register-toast.ps1'
     Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$Owner/$Repo/$($Release.tag_name)/packaging/windows/register-toast.ps1" -OutFile $ToastHelper
     $StartMenuLink = Join-Path $StartMenu 'IDIOS.lnk'
-    & (Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $ToastHelper -ShortcutPath $StartMenuLink -AppID 'IDIOS.Desktop' -DisplayName 'IDIOS' -IconPath (Join-Path $InstallDir 'idios.ico')
+    & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass -File $ToastHelper -ShortcutPath $StartMenuLink -AppID 'IDIOS.Desktop' -DisplayName 'IDIOS' -IconPath (Join-Path $InstallDir 'idios.ico')
     if ($LASTEXITCODE -ne 0) { throw 'Could not register the IDIOS Windows toast notification identity.' }
     Write-Host "Installed IDIOS $($Release.tag_name -replace '^v', '') to $InstallDir" -ForegroundColor Green
     Write-Host 'Desktop and Start Menu shortcuts created. Double-click IDIOS to open the native desktop workspace.'
