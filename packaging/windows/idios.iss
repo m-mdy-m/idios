@@ -67,7 +67,7 @@ Name: "{userprograms}\IDIOS\IDIOS"; Filename: "{sys}\wscript.exe"; Parameters: "
 Name: "{userprograms}\IDIOS\IDIOS CLI Help"; Filename: "{app}\idios.exe"; Parameters: "help"; Tasks: startmenu
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: \"-NoProfile -ExecutionPolicy Bypass -File \"\"\"{app}\register-toast.ps1\"\"\" -ShortcutPath \"\"\"{userprograms}\IDIOS\IDIOS.lnk\"\"\" -AppID IDIOS.Desktop -DisplayName IDIOS -IconPath \"\"\"{app}\idios.ico\"\"\"\"; Flags: runhidden waituntilterminated
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\register-toast.ps1"" -ShortcutPath ""{userprograms}\IDIOS\IDIOS.lnk"" -AppID IDIOS.Desktop -DisplayName IDIOS -IconPath ""{app}\idios.ico"""; Flags: runhidden waituntilterminated
 
 [Code]
 function NeedsAddPath(Param: string): Boolean;
