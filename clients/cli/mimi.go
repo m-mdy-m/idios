@@ -19,6 +19,7 @@ import (
 const mimiUsage = `Usage:
   idios mimi ask [--provider ID] [--model NAME] [--allow-cloud] DIR QUESTION...
 
+Options must appear before DIR.
 Mimi reads files inside DIR only (read-only; credential and hidden files are skipped).
 A local model is required unless --allow-cloud is given, which sends file contents to that provider.
 `
@@ -52,6 +53,16 @@ func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if flags.NArg() < 2 {
 		fmt.Fprint(stderr, mimiUsage)
 		return 2
+	}
+	// The standard flag package stops parsing at DIR. Reject option-looking
+	// arguments in the question rather than silently treating a misplaced flag
+	// (especially --allow-cloud) as ordinary prompt text.
+	for _, arg := range flags.Args()[1:] {
+		if strings.HasPrefix(arg, "-") {
+			fmt.Fprintf(stderr, "mimi: options must appear before DIR; unexpected option %q\\n", arg)
+			fmt.Fprint(stderr, mimiUsage)
+			return 2
+		}
 	}
 	answer, err := mimiAsk(ctx, opts, flags.Arg(0), strings.Join(flags.Args()[1:], " "), stderr)
 	if err != nil {
