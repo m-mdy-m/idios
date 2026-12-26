@@ -857,7 +857,7 @@ func TestRetryDesktopNotificationDeliveryEndpointRejectsUnknownNotification(t *t
 	}
 }
 
-func TestNativeDesktopNotificationEndpointDeliversAndReturnsStatus(t *testing.T) {
+func TestNativeDesktopNotificationEndpointQueuesBeforeBackgroundDelivery(t *testing.T) {
 	ctx := context.Background()
 	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "native-desktop-test.sqlite3"))
 	if err != nil {
@@ -868,23 +868,27 @@ func TestNativeDesktopNotificationEndpointDeliversAndReturnsStatus(t *testing.T)
 	s := New(application.New(store), Options{
 		Config: config.AppConfig{Server: config.ServerConfig{Host: "127.0.0.1", Port: 43170}},
 	})
-	calls := 0
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan struct{})
 	s.sendDesktopNotification = func(_ context.Context, title, body string) error {
-		calls++
-		if !strings.Contains(title, "IDIOS desktop notification test") {
-			t.Fatalf("native notification title = %q", title)
+		defer close(done)
+		if !strings.Contains(title, "IDIOS · IDIOS desktop notification test") {
+			t.Errorf("native notification title = %q", title)
 		}
 		if !strings.Contains(body, "native desktop notifications are working") {
-			t.Fatalf("native notification body = %q", body)
+			t.Errorf("native notification body = %q", body)
 		}
+		close(started)
+		<-release
 		return nil
 	}
 
 	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:43170/api/notifications/desktop/test", strings.NewReader("{}"))
 	response := httptest.NewRecorder()
 	s.routes().ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("POST native desktop test status = %d, want 200: %s", response.Code, response.Body.String())
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("POST native desktop test status = %d, want 202: %s", response.Code, response.Body.String())
 	}
 	var payload struct {
 		Notification domain.Notification `json:"notification"`
@@ -892,14 +896,27 @@ func TestNativeDesktopNotificationEndpointDeliversAndReturnsStatus(t *testing.T)
 	if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("decode native desktop test response: %v", err)
 	}
-	if payload.Notification.ID == "" || payload.Notification.DesktopDeliveryStatus != "delivered" {
-		t.Fatalf("native desktop test notification = %+v, want delivered", payload.Notification)
-	}
-	if calls != 1 {
-		t.Fatalf("native notification adapter calls = %d, want 1", calls)
+	if payload.Notification.ID == "" || payload.Notification.DesktopDeliveryStatus != "pending" {
+		t.Fatalf("native desktop test notification = %+v, want pending", payload.Notification)
 	}
 	items, err := store.ListNotifications(ctx, 10)
 	if err != nil || len(items) != 1 || items[0].ID != payload.Notification.ID {
 		t.Fatalf("durable test notification = %+v err=%v", items, err)
+	}
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background native notification delivery did not start")
+	}
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background native notification delivery did not finish")
+	}
+	items, err = store.ListNotifications(ctx, 10)
+	if err != nil || len(items) != 1 || items[0].DesktopDeliveryStatus != "delivered" {
+		t.Fatalf("background delivery result = %+v err=%v, want delivered", items, err)
 	}
 }
