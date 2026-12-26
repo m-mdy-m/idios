@@ -1215,10 +1215,9 @@ func normalizeReasoningForModel(req GenerateRequest, supportsReasoning, capabili
 		req.DisableThinking = supportsReasoning && capabilityKnown
 		return req
 	}
-	// Only suppress a reasoning request when the catalogue tells us the model
-	// is incompatible. Unknown model metadata is not proof of incompatibility:
-	// keep explicit legacy/user choices rather than breaking older integrations.
-	// Reasoning-capable Ollama models may enable hidden thinking by default.
+	// Explicit reasoning choices are preserved for capable or unknown models.
+	// For ordinary chat, suppress native thinking on known reasoning-capable models
+	// because Ollama may otherwise spend the visible output budget on hidden tokens.
 	// Unless the user explicitly selected a reasoning effort, disable that implicit
 	// mode so the ordinary chat token budget is spent on a visible answer.
 	if capabilityKnown && supportsReasoning && req.ReasoningEffort == "" {

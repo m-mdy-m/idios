@@ -282,6 +282,7 @@ export function AgentsPage() {
   const conversationsRef = useRef(conversations);
   const [panelAgentIDs, setPanelAgentIDs] = useState<string[]>([]);
   const [runMode, setRunMode] = useState<RunMode>('single');
+  const [reasoningEffort, setReasoningEffort] = useState<'off' | 'low' | 'medium' | 'high'>('off');
   const [scope, setScope] = useState<Scope>('workspace');
   const [context, setContext] = useState('');
   const [contextSources, setContextSources] = useState<ContextSource[]>([]);
@@ -579,6 +580,7 @@ export function AgentsPage() {
     return {
       ...route,
       task: 'chat',
+      ...(reasoningEffort === 'off' ? {} : { reasoning_effort: reasoningEffort }),
       messages: [
         { role: 'system' as const, content: system },
         ...history.slice(-24).map((item) => ({ role: item.role as 'user' | 'assistant', content: item.content })),
@@ -703,8 +705,8 @@ export function AgentsPage() {
             <details className="agents-context-disclosure"><summary><span><strong>Context & execution</strong><small>Choose the workspace sources and execution mode for this conversation.</small></span><ChevronRight size={16} /></summary><div className="agents-context-disclosure__body">
             <div className="agents-context-bar">
               <label><span>Working scope</span><select value={scope} onChange={(event) => { setScope(event.target.value as Scope); setContextSources([]); setSelectedContextIDs([]); }}><option value="workspace">Whole workspace</option><option value="books">Books & Shelf</option><option value="repositories">Repositories</option><option value="notes">Notes</option><option value="knowledge-graph">Knowledge graph</option><option value="projects">Projects</option></select></label>
-              <label><span>Execution</span><select value={runMode} onChange={(event) => setRunMode(event.target.value as RunMode)}><option value="single">Single agent</option><option value="panel">Parallel review panel</option></select></label>
-              <span className="agents-context-note"><ShieldCheck size={14} /> Read-only · explicit selection</span>
+              <label><span>Execution</span><select value={runMode} onChange={(event) => setRunMode(event.target.value as RunMode)}><option value="single">Single agent</option><option value="panel">Parallel review panel</option></select></label><label><span>Thinking</span><select value={reasoningEffort} onChange={(event) => setReasoningEffort(event.target.value as typeof reasoningEffort)}><option value="off">Off · faster answers</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+              <span className="agents-context-note"><ShieldCheck size={14} /> Workspace context only · no web/tool execution</span>
             </div>
             {runMode === 'panel' && <div className="agents-panel-roster"><div className="agents-panel-roster__heading"><Users size={15} /><strong>Parallel panel</strong><span>Select the agents that should independently answer this prompt.</span></div><div className="agents-panel-roster__choices">{enabledAgents.map((agent) => <label key={agent.id}><input type="checkbox" checked={panelAgentIDs.includes(agent.id)} onChange={() => togglePanelAgent(agent.id)} /><span>{agent.name}</span></label>)}</div></div>}
             <div className="agents-context-browser">

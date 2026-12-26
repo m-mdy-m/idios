@@ -6,7 +6,7 @@ import { READING_SKILLS } from '@/features/reading-skills';
 import { Badge, Button, Card, EmptyState, Field, LoadingState, PageHeading } from '@/design-system';
 import './AgentSettingsPage.css';
 function skillPrompt(ids: string[]): string {
-  return READING_SKILLS.filter((skill) => ids.includes(skill.id)).map((skill) => '## ' + skill.name + ' (' + skill.id + ')\\n' + skill.content).join('\\n\\n');
+  return READING_SKILLS.filter((skill) => ids.includes(skill.id)).map((skill) => '## ' + skill.name + ' (' + skill.id + ')\n' + skill.content).join('\n\n');
 }
 export function AgentSettingsPage() {
   const { agentID = '' } = useParams();

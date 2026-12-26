@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const root = new URL('../src/', import.meta.url);
-const [app, shell, page, api, aiSettings, runtime, storage, server, docs] = await Promise.all([
+const [app, shell, page, api, aiSettings, runtime, storage, server, docs, agentSettings] = await Promise.all([
   readFile(new URL('app/App.tsx', root), 'utf8'),
   readFile(new URL('app/layout/AppShell.tsx', root), 'utf8'),
   readFile(new URL('features/agents/AgentsPage.tsx', root), 'utf8'),
@@ -12,9 +12,15 @@ const [app, shell, page, api, aiSettings, runtime, storage, server, docs] = awai
   readFile(new URL('../../../internal/storage/sqlite/agents.go', import.meta.url), 'utf8'),
   readFile(new URL('../../../clients/server/ai_api.go', import.meta.url), 'utf8'),
   readFile(new URL('../../../docs/arch/agent-platform.md', import.meta.url), 'utf8'),
+  readFile(new URL('features/agents/AgentSettingsPage.tsx', root), 'utf8'),
 ]);
 assert.ok(app.includes("import { AgentsPage } from '@/features/agents'"), 'Agents route must import the feature public entry point');
 assert.ok(app.includes('path="agents" element={<AgentsPage />}'), 'global /agents route missing');
+assert.ok(app.includes('path="agents/:agentID/settings" element={<AgentSettingsPage />}'), 'dedicated agent settings route missing');
+assert.ok(!page.includes('agents-roster'), 'the Agents page must not render a left-side roster');
+assert.ok(page.includes('agents-context-disclosure') && page.includes('agents-capability-disclosure'), 'context and permissions must be collapsible');
+assert.ok(page.includes('reasoning_effort') && page.includes('Thinking'), 'chat must expose an explicit thinking control');
+assert.ok(agentSettings.includes('preferred_model') && agentSettings.includes('skill_ids') && agentSettings.includes('instructions'), 'dedicated agent settings page is incomplete');
 assert.ok(shell.includes("to: '/agents'") && shell.includes("'/agents'"), 'Agents navigation item missing');
 for (const method of ['aiAgents', 'saveAIAgent', 'deleteAIAgent', 'aiAgentMemories', 'createAIAgentMemory', 'updateAIAgentMemory', 'deleteAIAgentMemory', 'aiAgentConversations', 'saveAIAgentConversation', 'deleteAIAgentConversation', 'aiChatStream', 'aiStatus', 'aiConfig', 'dashboard', 'shelf', 'shelfReadme', 'shelfAnnotations', 'shelfBookNotes', 'shelfBookAsks', 'repositories', 'repositoryFiles', 'notes', 'graph', 'projects', 'projectIssues', 'projectRepositories', 'hubRepositories', 'hubTree', 'hubFile']) {
   assert.ok(api.includes(method), 'shared API method missing: ' + method);
@@ -46,4 +52,5 @@ for (const method of ['startAIAgentChatRun', 'aiAgentRuns', 'aiAgentRun', 'cance
   assert.ok(api.includes(method), 'persistent agent run API missing: ' + method);
 }
 assert.ok(runtime.includes('StartAgentRun') && runtime.includes('agent_run'), 'AI Runtime must validate and enqueue direct agent chat runs');
+assert.ok(runtime.includes('ordinary chat') && runtime.includes('user-facing answer'), 'reasoning defaults and empty model responses must be guarded');
 assert.ok(page.includes('api.startAIAgentChatRun') && page.includes('api.aiAgentRun') && page.includes('Recent runs'), 'Agents UI must use persistent task runs and show recent results');
