@@ -2,11 +2,9 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -116,31 +114,15 @@ func (m managerModel) Complete(ctx context.Context, messages []agent.Message) (s
 	return response.Content, err
 }
 
-// runtimeModel builds a model from the configured AI Runtime. It works on a private
-// copy of the runtime state so a running server's tasks are never rewritten.
+// runtimeModel reads the configured AI Runtime as an in-memory snapshot.
+// The read-only manager never writes migrations or task state back to the server's file.
 func runtimeModel(opts mimiOptions) (agent.Model, func(), error) {
-	temp, err := os.MkdirTemp("", "idios-mimi-")
+	statePath := filepath.Join(appconfig.ConfigDir(), "ai-runtime.json")
+	manager, err := ai.NewReadOnlyManager(statePath)
 	if err != nil {
 		return nil, nil, err
 	}
-	cleanup := func() { _ = os.RemoveAll(temp) }
-	statePath := filepath.Join(temp, "ai-runtime.json")
-	data, err := os.ReadFile(filepath.Join(appconfig.ConfigDir(), "ai-runtime.json"))
-	if err == nil {
-		err = os.WriteFile(statePath, data, 0o600)
-	} else if errors.Is(err, os.ErrNotExist) {
-		err = nil
-	}
-	if err != nil {
-		cleanup()
-		return nil, nil, err
-	}
-	manager, err := ai.NewManager(statePath)
-	if err != nil {
-		cleanup()
-		return nil, nil, err
-	}
-	done := func() { manager.Close(); cleanup() }
+	done := manager.Close
 	request := ai.GenerateRequest{ProviderID: opts.provider, Model: opts.model, Task: "chat", PrivacySensitive: !opts.allowCloud}
 	providerID, model, local, err := manager.ResolveRoute(request)
 	if err != nil {
