@@ -90,13 +90,21 @@ func TestRPCEnginePassesOnlyPrivateAndDistributionFilesystems(t *testing.T) {
 		!launch.Filesystem[1].ReadWrite || launch.Filesystem[1].ReadOnly {
 		t.Fatalf("unexpected filesystem grants: %+v", launch.Filesystem)
 	}
-	if launch.Filesystem[0].Path != runtime.DistributionRoot || launch.Filesystem[1].Path != spec.PrivateHome {
+	expectedDistribution, err := filepath.EvalSymlinks(runtime.DistributionRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectedPrivateHome, err := filepath.EvalSymlinks(spec.PrivateHome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if launch.Filesystem[0].Path != expectedDistribution || launch.Filesystem[1].Path != expectedPrivateHome {
 		t.Fatalf("unexpected filesystem roots: %+v", launch.Filesystem)
 	}
-	if launch.WorkingDirectory != spec.PrivateHome {
-		t.Fatalf("Nodecode working directory = %q, want private home %q", launch.WorkingDirectory, spec.PrivateHome)
+	if launch.WorkingDirectory != expectedPrivateHome {
+		t.Fatalf("Nodecode working directory = %q, want private home %q", launch.WorkingDirectory, expectedPrivateHome)
 	}
-	if launch.Environment["NODECODE_HOME"] != spec.PrivateHome || launch.Environment["HOME"] != spec.PrivateHome {
+	if launch.Environment["NODECODE_HOME"] != expectedPrivateHome || launch.Environment["HOME"] != expectedPrivateHome {
 		t.Fatalf("private Nodecode home missing from explicit environment: %+v", launch.Environment)
 	}
 	if launch.Environment["MIMI_WORKSPACE_GRANT_ID"] != spec.WorkspaceGrantID ||
