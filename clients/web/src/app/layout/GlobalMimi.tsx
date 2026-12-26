@@ -507,12 +507,13 @@ export function GlobalMimi() {
       if (showContextPicker) { setShowContextPicker(false); return; }
       if (memoryPanelOpen) { setMemoryPanelOpen(false); return; }
       if (runtimeSettingsOpen) { setRuntimeSettingsOpen(false); return; }
+      if (busy) streamAbortRef.current?.abort();
       setOpen(false);
       setExpanded(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [memoryPanelOpen, open, runtimeSettingsOpen, showContextPicker]);
+  }, [busy, memoryPanelOpen, open, runtimeSettingsOpen, showContextPicker]);
 
   // Move keyboard focus into the assistant when it opens and return it to the
   // launcher when it closes. Do not steal focus on the component's first mount.
