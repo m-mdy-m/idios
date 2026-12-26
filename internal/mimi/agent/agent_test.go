@@ -112,3 +112,51 @@ func TestRequireToolRejectsPlainTextBeforeInspection(t *testing.T) {
 		t.Fatal("plain-text response bypassed the required inspection step")
 	}
 }
+
+type cancelingModel struct {
+	cancel context.CancelFunc
+}
+
+func (m cancelingModel) Complete(context.Context, []Message) (string, error) {
+	m.cancel()
+	return `{"tool":"read","args":{"path":"README.md"}}`, nil
+}
+
+func TestRunDoesNotExecuteToolAfterCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	toolCalled := false
+	a := &Agent{
+		Model: cancelingModel{cancel: cancel},
+		Tools: []Tool{{Name: "read", Run: func(context.Context, map[string]string) (string, error) {
+			toolCalled = true
+			return "should not run", nil
+		}}},
+	}
+	if _, err := a.Run(ctx, "read the project", ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run error = %v, want context.Canceled", err)
+	}
+	if toolCalled {
+		t.Fatal("agent executed a tool after its context was canceled")
+	}
+}
+
+func TestToolOutputIsBoundedBeforeHistory(t *testing.T) {
+	model := &scripted{replies: []string{
+		`{"tool":"huge","args":{}}`,
+		`{"answer":"done"}`,
+	}}
+	a := &Agent{
+		Model: model,
+		Tools: []Tool{{Name: "huge", Run: func(context.Context, map[string]string) (string, error) {
+			return strings.Repeat("x", maxToolOutput+100), nil
+		}}},
+	}
+	if _, err := a.Run(context.Background(), "inspect", ""); err != nil {
+		t.Fatal(err)
+	}
+	last := model.seen[1][len(model.seen[1])-1].Content
+	if !strings.Contains(last, "[truncated]") || len(last) > maxToolOutput+100 {
+		t.Fatalf("tool output was not bounded in history: len=%d", len(last))
+	}
+}
