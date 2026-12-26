@@ -48,6 +48,12 @@ try {
     Assert-Condition (Test-Path $DesktopApp) 'installed package is missing idios-desktop.exe.'
     Assert-Condition (Test-Path $Launcher) 'installed package is missing launch-idios.vbs.'
     Assert-Condition (Test-Path $Icon) 'installed package is missing idios.ico.'
+    $StartMenuToastLink = Join-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'IDIOS') 'IDIOS.lnk'
+    Assert-Condition (Test-Path $StartMenuToastLink) 'installer did not create the Start Menu shortcut required for Windows toast notifications.'
+    $ToastHelper = Join-Path $InstallDir 'register-toast.ps1'
+    Assert-Condition (Test-Path $ToastHelper) 'installed package is missing the toast identity registration helper.'
+    $ToastIdentity = Get-ItemProperty -LiteralPath 'HKCU:\Software\Classes\AppUserModelId\IDIOS.Desktop' -ErrorAction SilentlyContinue
+    Assert-Condition ($null -ne $ToastIdentity -and $ToastIdentity.DisplayName -eq 'IDIOS') 'installer did not register the Windows toast AppUserModelID.'
 
     $DesktopLink = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'IDIOS.lnk'
     Assert-Condition (Test-Path $DesktopLink) 'installer did not create the IDIOS desktop shortcut.'
