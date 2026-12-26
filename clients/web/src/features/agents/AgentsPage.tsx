@@ -283,6 +283,8 @@ export function AgentsPage() {
   const [agentSearch, setAgentSearch] = useState('');
   const [agentGroup, setAgentGroup] = useState<'all' | 'built-in' | 'custom'>('all');
   const [agentStatusFilter, setAgentStatusFilter] = useState<'all' | 'enabled' | 'disabled'>('all');
+  const [bulkAgentIDs, setBulkAgentIDs] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [runMode, setRunMode] = useState<RunMode>('single');
   const [scope, setScope] = useState<Scope>('workspace');
   const [context, setContext] = useState('');
@@ -485,6 +487,21 @@ export function AgentsPage() {
   }
   function togglePanelAgent(id: string) {
     setPanelAgentIDs((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  }
+  function toggleBulkAgent(id: string) {
+    setBulkAgentIDs((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+  }
+  async function controlBulkAgents(action: 'start' | 'stop') {
+    const targets = agents.filter((agent) => bulkAgentIDs.includes(agent.id) && agent.enabled !== (action === 'start'));
+    if (!targets.length) return;
+    setBulkBusy(true); setError(''); setNotice('');
+    const results = await Promise.allSettled(targets.map((agent) => api.controlAIAgent(agent.id, action)));
+    const succeeded = results.flatMap((result, index) => result.status === 'fulfilled' ? [{ id: targets[index].id, enabled: result.value.agent.enabled }] : []);
+    if (succeeded.length) setAgents((current) => current.map((agent) => { const changed = succeeded.find((item) => item.id === agent.id); return changed ? { ...agent, enabled: changed.enabled } : agent; }));
+    const failed = results.length - succeeded.length;
+    setNotice(`${succeeded.length} agent(s) ${action === 'start' ? 'enabled' : 'disabled'}.${failed ? ` ${failed} failed; review individual agents.` : ''}`);
+    setBulkBusy(false);
+    if (!failed) setBulkAgentIDs([]);
   }
   function updateAgent(patch: Partial<AIAgent>) {
     if (!selectedAgent) return;
@@ -775,10 +792,12 @@ export function AgentsPage() {
             </select>
           </div>
         </div>
+        {bulkAgentIDs.length > 0 && <div className="agents-bulk-toolbar"><span>{bulkAgentIDs.length} selected</span><Button type="button" size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void controlBulkAgents('start')}><Play size={12}/> Enable</Button><Button type="button" size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void controlBulkAgents('stop')}><Square size={12}/> Disable</Button><Button type="button" size="sm" variant="ghost" onClick={() => setBulkAgentIDs([])}>Clear</Button></div>}
         <div className="agents-roster-list">
           {groupedAgents.map((group) => <section className="agents-roster-group" key={group.id}>
             <div className="agents-roster-group__heading"><strong>{group.label}</strong><span>{group.items.length}</span></div>
             {group.items.map((agent) => <div className={'agents-roster-row' + (agent.id === selectedAgentID ? ' is-selected' : '')} key={agent.id}>
+            <label className="agents-bulk-check" title="Select for bulk actions"><input type="checkbox" checked={bulkAgentIDs.includes(agent.id)} onChange={() => toggleBulkAgent(agent.id)} aria-label={'Select ' + agent.name + ' for bulk actions'} /></label>
             <button type="button" className="agents-roster-select" onClick={() => chooseAgent(agent.id)} aria-current={agent.id === selectedAgentID ? 'true' : undefined}>
               <span className="agents-avatar"><Bot size={16} /></span><span className="agents-roster-copy"><strong>{agent.name}</strong><small>{agent.role}</small></span><span className={'agents-state-dot' + (agent.enabled ? ' is-enabled' : '')} />
             </button>
