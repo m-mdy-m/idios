@@ -23,7 +23,7 @@ export function notificationSoundVolume(): number {
     const raw = localStorage.getItem(VOLUME_KEY);
     if (raw === null || raw.trim() === '') return 0.85;
     const stored = Number(raw);
-    return Number.isFinite(stored) ? Math.min(1, Math.max(0, stored)) : 0.55;
+    return Number.isFinite(stored) ? Math.min(1, Math.max(0, stored)) : 0.85;
   } catch { return 0.85; }
 }
 
