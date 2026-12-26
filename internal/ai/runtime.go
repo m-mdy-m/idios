@@ -1276,7 +1276,9 @@ func (m *Manager) generateWith(parent context.Context, cfg ProviderConfig, req G
 	supportsReasoning, capabilityKnown := m.modelReasoningCapability(cfg.ID, model)
 	req = normalizeReasoningForModel(req, supportsReasoning, capabilityKnown)
 	response, err := provider.Generate(ctx, req)
-	if err != nil { return GenerateResponse{}, err }
+	if err != nil {
+		return GenerateResponse{}, err
+	}
 	if strings.TrimSpace(response.Content) == "" {
 		return GenerateResponse{}, &Error{Code: "provider_request_failed", Message: "The model completed without a user-facing answer. It may have spent its output budget on hidden reasoning or returned tool calls that this runtime cannot execute. Reduce reasoning effort, disable thinking, or choose a text-generation model."}
 	}
@@ -1420,18 +1422,26 @@ func (m *Manager) Stream(ctx context.Context, req GenerateRequest, emit func(Str
 		StreamEvents(context.Context, GenerateRequest, func(ProviderStreamEvent) error) error
 	}); ok {
 		err = eventStreamer.StreamEvents(child, req, func(chunk ProviderStreamEvent) error {
-			if chunk.Type != "delta" && chunk.Type != "reasoning_summary" { return nil }
-			if chunk.Type == "delta" && strings.TrimSpace(chunk.Text) != "" { visibleAnswer = true }
+			if chunk.Type != "delta" && chunk.Type != "reasoning_summary" {
+				return nil
+			}
+			if chunk.Type == "delta" && strings.TrimSpace(chunk.Text) != "" {
+				visibleAnswer = true
+			}
 			return emit(StreamEvent{Type: chunk.Type, Text: chunk.Text, ProviderID: cfg.ID, Model: model})
 		})
 	} else {
 		// Third-party/custom adapters keep their original text-only contract.
 		err = provider.Stream(child, req, func(chunk string) error {
-			if strings.TrimSpace(chunk) != "" { visibleAnswer = true }
+			if strings.TrimSpace(chunk) != "" {
+				visibleAnswer = true
+			}
 			return emit(StreamEvent{Type: "delta", Text: chunk, ProviderID: cfg.ID, Model: model})
 		})
 	}
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	if !visibleAnswer {
 		return &Error{Code: "provider_request_failed", Message: "The model finished without producing a user-facing answer. Hidden reasoning and unexecuted tool calls are not displayed as a response."}
 	}
