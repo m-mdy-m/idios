@@ -1340,3 +1340,49 @@
   outline: 2px solid var(--accent-strong, currentColor);
   outline-offset: 3px;
 }
+
+
+/* Mimi's mark is a quiet monogram, not an emoji or a second app-sized mascot. */
+.global-mimi__launcher {
+  width: 54px;
+  min-width: 54px;
+  height: 54px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 17px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 94%, var(--accent));
+  box-shadow: 0 9px 28px rgb(0 0 0 / 24%), inset 0 1px rgb(255 255 255 / 5%);
+}
+.global-mimi__launcher:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--surface-raised);
+  filter: none;
+  box-shadow: 0 13px 32px rgb(0 0 0 / 28%);
+}
+.global-mimi__launcher-glyph {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: 30px;
+  font-weight: 720;
+  line-height: 1;
+  letter-spacing: -.105em;
+  transform: translate(-1px, -2px);
+}
+.global-mimi__avatar-glyph {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: 23px;
+  font-weight: 720;
+  line-height: 1;
+  letter-spacing: -.105em;
+  transform: translate(-1px, -2px);
+}
