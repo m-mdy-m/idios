@@ -30,6 +30,10 @@ The Workbench uses an explicit path entry plus a separate read-consent checkbox 
 
 No workspace writes, shell execution, Git mutations, network tools, or unrestricted filesystem access are granted by this milestone. The Workbench shows those capabilities as disabled rather than implying they work.
 
+## CLI agent
+
+`idios mimi ask` is a separate, Go-native, read-only tool loop (`internal/mimi/agent`). It exposes only `list`, `read` and `search` over the `os.Root` boundary above, copies and runs no Nodecode code, and grants no write, shell, Git or network tools. The Web Workbench does not use it yet. The statement above that agent execution is disabled applies to the Workbench.
+
 ## Nodecode core evaluation
 
 Candidate upstream: [nodecode-ai/nodecode](https://github.com/nodecode-ai/nodecode)

@@ -999,7 +999,7 @@ func (m *Manager) Generate(ctx context.Context, req GenerateRequest) (GenerateRe
 	if err == nil {
 		return response, nil
 	}
-	if req.PrivacySensitive {
+	if req.PrivacySensitive || req.NoFallback {
 		return GenerateResponse{}, err
 	}
 	fallbackAllowed := (runtimeCfg.Mode == ModeCloudFirst && runtimeCfg.AllowLocalFallback && !isConfigLocal(primary)) ||

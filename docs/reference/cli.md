@@ -31,6 +31,18 @@ idios project create --name "Learning project"
 idios project add-issue --project "Learning project" --issue Example#1
 ```
 
+## Mimi
+
+```sh
+idios mimi ask [--provider ID] [--model NAME] [--allow-cloud] DIR QUESTION...
+```
+
+Mimi lists, searches and reads files inside `DIR`, then answers. It cannot write files or run commands. Hidden files, common credential files, binary files and files over 1 MiB are refused.
+
+Options must come before `DIR`. The command uses the providers configured in Settings and does not change that configuration. A local provider is required unless `--allow-cloud` is given, which sends the question and the file contents Mimi reads to the selected provider. The request stays on that provider and does not fall back to another one. The policy chosen in Settings still applies.
+
+Every Ollama provider counts as local, including one on a remote host.
+
 ## Reference syntax
 
 - Issue: `Repository#number` (example `Example#1`).

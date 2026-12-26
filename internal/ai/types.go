@@ -124,6 +124,9 @@ type GenerateRequest struct {
 	// DisableThinking explicitly disables native Ollama thinking for capable models
 	// when the user chose Thinking Off. It is internal and is not part of the public API.
 	DisableThinking  bool            `json:"-"`
+	// NoFallback keeps a request on its selected provider, for callers that
+	// disclosed or checked that one route. It is internal, not part of the public API.
+	NoFallback       bool            `json:"-"`
 	PrivacySensitive bool            `json:"privacy_sensitive,omitempty"`
 	ResponseFormat   *ResponseFormat `json:"response_format,omitempty"`
 }
