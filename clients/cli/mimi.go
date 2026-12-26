@@ -27,7 +27,7 @@ type mimiOptions struct {
 	allowCloud      bool
 }
 
-// newMimiModel is replaced in tests.
+// newMimiModel is replaced in tests. Tests that replace this package-level seam must stay serialized.
 var newMimiModel = runtimeModel
 
 func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer) int {
