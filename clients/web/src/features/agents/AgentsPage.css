@@ -19,7 +19,7 @@
   background: var(--surface-subtle);
 }
 
-.agents-capability-disclosure > .agent-capability-panel {
+details.agents-capability-disclosure > .agent-capability-panel {
   margin: 14px;
 }
 
@@ -29,7 +29,7 @@
     padding: 13px 14px;
   }
 
-  .agents-capability-disclosure > .agent-capability-panel {
+  details.agents-capability-disclosure > .agent-capability-panel {
     margin: 9px;
   }
 }
