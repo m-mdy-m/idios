@@ -788,7 +788,6 @@ func TestLocalGitAPIUsesRealOfflineWorkingCopy(t *testing.T) {
 	}
 }
 
-
 func TestRetryDesktopNotificationDeliveryEndpointRequeuesFailedNotification(t *testing.T) {
 	ctx := context.Background()
 	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "notification-delivery-api.sqlite3"))
@@ -861,7 +860,9 @@ func TestRetryDesktopNotificationDeliveryEndpointRejectsUnknownNotification(t *t
 func TestNativeDesktopNotificationEndpointDeliversAndReturnsStatus(t *testing.T) {
 	ctx := context.Background()
 	store, err := sqlite.OpenStore(filepath.Join(t.TempDir(), "native-desktop-test.sqlite3"))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer store.Close()
 
 	s := New(application.New(store), Options{
