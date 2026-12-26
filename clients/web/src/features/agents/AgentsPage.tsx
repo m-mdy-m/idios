@@ -237,7 +237,7 @@ function skillPrompt(ids: string[]): string {
   return selected.map((skill) => '## ' + skill.name + ' (' + skill.id + ')\n' + skill.content).join('\n\n');
 }
 function routeForAgent(agent: AIAgent, config: AIRuntimeConfig | null, status: AIStatus | null): { provider_id?: string; model?: string } {
-  const route = agent.preferred_model || config?.default_model || status?.default_model || '';
+  const route = agent.preferred_model || config?.task_models?.chat || config?.default_model || status?.default_model || '';
   const separator = route.indexOf('/');
   return separator > 0 ? { provider_id: route.slice(0, separator), model: route.slice(separator + 1) } : {};
 }
