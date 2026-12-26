@@ -773,8 +773,9 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 	var filteredItems []domain.AgentCapabilityAuditEvent
 	if filteredResponse.Code != http.StatusOK ||
 		json.Unmarshal(filteredResponse.Body.Bytes(), &filteredItems) != nil ||
-		len(filteredItems) != 1 || filteredItems[0].Event != "approval.requested" ||
-		filteredItems[0].Decision != "pending" {
+		len(filteredItems) != 2 || filteredItems[0].Event != "approval.requested" ||
+		filteredItems[0].Decision != "pending" || filteredItems[1].Event != "approval.requested" ||
+		filteredItems[1].Decision != "pending" {
 		t.Fatalf("filtered capability audit response = %d %s", filteredResponse.Code, filteredResponse.Body.String())
 	}
 
