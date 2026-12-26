@@ -95,6 +95,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, factory A
 	case "version", "--version":
 		fmt.Fprintln(stdout, Version)
 		return 0
+	case "mimi":
+		return runMimi(ctx, args[1:], stdout, stderr)
 	case "protocol":
 		render.Value(stdout, map[string]any{
 			"protocol_version":       1,
