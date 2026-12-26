@@ -47,6 +47,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testingReminder, setTestingReminder] = useState(false);
+  const [testingDesktop, setTestingDesktop] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(() => notificationSoundEnabled());
   const [soundVolume, setSoundVolume] = useState(() => notificationSoundVolume());
   const [testingSound, setTestingSound] = useState(false);
@@ -232,6 +233,27 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
     }
   }
 
+  async function testNativeDesktopNotification() {
+    setTestingDesktop(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.testDesktopNotification();
+      const notification = result.notification;
+      if (notification.desktop_delivery_status === 'delivered') {
+        setNotice('Windows accepted the native toast notification. Check the notification banner and system sound.');
+      } else {
+        const detail = notification.desktop_delivery_error ? ` — ${notification.desktop_delivery_error}` : '';
+        setNotice(`Native desktop notification ${notification.desktop_delivery_status || 'did not complete'}${detail}. Check Windows notification settings and the IDIOS Start Menu registration.`);
+      }
+      window.dispatchEvent(new CustomEvent('idios:notifications-updated'));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not send the native desktop notification test.');
+    } finally {
+      setTestingDesktop(false);
+    }
+  }
+
   async function sendTestQuoteReminder() {
     setTestingReminder(true);
     setError('');
@@ -384,7 +406,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
               <input id="idios-notification-volume" type="range" min="0" max="1" step="0.05" value={soundVolume} onChange={(event) => { const next = Number(event.target.value); setSoundVolume(next); setNotificationSoundVolume(next); }} aria-label="Notification alert volume" />
               <small>A short, tuned chime with a quick attack. Adjust the volume to suit your speakers.</small>
             </div>
-            <div className="settings-reminder-actions settings-notification-actions"><Button type="button" variant="secondary" onClick={() => void testNotificationSound()} loading={testingSound}>{soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />} <Play size={13}/> Preview chime</Button><Button type="button" variant="secondary" onClick={() => void requestBrowserNotifications()} disabled={browserPermission === 'granted' || browserPermission === 'unsupported'}><BellRing size={14}/>{browserPermission === 'granted' ? 'Browser alerts enabled' : browserPermission === 'denied' ? 'Browser alerts blocked' : browserPermission === 'unsupported' ? 'Browser alerts unavailable' : 'Allow browser alerts'}</Button><span>{soundEnabled ? 'Sound enabled in this browser' : 'Sound muted'}</span></div>
+            <div className="settings-reminder-actions settings-notification-actions"><Button type="button" variant="secondary" onClick={() => void testNotificationSound()} loading={testingSound}>{soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} />} <Play size={13}/> Preview chime</Button><Button type="button" variant="secondary" onClick={() => void requestBrowserNotifications()} disabled={browserPermission === 'granted' || browserPermission === 'unsupported'}><BellRing size={14}/>{browserPermission === 'granted' ? 'Browser alerts enabled' : browserPermission === 'denied' ? 'Browser alerts blocked' : browserPermission === 'unsupported' ? 'Browser alerts unavailable' : 'Allow browser alerts'}</Button><Button type="button" variant="secondary" onClick={() => void testNativeDesktopNotification()} loading={testingDesktop}><BellRing size={14}/> Test desktop notification</Button><span>{soundEnabled ? 'Browser sound enabled' : 'Browser sound muted'}</span></div>
 
             <div className="settings-subsection-heading"><span className="settings-heading-icon"><Sparkles size={16} /></span><div><h3>Quote of the moment</h3><p>Random quote reminders are scheduled by the Go background service.</p></div></div>
             <ToggleSetting title="Enable random quote reminders" description="Save a quote to your IDIOS inbox at a random interval." checked={Boolean(reminder.enabled)} onChange={(value) => patchQuoteReminders({ enabled: value }, true)} />
