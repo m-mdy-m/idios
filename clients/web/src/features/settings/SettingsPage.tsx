@@ -354,7 +354,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
             </div>
             <p className="settings-muted-copy">The selected palette applies immediately. Save changes to keep it in your IDIOS configuration.</p>
             <section className="theme-builder" aria-labelledby="theme-builder-title">
-              <div className="theme-builder__heading"><div><h3 id="theme-builder-title">Create your own palette</h3><p>Build a personal color system and save it alongside the built-in themes.</p></div><Badge tone="neutral">{Object.keys(config.web.custom_themes ?? {}).length} custom</Badge></div>
+              <div className="theme-builder__heading"><div><h3 id="theme-builder-title">{editingThemeID ? `Edit ${config.web.custom_themes?.[editingThemeID]?.name ?? 'theme'}` : 'Create your own palette'}</h3><p>Build a personal color system and save it alongside the built-in themes.</p></div><Badge tone="neutral">{Object.keys(config.web.custom_themes ?? {}).length} custom</Badge></div>
               <div className="theme-builder__fields">
                 <Field label="Theme name"><input value={themeDraft.name} maxLength={32} onChange={(event) => setThemeDraft((current) => ({ ...current, name: event.target.value }))} placeholder="My Night" /></Field>
                 <Field label="Base mode"><select value={themeDraft.base} onChange={(event) => setThemeDraft((current) => ({ ...current, base: event.target.value as 'dark' | 'light' }))}><option value="dark">Dark</option><option value="light">Light</option></select></Field>
