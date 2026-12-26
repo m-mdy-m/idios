@@ -725,7 +725,7 @@ type updateReleaseResponse struct {
 // Built-in palettes are CSS presets; custom palettes are fully validated before config is persisted.
 func validateWebThemeConfig(web config.WebConfig) string {
 	builtins := map[string]struct{}{
-		"system": {}, "dark": {}, "light": {}, "midnight": {}, "forest": {}, "violet": {}, "rose": {}, "oled": {},
+		"system": {}, "dark": {}, "light": {}, "midnight": {}, "slate": {}, "forest": {}, "sand": {}, "violet": {}, "rose": {}, "oled": {},
 	}
 	for key, theme := range web.CustomThemes {
 		if !validCustomThemeKey(key) {
