@@ -484,7 +484,8 @@ func firstJSONInt(fields map[string]json.RawMessage, names ...string) int {
 
 func (p *openAIProvider) Generate(ctx context.Context, input GenerateRequest) (GenerateResponse, error) {
 	started := time.Now()
-	payload := openAIPayload(input, false)
+	payload, payloadErr := openAIProviderPayload(p.cfg, input, false)
+	if payloadErr != nil { return GenerateResponse{}, payloadErr }
 	_, data, err := requestJSON(ctx, p.client, http.MethodPost, endpoint(p.cfg.BaseURL, "chat/completions"), p.cfg.APIKey, payload)
 	if err != nil {
 		return GenerateResponse{}, err
@@ -493,7 +494,8 @@ func (p *openAIProvider) Generate(ctx context.Context, input GenerateRequest) (G
 		Model   string `json:"model"`
 		Choices []struct {
 			Message struct {
-				Content json.RawMessage `json:"content"`
+				Content     json.RawMessage `json:"content"`
+				Annotations []openAIAnnotation `json:"annotations"`
 			} `json:"message"`
 		} `json:"choices"`
 		Error any `json:"error"`
@@ -508,14 +510,46 @@ func (p *openAIProvider) Generate(ctx context.Context, input GenerateRequest) (G
 		return GenerateResponse{}, &Error{Code: "provider_request_failed", Message: "The AI provider returned no completion choices"}
 	}
 	content, err := decodeContent(parsed.Choices[0].Message.Content)
-	if err != nil {
-		return GenerateResponse{}, err
-	}
+	if err != nil { return GenerateResponse{}, err }
+	if input.WebSearch { content = appendOpenRouterSources(content, parsed.Choices[0].Message.Annotations) }
 	model := parsed.Model
 	if model == "" {
 		model = input.Model
 	}
 	return GenerateResponse{ProviderID: p.cfg.ID, Model: model, Content: content, DurationMS: time.Since(started).Milliseconds()}, nil
+}
+
+type openAIAnnotation struct {
+	Type string `json:"type"`
+	URLCitation struct {
+		URL string `json:"url"`
+		Title string `json:"title"`
+	} `json:"url_citation"`
+}
+
+func appendOpenRouterSources(content string, annotations []openAIAnnotation) string {
+	seen := make(map[string]bool)
+	var sources []string
+	for _, annotation := range annotations {
+		url := strings.TrimSpace(annotation.URLCitation.URL)
+		if annotation.Type != "url_citation" || url == "" || seen[url] { continue }
+		seen[url] = true
+		title := strings.TrimSpace(annotation.URLCitation.Title)
+		if title == "" { title = url }
+		sources = append(sources, "- ["+title+"]("+url+")")
+	}
+	if len(sources) == 0 { return content }
+	return strings.TrimRight(content, "\\n") + "\\n\\nSources\\n" + strings.Join(sources, "\\n")
+}
+
+func openAIProviderPayload(cfg ProviderConfig, input GenerateRequest, stream bool) (map[string]any, error) {
+	payload := openAIPayload(input, stream)
+	if !input.WebSearch { return payload, nil }
+	if cfg.Type != ProviderOpenRouter {
+		return nil, &Error{Code: "unsupported_capability", Message: "Web search is available only through an OpenRouter provider"}
+	}
+	payload["tools"] = []any{map[string]any{"type": "openrouter:web_search", "parameters": map[string]any{"engine": "auto", "max_total_results": 10}}}
+	return payload, nil
 }
 
 func openAIPayload(input GenerateRequest, stream bool) map[string]any {
@@ -579,7 +613,8 @@ func (p *openAIProvider) Stream(ctx context.Context, input GenerateRequest, emit
 // from the user-facing answer. Raw reasoning/thinking fields are deliberately
 // ignored because they may contain private chain-of-thought.
 func (p *openAIProvider) StreamEvents(ctx context.Context, input GenerateRequest, emit func(ProviderStreamEvent) error) error {
-	payload := openAIPayload(input, true)
+	payload, payloadErr := openAIProviderPayload(p.cfg, input, true)
+	if payloadErr != nil { return payloadErr }
 	encoded, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint(p.cfg.BaseURL, "chat/completions"), bytes.NewReader(encoded))
 	if err != nil {

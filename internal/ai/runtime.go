@@ -1234,6 +1234,9 @@ func (m *Manager) generateWith(parent context.Context, cfg ProviderConfig, req G
 	if err := m.checkProviderExecutionPolicy(cfg, req); err != nil {
 		return GenerateResponse{}, err
 	}
+	if req.WebSearch && cfg.Type != ProviderOpenRouter {
+		return GenerateResponse{}, &Error{Code: "unsupported_capability", Message: "Web search is available only through an enabled OpenRouter provider. Select an OpenRouter model or turn Web search off."}
+	}
 	provider, err := newProvider(cfg)
 	if err != nil {
 		return GenerateResponse{}, err
@@ -1357,6 +1360,9 @@ func (m *Manager) Stream(ctx context.Context, req GenerateRequest, emit func(Str
 	cfg, model, err := selectProvider(configs, runtimeCfg, req)
 	if err != nil {
 		return err
+	}
+	if req.WebSearch && cfg.Type != ProviderOpenRouter {
+		return &Error{Code: "unsupported_capability", Message: "Web search is available only through an enabled OpenRouter provider. Select an OpenRouter model or turn Web search off."}
 	}
 	currentConfig := m.RuntimeConfig()
 	if !isConfigLocal(cfg) && currentConfig.Mode == ModeOfflineOnly {
