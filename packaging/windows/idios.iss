@@ -53,6 +53,7 @@ Source: "..\..\README.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "launch-idios.vbs"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\clients\web\public\favicon.ico"; DestDir: "{app}"; DestName: "idios.ico"; Flags: ignoreversion
+Source: "register-toast.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 [Registry]
 ; Track whether this setup added the path, so uninstall does not remove a pre-existing user choice.
@@ -62,8 +63,11 @@ Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; Value
 
 [Icons]
 Name: "{userdesktop}\IDIOS"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\launch-idios.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\idios.ico"
-Name: "{userprograms}\IDIOS\IDIOS"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\launch-idios.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\idios.ico"; Tasks: startmenu
+Name: "{userprograms}\IDIOS\IDIOS"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\launch-idios.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\idios.ico"
 Name: "{userprograms}\IDIOS\IDIOS CLI Help"; Filename: "{app}\idios.exe"; Parameters: "help"; Tasks: startmenu
+
+[Run]
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: \"-NoProfile -ExecutionPolicy Bypass -File \"\"\"{app}\register-toast.ps1\"\"\" -ShortcutPath \"\"\"{userprograms}\IDIOS\IDIOS.lnk\"\"\" -AppID IDIOS.Desktop -DisplayName IDIOS -IconPath \"\"\"{app}\idios.ico\"\"\"\"; Flags: runhidden waituntilterminated
 
 [Code]
 function NeedsAddPath(Param: string): Boolean;
