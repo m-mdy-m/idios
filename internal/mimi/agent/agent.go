@@ -104,7 +104,13 @@ func (a *Agent) Run(ctx context.Context, task, reference string) (string, error)
 		case ok && strings.TrimSpace(parsed.Answer) != "":
 			return strings.TrimSpace(parsed.Answer), nil
 		case !ok && !strings.Contains(output, "{") && strings.TrimSpace(output) != "":
-			return strings.TrimSpace(output), nil
+			// A plain-text completion is a compatibility fallback for ordinary
+			// agents, but it must never bypass the read-before-answer requirement.
+			if a.RequireTool && !used {
+				feedback = "Inspect the files with a tool before answering."
+			} else {
+				return strings.TrimSpace(output), nil
+			}
 		default:
 			feedback = `Invalid reply. Send exactly one JSON object: {"tool": "...", "args": {...}} or {"answer": "..."}.`
 		}
