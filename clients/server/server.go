@@ -529,6 +529,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/profile", s.getProfile)
 	mux.HandleFunc("GET /api/pins", s.getPins)
 	mux.HandleFunc("GET /api/notifications", s.getNotifications)
+	mux.HandleFunc("POST /api/notifications/desktop/test", s.testDesktopNotification)
 	mux.HandleFunc("POST /api/notifications/read", s.markNotificationsRead)
 	mux.HandleFunc("POST /api/notifications/{ref}/desktop-delivery/retry", s.retryDesktopNotificationDelivery)
 	mux.HandleFunc("GET /api/activity", s.getActivity)
