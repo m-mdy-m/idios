@@ -747,10 +747,11 @@ export function GlobalMimi() {
         provider_id: route.provider_id,
         model: route.model,
         allow_cloud: allowCloud,
-        history: messages.slice(-6).map(({ role, content }) => ({ role, content })),
+        session_id: folder.sessionID,
       }, (streamEvent) => {
-        if (streamEvent.type === 'start' && streamEvent.notes) {
-          setNotesStatus((current) => ({ ...current, [assistantMessage.id]: streamEvent.notes! }));
+        if (streamEvent.type === 'start') {
+          folder.sessionStarted(streamEvent.session_id);
+          if (streamEvent.notes) setNotesStatus((current) => ({ ...current, [assistantMessage.id]: streamEvent.notes! }));
         } else if (streamEvent.type === 'tool') {
           setToolSteps((current) => ({ ...current, [assistantMessage.id]: [...(current[assistantMessage.id] ?? []), streamEvent] }));
         } else if (streamEvent.type === 'answer') {
@@ -865,6 +866,7 @@ export function GlobalMimi() {
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
     setMessages([]);
+    folder.newSession(); // the saved folder session stays until deleted
     setConversationCreatedAt(new Date().toISOString());
     setPersistenceNotice('');
     try {

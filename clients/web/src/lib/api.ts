@@ -190,11 +190,14 @@ export type MimiAgentRequest = {
   provider_id: string;
   model: string;
   allow_cloud: boolean;
-  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  /** Saved session to continue; empty starts a new one. */
+  session_id: string;
 };
 
+export type MimiSession = { id: string; title: string; updated_at: string };
+
 export type MimiAgentEvent =
-  | { type: 'start'; provider_id: string; model: string; local?: boolean; notes?: 'current' | 'stale' }
+  | { type: 'start'; provider_id: string; model: string; local?: boolean; notes?: 'current' | 'stale'; session_id: string }
   | { type: 'tool'; step: number; tool: string; target?: string; failed?: boolean }
   | { type: 'answer'; text: string }
   | { type: 'error'; code: string; message: string }
@@ -614,6 +617,8 @@ export const api = {
   saveAIAgent: (agent: AIAgent) => agent.id ? request<AIAgent>(`/api/ai/agents/${encodeURIComponent(agent.id)}`, json('PUT', agent)) : request<AIAgent>('/api/ai/agents', json('POST', agent)),
   deleteAIAgent: (id: string) => request<{ deleted: boolean }>(`/api/ai/agents/${encodeURIComponent(id)}`, json('DELETE')),
   mimiAgentStream: streamMimiAgent,
+  mimiSessions: () => request<MimiSession[]>('/api/mimi/sessions'),
+  deleteMimiSession: (id: string) => request<{ deleted: boolean }>(`/api/mimi/sessions/${encodeURIComponent(id)}`, json('DELETE')),
   mimiWorkspace: () => request<MimiWorkspaceState>('/api/mimi/workspace'),
   configureMimiWorkspace: (body: { path: string; name?: string; confirm_read: true }) => request<MimiWorkspaceState>('/api/mimi/workspace', json('POST', body)),
   revokeMimiWorkspace: () => request<{ revoked: boolean }>('/api/mimi/workspace', json('DELETE')),

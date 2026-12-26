@@ -43,7 +43,9 @@ type Event struct {
 	Step int
 	Tool string
 	Args map[string]string
-	Err  error
+	// Result is the full tool output; the model may see only the start of it.
+	Result string
+	Err    error
 }
 
 // Agent runs bounded tasks with a fixed tool set.
@@ -99,7 +101,7 @@ func (a *Agent) Run(ctx context.Context, task, reference string) (string, error)
 			args := stringArgs(parsed.Args)
 			result, toolErr := a.call(ctx, parsed.Tool, args)
 			if a.OnEvent != nil {
-				a.OnEvent(Event{Step: step, Tool: parsed.Tool, Args: args, Err: toolErr})
+				a.OnEvent(Event{Step: step, Tool: parsed.Tool, Args: args, Result: result, Err: toolErr})
 			}
 			if toolErr != nil {
 				feedback = "Tool error: " + toolErr.Error()

@@ -12,8 +12,10 @@ import (
 
 	"idios/internal/ai"
 	"idios/internal/config"
+	"idios/internal/domain"
 	"idios/internal/mimi/agent"
 	"idios/internal/mimi/knowledge"
+	mimisession "idios/internal/mimi/session"
 	"idios/internal/mimi/workspace"
 )
 
@@ -21,25 +23,21 @@ const (
 	mimiAgentTimeout     = 10 * time.Minute
 	mimiAgentStepSeconds = 120
 	maxMimiQuestionRunes = 12000
-	maxMimiHistoryTurns  = 6
-	maxMimiHistoryBytes  = 6000
+	maxMimiTitleRunes    = 72
+	maxMimiLogBytes      = 64 * 1024
 )
 
 var errMimiGrantChanged = errors.New("folder access was revoked or changed while Mimi was working")
 
-type mimiAgentTurn struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-}
-
 type mimiAgentRequest struct {
 	Question string `json:"question"`
 	// Root is the folder the user saw when sending. It must still be the granted one.
-	Root       string          `json:"root"`
-	ProviderID string          `json:"provider_id"`
-	Model      string          `json:"model"`
-	AllowCloud bool            `json:"allow_cloud"`
-	History    []mimiAgentTurn `json:"history"`
+	Root       string `json:"root"`
+	ProviderID string `json:"provider_id"`
+	Model      string `json:"model"`
+	AllowCloud bool   `json:"allow_cloud"`
+	// SessionID continues a saved session; empty starts a new one.
+	SessionID string `json:"session_id"`
 }
 
 type mimiAgentEvent struct {
@@ -55,6 +53,7 @@ type mimiAgentEvent struct {
 	Code       string `json:"code,omitempty"`
 	Message    string `json:"message,omitempty"`
 	Notes      string `json:"notes,omitempty"` // "current" or "stale" saved notes in use
+	SessionID  string `json:"session_id,omitempty"`
 }
 
 // grantedFiles rechecks the folder grant for every access, so a revoke or a
@@ -109,12 +108,17 @@ type mimiAgentModel struct {
 	manager *ai.Manager
 	request ai.GenerateRequest
 	files   grantedFiles
+	logErr  *error
 }
 
 // Complete sends nothing once the grant is gone: the history holds file contents.
 func (m mimiAgentModel) Complete(ctx context.Context, messages []agent.Message) (string, error) {
 	if err := m.files.check(); err != nil {
 		return "", err
+	}
+	// A run whose log cannot be written stops, so the log never has silent gaps.
+	if *m.logErr != nil {
+		return "", *m.logErr
 	}
 	request := m.request
 	for _, message := range messages {
@@ -170,10 +174,50 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	// Pin the checked route so later steps cannot move to another provider.
 	request.ProviderID, request.Model, request.NoFallback = providerID, model, true
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Mimi session storage is unavailable"})
+		return
+	}
+	var session domain.MimiSession
+	if input.SessionID != "" {
+		session, err = store.MimiSession(r.Context(), input.SessionID)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		if session.Directory != cfg.Root {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "this session belongs to another folder; start a new session"})
+			return
+		}
+	}
 	flusher, ok := responseFlusher(w)
 	if !ok {
 		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "Streaming is not supported by this HTTP response writer"})
 		return
+	}
+	if session.ID == "" {
+		session, err = store.CreateMimiSession(r.Context(), cfg.Root, mimiSessionTitle(question))
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+	}
+	turn, err := store.AppendMimiEntry(r.Context(), session.ID, domain.MimiEntryQuestion, 0, question)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	// The log must record how a run ended even after the client disconnects.
+	logContext := context.WithoutCancel(r.Context())
+	var logErr error
+	record := func(kind, content string) {
+		if len(content) > maxMimiLogBytes {
+			content = strings.ToValidUTF8(content[:maxMimiLogBytes], "") + "\n[truncated]"
+		}
+		if _, err := store.AppendMimiEntry(logContext, session.ID, kind, turn, content); err != nil && logErr == nil {
+			logErr = err
+		}
 	}
 	// The run is bounded by mimiAgentTimeout instead of the server write timeout.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
@@ -192,25 +236,60 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 	}
 	notes, fresh, notesStatus := s.mimiSavedNotes(files)
-	send(mimiAgentEvent{Type: "start", ProviderID: providerID, Model: model, Local: local, Notes: notesStatus})
+	send(mimiAgentEvent{Type: "start", ProviderID: providerID, Model: model, Local: local, Notes: notesStatus, SessionID: session.ID})
 
-	history := input.History
-	if !local {
-		// Earlier answers may quote files; cloud consent covers this question only.
-		history = nil
+	tools := agent.WorkspaceTools(files)
+	background := ""
+	// Earlier turns may quote files; cloud consent covers this question only, so
+	// a non-local model gets neither the session context nor recall.
+	if local {
+		load := func(ctx context.Context) ([]domain.MimiSessionEntry, error) {
+			if err := files.check(); err != nil {
+				return nil, err
+			}
+			return store.MimiEntries(ctx, session.ID)
+		}
+		entries, err := load(ctx)
+		if err != nil {
+			record(domain.MimiEntryError, "could not load the session")
+			send(mimiAgentEvent{Type: "error", Code: "session_unavailable", Message: "Mimi could not load this session."})
+			return
+		}
+		background = mimisession.Context(entries, turn)
+		// Recall also restores results dropped from context during this turn.
+		tools = append(tools, mimisession.Tool(turn, load))
 	}
 	runner := &agent.Agent{
-		Model: mimiAgentModel{manager: manager, request: request, files: files},
+		Model: mimiAgentModel{manager: manager, request: request, files: files, logErr: &logErr},
 		// Current notes may answer on their own; otherwise the files must be read.
-		Tools: agent.WorkspaceTools(files), RequireTool: !fresh,
+		Tools: tools, RequireTool: !fresh,
 		OnEvent: func(e agent.Event) {
-			send(mimiAgentEvent{Type: "tool", Step: e.Step, Tool: e.Tool, Target: e.Args["path"] + e.Args["query"], Failed: e.Err != nil})
+			target := e.Args["path"] + e.Args["query"]
+			content := e.Result
+			if e.Err != nil {
+				content = "failed: " + e.Err.Error()
+			}
+			if e.Tool == mimisession.RecallTool {
+				// Recalled text is already in the log; record only the call.
+				target, content = strings.TrimSpace(e.Args["turn"]+" "+e.Args["query"]), ""
+			}
+			record(domain.MimiEntryTool, strings.TrimSpace(e.Tool+" "+target+"\n"+content))
+			send(mimiAgentEvent{Type: "tool", Step: e.Step, Tool: e.Tool, Target: target, Failed: e.Err != nil})
 		},
 	}
-	reference := strings.TrimSpace(notes + "\n\n" + mimiHistoryReference(history))
-	answer, err := runner.Run(ctx, question, reference)
+	answer, err := runner.Run(ctx, question, strings.TrimSpace(notes+"\n\n"+background))
 	if err == nil {
 		err = files.check()
+	}
+	if err == nil {
+		record(domain.MimiEntryAnswer, answer)
+		err = logErr
+	} else {
+		reason := err.Error()
+		if r.Context().Err() != nil {
+			reason = "stopped by the user"
+		}
+		record(domain.MimiEntryError, reason)
 	}
 	switch {
 	case err == nil:
@@ -247,25 +326,45 @@ func (s *Server) mimiSavedNotes(files grantedFiles) (reference string, fresh boo
 	return note.Reference(nil), len(note.Sources) > 0, "current"
 }
 
-// mimiHistoryReference keeps the newest chat turns that fit, oldest first.
-func mimiHistoryReference(turns []mimiAgentTurn) string {
-	var kept []string
-	size := 0
-	for i := len(turns) - 1; i >= 0 && len(kept) < maxMimiHistoryTurns; i-- {
-		role := turns[i].Role
-		content := strings.TrimSpace(turns[i].Content)
-		if (role != "user" && role != "assistant") || content == "" {
-			continue
-		}
-		line := role + ": " + content
-		if size+len(line) > maxMimiHistoryBytes {
-			break
-		}
-		size += len(line)
-		kept = append([]string{line}, kept...)
+func mimiSessionTitle(question string) string {
+	title := []rune(strings.Join(strings.Fields(question), " "))
+	if len(title) > maxMimiTitleRunes {
+		title = append(title[:maxMimiTitleRunes-1], '…')
 	}
-	if len(kept) == 0 {
-		return ""
+	return string(title)
+}
+
+// listMimiSessions lists the saved sessions of the granted folder.
+func (s *Server) listMimiSessions(w http.ResponseWriter, r *http.Request) {
+	cfg := s.mimiWorkspaceConfig()
+	if !cfg.ReadEnabled || cfg.Root == "" {
+		workspaceRequestError(w, errMimiWorkspaceNotConfigured)
+		return
 	}
-	return "Earlier conversation:\n" + strings.Join(kept, "\n")
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Mimi session storage is unavailable"})
+		return
+	}
+	sessions, err := store.MimiSessions(r.Context(), cfg.Root)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sessions)
+}
+
+// deleteMimiSession forgets a session. It needs no grant: the user may remove
+// what was logged after revoking the folder.
+func (s *Server) deleteMimiSession(w http.ResponseWriter, r *http.Request) {
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Mimi session storage is unavailable"})
+		return
+	}
+	if err := store.DeleteMimiSession(r.Context(), r.PathValue("id")); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }

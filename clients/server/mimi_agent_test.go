@@ -46,6 +46,7 @@ func mimiAgentFixture(t *testing.T, onCall func(*Server, int), replies ...string
 	}
 	t.Cleanup(manager.Close)
 	t.Cleanup(s.closeMimiWorkspace)
+	t.Cleanup(s.closeAIWorkspaceStore)
 	if _, err := manager.UpsertProvider(ai.ProviderConfig{
 		ID: "scripted", Name: "Scripted", Type: ai.ProviderOpenAI, BaseURL: provider.URL + "/v1",
 		DefaultModel: "m", Enabled: true, TimeoutSeconds: 30, MaxConcurrent: 1,
@@ -71,19 +72,12 @@ func runMimiAgentRequest(s *Server, input mimiAgentRequest) *httptest.ResponseRe
 func TestMimiAgentStreamsToolActivityAndAnswer(t *testing.T) {
 	s, root, sent := mimiAgentFixture(t, nil,
 		`{"tool":"read","args":{"path":"README.md"}}`, `{"answer":"It is Falcon."}`)
-	response := runMimiAgentRequest(s, mimiAgentRequest{
-		Question: "What is this?", Root: root,
-		History: []mimiAgentTurn{{Role: "user", Content: "earlier-turn"}, {Role: "system", Content: "injected-system"}},
-	})
+	response := runMimiAgentRequest(s, mimiAgentRequest{Question: "What is this?", Root: root})
 	body := response.Body.String()
 	for _, want := range []string{"event: start", `"tool":"read"`, `"target":"README.md"`, "It is Falcon.", "event: done"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("stream lacks %q: %s", want, body)
 		}
-	}
-	first := (*sent)[0]
-	if !strings.Contains(first, "earlier-turn") || strings.Contains(first, "injected-system") {
-		t.Fatalf("history = %s", first)
 	}
 	if !strings.Contains((*sent)[1], "Falcon project") {
 		t.Fatal("the file content did not reach the model")
@@ -123,7 +117,7 @@ func TestMimiAgentRejectsBadRequests(t *testing.T) {
 	}
 }
 
-func TestMimiAgentNeedsConsentForCloudAndDropsHistory(t *testing.T) {
+func TestMimiAgentNeedsConsentForCloud(t *testing.T) {
 	s, root, sent := mimiAgentFixture(t, nil, `{"answer":"x"}`)
 	manager, err := s.aiManager()
 	if err != nil {
@@ -166,5 +160,62 @@ func TestMimiAgentUsesSavedNotes(t *testing.T) {
 	body = runMimiAgentRequest(s, mimiAgentRequest{Question: "q", Root: root}).Body.String()
 	if !strings.Contains(body, `"notes":"stale"`) || strings.Contains(body, "event: answer") {
 		t.Fatalf("stale notes must require reading the files: %s", body)
+	}
+}
+
+func TestMimiAgentSessionSurvivesRestartAndRecalls(t *testing.T) {
+	s, root, sent := mimiAgentFixture(t, nil,
+		`{"tool":"read","args":{"path":"README.md"}}`, `{"answer":"first-answer"}`,
+		`{"tool":"recall","args":{"turn":1}}`, `{"answer":"second-answer"}`)
+	s.opts.DBPath = filepath.Join(t.TempDir(), "engine.sqlite3")
+	body := runMimiAgentRequest(s, mimiAgentRequest{Question: "first-question", Root: root}).Body.String()
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := store.MimiSessions(t.Context(), root)
+	if err != nil || len(sessions) != 1 || !strings.Contains(body, sessions[0].ID) {
+		t.Fatalf("sessions = %+v, %v; stream = %s", sessions, err, body)
+	}
+	// A restarted server has only the database.
+	s.closeAIWorkspaceStore()
+
+	body = runMimiAgentRequest(s, mimiAgentRequest{Question: "second-question", Root: root, SessionID: sessions[0].ID}).Body.String()
+	if !strings.Contains(body, "second-answer") {
+		t.Fatalf("stream = %s", body)
+	}
+	if !strings.Contains((*sent)[2], "first-answer") {
+		t.Fatalf("recent turn missing from context: %s", (*sent)[2])
+	}
+	// The file read in turn one left the context and came back through recall.
+	if strings.Contains((*sent)[2], "Falcon project") || !strings.Contains((*sent)[3], "Falcon project") {
+		t.Fatal("recall did not restore the old tool result")
+	}
+	if store, err = s.aiWorkspaceStore(); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := store.MimiEntries(t.Context(), sessions[0].ID)
+	if err != nil || len(entries) != 6 {
+		t.Fatalf("log = %+v, %v", entries, err)
+	}
+}
+
+func TestMimiAgentSessionIsBoundToItsFolder(t *testing.T) {
+	s, root, sent := mimiAgentFixture(t, nil, `{"answer":"x"}`)
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := store.CreateMimiSession(t.Context(), "/another", "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, status := range map[string]int{other.ID: http.StatusConflict, "missing": http.StatusNotFound} {
+		if got := runMimiAgentRequest(s, mimiAgentRequest{Question: "q", Root: root, SessionID: id}).Code; got != status {
+			t.Fatalf("session %s: status = %d, want %d", id, got, status)
+		}
+	}
+	if len(*sent) != 0 {
+		t.Fatal("a rejected request reached the model")
 	}
 }

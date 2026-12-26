@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { RefreshCw, Unplug } from 'lucide-react';
+import { RefreshCw, Trash2, Unplug } from 'lucide-react';
 import type { MimiFolder } from './useMimiFolder';
 import styles from './MimiAgent.module.css';
 
@@ -22,7 +22,16 @@ export function MimiFolderBar({ folder, busy }: { folder: MimiFolder; busy: bool
         <button type="button" onClick={() => void folder.refresh()} disabled={folder.loading || busy} aria-label="Reload folder access" title="Reload"><RefreshCw size={12} /></button>
         <button type="button" onClick={() => void folder.revoke()} disabled={folder.loading} title="Revoke folder access"><Unplug size={12} /> Revoke</button>
       </div>
-      <p>Mimi can read this folder and cannot change it. Attachments, memory notes and skills are not used here.</p>
+      <div className={styles.row}>
+        <select aria-label="Session" value={folder.sessionID} disabled={busy || folder.loading} onChange={(event) => folder.setSessionID(event.target.value)}>
+          <option value="">New session</option>
+          {folder.sessions.map((session) => <option key={session.id} value={session.id}>{session.title}</option>)}
+        </select>
+        <button type="button" disabled={busy || folder.loading || !folder.sessionID} title="Delete this session and its log" onClick={() => {
+          if (window.confirm('Delete this session and its saved log?')) void folder.deleteSession(folder.sessionID);
+        }}><Trash2 size={12} /> Delete</button>
+      </div>
+      <p>Mimi can read this folder and cannot change it. Sessions keep what it read in the local database. Attachments, memory notes and skills are not used here.</p>
       <label className={styles.check}>
         <input type="checkbox" checked={folder.allowCloud} disabled={busy} onChange={(event) => folder.setAllowCloud(event.target.checked)} />
         <span>Allow a cloud model for the next question. File contents and saved notes will leave this computer. AI Runtime must be Cloud-first.</span>

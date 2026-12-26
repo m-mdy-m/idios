@@ -50,3 +50,14 @@
 .activity { margin-bottom: 6px; color: var(--muted); font-size: 10px; }
 .activity ol { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 .failed { color: var(--red); }
+
+.row select {
+  min-width: 0;
+  flex: 1;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--bg-elevated);
+  font: inherit;
+}
