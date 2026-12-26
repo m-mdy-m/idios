@@ -25,7 +25,8 @@ func Send(ctx context.Context, title, body string) error {
 }
 
 // SendWithAction carries a local follow-up URL for platform adapters that support click actions.
-// The Windows Toast currently remains informational; the durable IDIOS inbox remains actionable.
+// Windows Shell toasts are intentionally informational for now; actionURL is not activated there.
+// Open the corresponding durable IDIOS inbox entry to follow its action.
 func SendWithAction(ctx context.Context, title, body, actionURL string) error {
 	title = compact(title, 100)
 	body = compact(body, 400)
