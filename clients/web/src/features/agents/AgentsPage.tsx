@@ -280,6 +280,9 @@ export function AgentsPage() {
   const [conversationSyncAgentID, setConversationSyncAgentID] = useState('');
   const conversationsRef = useRef(conversations);
   const [panelAgentIDs, setPanelAgentIDs] = useState<string[]>([]);
+  const [agentSearch, setAgentSearch] = useState('');
+  const [agentGroup, setAgentGroup] = useState<'all' | 'built-in' | 'custom'>('all');
+  const [agentStatusFilter, setAgentStatusFilter] = useState<'all' | 'enabled' | 'disabled'>('all');
   const [runMode, setRunMode] = useState<RunMode>('single');
   const [scope, setScope] = useState<Scope>('workspace');
   const [context, setContext] = useState('');
@@ -455,6 +458,18 @@ export function AgentsPage() {
   const selectedPanelAgents = enabledAgents.filter((item) => panelAgentIDs.includes(item.id));
   const availableModels = Array.isArray(status?.models) ? status.models : [];
   const selectedSkills = Array.isArray(selectedAgent?.skill_ids) ? selectedAgent.skill_ids : [];
+  const filteredAgents = agents.filter((agent) => {
+    const query = agentSearch.trim().toLocaleLowerCase();
+    const matchesSearch = !query || [agent.name, agent.role, agent.description, agent.id].some((value) => String(value ?? '').toLocaleLowerCase().includes(query));
+    const matchesGroup = agentGroup === 'all' || (agentGroup === 'custom' ? agent.id.startsWith('custom-') : !agent.id.startsWith('custom-'));
+    const matchesStatus = agentStatusFilter === 'all' || (agentStatusFilter === 'enabled' ? agent.enabled : !agent.enabled);
+    return matchesSearch && matchesGroup && matchesStatus;
+  });
+  const groupedAgents = [
+    { id: 'built-in', label: 'Built-in agents', items: filteredAgents.filter((agent) => !agent.id.startsWith('custom-')) },
+    { id: 'custom', label: 'Your agents', items: filteredAgents.filter((agent) => agent.id.startsWith('custom-')) },
+  ].filter((group) => group.items.length > 0);
+
 
   function chooseAgent(id: string) {
     setSelectedAgentID(id);
@@ -750,14 +765,30 @@ export function AgentsPage() {
     <div className="agents-layout">
       <Card className="agents-roster">
         <div className="agents-panel-heading"><div><span className="eyebrow">YOUR AGENTS</span><h2>Roster</h2></div><Badge tone="neutral">{agents.length}</Badge></div>
+        <div className="agents-roster-toolbar">
+          <label className="agents-roster-search"><Search size={14} /><input type="search" value={agentSearch} onChange={(event) => setAgentSearch(event.target.value)} placeholder="Search agents…" aria-label="Search agents" /><kbd>{filteredAgents.length}</kbd></label>
+          <div className="agents-roster-filters">
+            <select aria-label="Agent category" value={agentGroup} onChange={(event) => setAgentGroup(event.target.value as typeof agentGroup)}>
+              <option value="all">All groups</option><option value="built-in">Built-in</option><option value="custom">Custom</option>
+            </select>
+            <select aria-label="Agent status" value={agentStatusFilter} onChange={(event) => setAgentStatusFilter(event.target.value as typeof agentStatusFilter)}>
+              <option value="all">All states</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option>
+            </select>
+          </div>
+        </div>
         <div className="agents-roster-list">
-          {agents.map((agent) => <div className={'agents-roster-row' + (agent.id === selectedAgentID ? ' is-selected' : '')} key={agent.id}>
+          {groupedAgents.map((group) => <section className="agents-roster-group" key={group.id}>
+            <div className="agents-roster-group__heading"><strong>{group.label}</strong><span>{group.items.length}</span></div>
+            {group.items.map((agent) => <div className={'agents-roster-row' + (agent.id === selectedAgentID ? ' is-selected' : '')} key={agent.id}>
             <button type="button" className="agents-roster-select" onClick={() => chooseAgent(agent.id)} aria-current={agent.id === selectedAgentID ? 'true' : undefined}>
               <span className="agents-avatar"><Bot size={16} /></span><span className="agents-roster-copy"><strong>{agent.name}</strong><small>{agent.role}</small></span><span className={'agents-state-dot' + (agent.enabled ? ' is-enabled' : '')} />
             </button>
             <label className="agents-panel-check" title="Include in parallel panel"><input type="checkbox" checked={panelAgentIDs.includes(agent.id)} disabled={!agent.enabled} onChange={() => togglePanelAgent(agent.id)} aria-label={'Include ' + agent.name + ' in panel'} /></label>
           </div>)}
+            })}
+          </section>)}
           {!agents.length && <EmptyState title="No agents configured" body="Create an agent or open AI Runtime settings to configure providers and models." />}
+          {agents.length > 0 && filteredAgents.length === 0 && <EmptyState title="No matching agents" body="Try another name, role, group, or status filter." />}
         </div>
         <div className="agents-roster-foot"><span><span className="agents-state-dot is-enabled" /> Enabled</span><span><span className="agents-state-dot" /> Disabled</span></div>
         <a className="agents-settings-link" href="/settings/ai">Provider, model, and workflow settings <ChevronRight size={14} /></a>
