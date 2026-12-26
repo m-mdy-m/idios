@@ -67,6 +67,34 @@ func TestAgentCapabilityBrokerDefaultsToDenyAndAuditsEveryCheck(t *testing.T) {
 	}
 }
 
+func TestAgentCapabilityAuditRedactsMalformedURLsAndQuotedJSONSecretsAtRest(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(filepath.Join(t.TempDir(), "agent-capability-redaction.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	_, err = store.CreateAIAgentCapabilityApproval(ctx, domain.AgentCapabilityApproval{
+		AgentID: "agent-redaction", Capability: domain.AgentCapabilityNetworkRequest,
+		Resource: "https://[::1",
+		Reason: `Operator payload {"client_secret":"json-secret"} token=plain-secret`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := store.ListAIAgentCapabilityAudit(ctx, "agent-redaction", 10)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("audit entries = %+v err=%v", items, err)
+	}
+	if items[0].Resource != "[REDACTED_URL]" ||
+		strings.Contains(items[0].Reason, "json-secret") ||
+		strings.Contains(items[0].Reason, "plain-secret") ||
+		!strings.Contains(items[0].Reason, "[REDACTED]") {
+		t.Fatalf("malformed URL or quoted JSON secret was persisted: %+v", items[0])
+	}
+}
+
 func TestAgentCapabilityApprovalCreatesExactGrantAndCanBeRevoked(t *testing.T) {
 	ctx := context.Background()
 	store, err := OpenStore(filepath.Join(t.TempDir(), "agent-capability-approval.sqlite3"))
