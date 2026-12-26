@@ -14,7 +14,7 @@ const [app, shell, page, api, aiSettings, runtime, storage, server, docs, agentS
   readFile(new URL('../../../docs/arch/agent-platform.md', import.meta.url), 'utf8'),
   readFile(new URL('features/agents/AgentSettingsPage.tsx', root), 'utf8'),
 ]);
-assert.ok(app.includes("import { AgentsPage } from '@/features/agents'"), 'Agents route must import the feature public entry point');
+assert.ok(app.includes("import { AgentsPage, AgentSettingsPage } from '@/features/agents'"), 'Agents routes must import the feature public entry point');
 assert.ok(app.includes('path="agents" element={<AgentsPage />}'), 'global /agents route missing');
 assert.ok(app.includes('path="agents/:agentID/settings" element={<AgentSettingsPage />}'), 'dedicated agent settings route missing');
 assert.ok(!page.includes('agents-roster'), 'the Agents page must not render a left-side roster');
