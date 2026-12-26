@@ -41,16 +41,26 @@ func (s *Server) testDesktopNotification(w http.ResponseWriter, r *http.Request)
 		writeError(w, err)
 		return
 	}
+	items, err := s.app.ListNotifications(ctx, 100)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	for _, current := range items {
+		if current.ID == item.ID {
+			item = current
+			break
+		}
+	}
 
 	// Never hold the HTTP request open while spawning an operating-system notification
 	// process. The durable delivery queue records success/failure for the inbox to display.
+	writeJSON(w, http.StatusAccepted, map[string]any{"notification": item})
 	go func() {
 		deliveryCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		s.deliverPendingNativeNotificationsAt(deliveryCtx, time.Now().UTC())
 	}()
-
-	writeJSON(w, http.StatusAccepted, map[string]any{"notification": item})
 }
 
 func (s *Server) markNotificationsRead(w http.ResponseWriter, r *http.Request) {
