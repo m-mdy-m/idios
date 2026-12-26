@@ -31,7 +31,7 @@ var (
 func redactCapabilityAuditURL(value string) string {
 	parsed, err := url.Parse(value)
 	if err != nil {
-		return value
+		return "[REDACTED_URL]"
 	}
 	parsed.User = nil
 	parsed.RawQuery = ""
@@ -384,10 +384,15 @@ func (s *Server) exportAIAgentCapabilityAudit(w http.ResponseWriter, r *http.Req
 			}
 		}
 		writer.Flush()
+		if err := writer.Error(); err != nil {
+			return
+		}
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="agent-capability-audit.json"`)
-	_ = json.NewEncoder(w).Encode(items)
+	if err := json.NewEncoder(w).Encode(items); err != nil {
+		return
+	}
 }
