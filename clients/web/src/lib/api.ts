@@ -239,6 +239,7 @@ export type AgentCapabilityApproval = {
   capability: string;
   resource: string;
   reason?: string;
+  grant_ttl_seconds: number;
   status: 'pending' | 'approved' | 'denied' | string;
   created_at: string;
   decided_at?: string;
@@ -528,8 +529,8 @@ export const api = {
   aiTaskEvents: (id: string) => request<AIAgentTaskEvent[]>(`/api/ai/tasks/${encodeURIComponent(id)}/events`),
   aiAgentCapabilities: (id: string) => request<{ available: string[]; grants: AgentCapabilityGrant[]; default_policy: string; execution_note: string }>(`/api/ai/agents/${encodeURIComponent(id)}/capabilities`),
   aiAgentCapabilityApprovals: (id: string, status = '') => request<AgentCapabilityApproval[]>(`/api/ai/agents/${encodeURIComponent(id)}/capability-approvals${status ? `?status=${encodeURIComponent(status)}` : ''}`),
-  requestAIAgentCapability: (id: string, capability: string, resource: string, reason: string) =>
-    request<AgentCapabilityApproval>(`/api/ai/agents/${encodeURIComponent(id)}/capability-approvals`, json('POST', { capability, resource, reason })),
+  requestAIAgentCapability: (id: string, capability: string, resource: string, reason: string, expiresInSeconds = 86400) =>
+    request<AgentCapabilityApproval>(`/api/ai/agents/${encodeURIComponent(id)}/capability-approvals`, json('POST', { capability, resource, reason, expires_in_seconds: expiresInSeconds })),
   approveAIAgentCapability: (agentID: string, approvalID: string) =>
     request<AgentCapabilityApproval>(`/api/ai/agents/${encodeURIComponent(agentID)}/capability-approvals/${encodeURIComponent(approvalID)}/approve`, json('POST', { confirmed: true })),
   denyAIAgentCapability: (agentID: string, approvalID: string) =>
@@ -538,7 +539,18 @@ export const api = {
     request<{ allowed: boolean; reason: string; grant_id?: string; audit_id: string }>(`/api/ai/agents/${encodeURIComponent(agentID)}/capabilities/check`, json('POST', { capability, resource })),
   revokeAIAgentCapability: (agentID: string, grantID: string) =>
     request<{ status: string }>(`/api/ai/agents/${encodeURIComponent(agentID)}/capabilities/${encodeURIComponent(grantID)}`, { method: 'DELETE' }),
-  aiAgentCapabilityAudit: (id: string, limit = 100) => request<AgentCapabilityAuditEvent[]>(`/api/ai/agents/${encodeURIComponent(id)}/capability-audit?limit=${limit}`),
+  aiAgentCapabilityAudit: (id: string, limit = 100, filters: { event?: string; decision?: string } = {}) => {
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (filters.event) query.set('event', filters.event);
+    if (filters.decision) query.set('decision', filters.decision);
+    return request<AgentCapabilityAuditEvent[]>(`/api/ai/agents/${encodeURIComponent(id)}/capability-audit?${query.toString()}`);
+  },
+  aiAgentCapabilityAuditExportURL: (id: string, format: 'json' | 'csv' = 'json', filters: { event?: string; decision?: string } = {}) => {
+    const query = new URLSearchParams({ format });
+    if (filters.event) query.set('event', filters.event);
+    if (filters.decision) query.set('decision', filters.decision);
+    return `/api/ai/agents/${encodeURIComponent(id)}/capability-audit/export?${query.toString()}`;
+  },
   saveAIAgent: (agent: AIAgent) => agent.id ? request<AIAgent>(`/api/ai/agents/${encodeURIComponent(agent.id)}`, json('PUT', agent)) : request<AIAgent>('/api/ai/agents', json('POST', agent)),
   deleteAIAgent: (id: string) => request<{ deleted: boolean }>(`/api/ai/agents/${encodeURIComponent(id)}`, json('DELETE')),
   mimiWorkspace: () => request<MimiWorkspaceState>('/api/mimi/workspace'),

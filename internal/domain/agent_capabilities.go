@@ -3,6 +3,11 @@ package domain
 import "time"
 
 const (
+	// Capability grants default to one day and may not exceed thirty days.
+	DefaultAgentCapabilityGrantTTLSeconds int64 = 24 * 60 * 60
+	MinAgentCapabilityGrantTTLSeconds     int64 = 60
+	MaxAgentCapabilityGrantTTLSeconds     int64 = 30 * 24 * 60 * 60
+
 	AgentCapabilityWorkspaceRead     = "workspace.read"
 	AgentCapabilityFilesystemRead    = "filesystem.read"
 	AgentCapabilityFilesystemWrite   = "filesystem.write"
@@ -49,15 +54,16 @@ type AgentCapabilityGrant struct {
 }
 
 type AgentCapabilityApproval struct {
-	ID         string     `json:"id"`
-	AgentID    string     `json:"agent_id"`
-	Capability string     `json:"capability"`
-	Resource   string     `json:"resource"`
-	Reason     string     `json:"reason,omitempty"`
-	Status     string     `json:"status"`
-	CreatedAt  time.Time  `json:"created_at"`
-	DecidedAt  *time.Time `json:"decided_at,omitempty"`
-	DecidedBy  string     `json:"decided_by,omitempty"`
+	ID              string     `json:"id"`
+	AgentID         string     `json:"agent_id"`
+	Capability      string     `json:"capability"`
+	Resource        string     `json:"resource"`
+	Reason          string     `json:"reason,omitempty"`
+	GrantTTLSeconds int64      `json:"grant_ttl_seconds"`
+	Status          string     `json:"status"`
+	CreatedAt       time.Time  `json:"created_at"`
+	DecidedAt       *time.Time `json:"decided_at,omitempty"`
+	DecidedBy       string     `json:"decided_by,omitempty"`
 }
 
 type AgentCapabilityAuditEvent struct {

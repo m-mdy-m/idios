@@ -3,12 +3,47 @@ package sqlite
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"idios/internal/domain"
 )
+
+var (
+	capabilityAuditSecretPattern = regexp.MustCompile(`(?i)(["']?)(authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|password|secret)(["']?)([[:space:]]*[:=][[:space:]]*)("[^"]*"|'[^']*'|[^[:space:]&,;}]+)`)
+	capabilityAuditBearerPattern = regexp.MustCompile(`(?i)Bearer[[:space:]]+[A-Za-z0-9._~+/-]+=*`)
+	capabilityAuditURLPattern    = regexp.MustCompile(`(?i)https?://[^[:space:]"'<>]+`)
+)
+
+func redactCapabilityAuditURL(value string) string {
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return "[REDACTED_URL]"
+	}
+	parsed.User = nil
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return parsed.String()
+}
+
+func redactCapabilityAuditText(value string) string {
+	value = capabilityAuditURLPattern.ReplaceAllStringFunc(value, redactCapabilityAuditURL)
+	value = capabilityAuditSecretPattern.ReplaceAllString(value, `$1$2$3$4[REDACTED]`)
+	return capabilityAuditBearerPattern.ReplaceAllString(value, "Bearer [REDACTED]")
+}
+
+func redactCapabilityAuditResource(value string) string {
+	value = strings.TrimSpace(value)
+	if strings.Contains(value, "://") {
+		value = redactCapabilityAuditURL(value)
+	} else if index := strings.IndexAny(value, "?#"); index >= 0 {
+		value = value[:index]
+	}
+	return redactCapabilityAuditText(value)
+}
 
 const (
 	maxCapabilityAgentID      = 128
@@ -31,15 +66,16 @@ func capabilityGrantFrom(row Row) domain.AgentCapabilityGrant {
 
 func capabilityApprovalFrom(row Row) domain.AgentCapabilityApproval {
 	return domain.AgentCapabilityApproval{
-		ID:         str(row, "id"),
-		AgentID:    str(row, "agent_id"),
-		Capability: str(row, "capability"),
-		Resource:   str(row, "resource"),
-		Reason:     str(row, "reason"),
-		Status:     str(row, "status"),
-		CreatedAt:  parseTime(row["created_at"]),
-		DecidedAt:  ptrTime(row["decided_at"]),
-		DecidedBy:  str(row, "decided_by"),
+		ID:              str(row, "id"),
+		AgentID:         str(row, "agent_id"),
+		Capability:      str(row, "capability"),
+		Resource:        str(row, "resource"),
+		Reason:          str(row, "reason"),
+		GrantTTLSeconds: i64(row["grant_ttl_seconds"]),
+		Status:          str(row, "status"),
+		CreatedAt:       parseTime(row["created_at"]),
+		DecidedAt:       ptrTime(row["decided_at"]),
+		DecidedBy:       str(row, "decided_by"),
 	}
 }
 
@@ -79,6 +115,8 @@ func validateAgentCapabilityRequest(agentID, capability, resource string, requir
 }
 
 func appendAIAgentCapabilityAudit(ctx context.Context, p provider, agentID, capability, resource, event, decision, reason string, at time.Time) error {
+	resource = redactCapabilityAuditResource(resource)
+	reason = redactCapabilityAuditText(reason)
 	_, err := p.changes(ctx, `INSERT INTO ai_agent_capability_audit
 		(id,agent_id,capability,resource,event,decision,reason,created_at)
 		VALUES(?,?,?,?,?,?,?,?)`,
@@ -90,7 +128,7 @@ func (s *Store) CreateAIAgentCapabilityApproval(ctx context.Context, item domain
 	item.AgentID = strings.TrimSpace(item.AgentID)
 	item.Capability = strings.TrimSpace(item.Capability)
 	item.Resource = strings.TrimSpace(item.Resource)
-	item.Reason = strings.TrimSpace(item.Reason)
+	item.Reason = redactCapabilityAuditText(strings.TrimSpace(item.Reason))
 	if err := validateAgentCapabilityRequest(item.AgentID, item.Capability, item.Resource, true); err != nil {
 		return domain.AgentCapabilityApproval{}, err
 	}
@@ -101,13 +139,23 @@ func (s *Store) CreateAIAgentCapabilityApproval(ctx context.Context, item domain
 		item.CreatedAt = domain.Now()
 	}
 	item.CreatedAt = item.CreatedAt.UTC()
+	if item.GrantTTLSeconds == 0 {
+		item.GrantTTLSeconds = domain.DefaultAgentCapabilityGrantTTLSeconds
+	}
+	if item.GrantTTLSeconds < domain.MinAgentCapabilityGrantTTLSeconds ||
+		item.GrantTTLSeconds > domain.MaxAgentCapabilityGrantTTLSeconds {
+		return domain.AgentCapabilityApproval{}, fmt.Errorf(
+			"%w: capability grant lifetime must be between %d seconds and %d seconds",
+			domain.ErrInvalid, domain.MinAgentCapabilityGrantTTLSeconds, domain.MaxAgentCapabilityGrantTTLSeconds,
+		)
+	}
 	item.Status = "pending"
 	if item.ID == "" {
 		item.ID = domain.NewID()
 	}
 
 	err := s.run(ctx, func(p provider) error {
-		existing, ok, err := p.row(ctx, `SELECT id,agent_id,capability,resource,reason,status,created_at,decided_at,decided_by
+		existing, ok, err := p.row(ctx, `SELECT id,agent_id,capability,resource,reason,grant_ttl_seconds,status,created_at,decided_at,decided_by
 			FROM ai_agent_capability_approvals
 			WHERE agent_id=? AND capability=? AND resource=? AND status='pending'`,
 			item.AgentID, item.Capability, item.Resource)
@@ -119,9 +167,9 @@ func (s *Store) CreateAIAgentCapabilityApproval(ctx context.Context, item domain
 			return nil
 		}
 		if _, err := p.changes(ctx, `INSERT INTO ai_agent_capability_approvals
-			(id,agent_id,capability,resource,reason,status,created_at)
-			VALUES(?,?,?,?,?,'pending',?)`,
-			item.ID, item.AgentID, item.Capability, item.Resource, item.Reason, timeText(item.CreatedAt)); err != nil {
+			(id,agent_id,capability,resource,reason,grant_ttl_seconds,status,created_at)
+			VALUES(?,?,?,?,?,?, 'pending',?)`,
+			item.ID, item.AgentID, item.Capability, item.Resource, item.Reason, item.GrantTTLSeconds, timeText(item.CreatedAt)); err != nil {
 			return err
 		}
 		return appendAIAgentCapabilityAudit(ctx, p, item.AgentID, item.Capability, item.Resource,
@@ -134,7 +182,7 @@ func (s *Store) ListAIAgentCapabilityApprovals(ctx context.Context, agentID, sta
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	query := `SELECT id,agent_id,capability,resource,reason,status,created_at,decided_at,decided_by
+	query := `SELECT id,agent_id,capability,resource,reason,grant_ttl_seconds,status,created_at,decided_at,decided_by
 		FROM ai_agent_capability_approvals WHERE 1=1`
 	args := make([]any, 0, 3)
 	if agentID = strings.TrimSpace(agentID); agentID != "" {
@@ -175,7 +223,7 @@ func (s *Store) DecideAIAgentCapabilityApproval(ctx context.Context, agentID, id
 
 	var item domain.AgentCapabilityApproval
 	err := s.run(ctx, func(p provider) error {
-		row, ok, err := p.row(ctx, `SELECT id,agent_id,capability,resource,reason,status,created_at,decided_at,decided_by
+		row, ok, err := p.row(ctx, `SELECT id,agent_id,capability,resource,reason,grant_ttl_seconds,status,created_at,decided_at,decided_by
 			FROM ai_agent_capability_approvals WHERE id=? AND agent_id=?`, id, agentID)
 		if err != nil {
 			return err
@@ -204,13 +252,18 @@ func (s *Store) DecideAIAgentCapabilityApproval(ctx context.Context, agentID, id
 
 		if approve {
 			grantID := domain.NewID()
+			grantTTLSeconds := item.GrantTTLSeconds
+			if grantTTLSeconds == 0 {
+				grantTTLSeconds = domain.DefaultAgentCapabilityGrantTTLSeconds
+			}
+			grantExpiresAt := now.Add(time.Duration(grantTTLSeconds) * time.Second)
 			_, err := p.changes(ctx, `INSERT INTO ai_agent_capability_grants
 				(id,agent_id,capability,resource,granted_by,granted_at,expires_at,revoked_at)
-				VALUES(?,?,?,?,?,?,NULL,NULL)
+				VALUES(?,?,?,?,?,?,?,NULL)
 				ON CONFLICT(agent_id,capability,resource) DO UPDATE SET
 					id=excluded.id,granted_by=excluded.granted_by,granted_at=excluded.granted_at,
-					expires_at=NULL,revoked_at=NULL`,
-				grantID, item.AgentID, item.Capability, item.Resource, decidedBy, timeText(now))
+					expires_at=excluded.expires_at,revoked_at=NULL`,
+				grantID, item.AgentID, item.Capability, item.Resource, decidedBy, timeText(now), timeText(grantExpiresAt))
 			if err != nil {
 				return err
 			}
@@ -327,7 +380,7 @@ func (s *Store) CheckAIAgentCapability(ctx context.Context, agentID, capability,
 		if _, err := p.changes(ctx, `INSERT INTO ai_agent_capability_audit
 			(id,agent_id,capability,resource,event,decision,reason,created_at)
 			VALUES(?,?,?,?,?,?,?,?)`,
-			auditID, agentID, capability, resource, event, verdict, reason, timeText(now)); err != nil {
+			auditID, agentID, capability, redactCapabilityAuditResource(resource), event, verdict, reason, timeText(now)); err != nil {
 			return err
 		}
 		decision = domain.AgentCapabilityDecision{
@@ -342,15 +395,32 @@ func (s *Store) CheckAIAgentCapability(ctx context.Context, agentID, capability,
 }
 
 func (s *Store) ListAIAgentCapabilityAudit(ctx context.Context, agentID string, limit int) ([]domain.AgentCapabilityAuditEvent, error) {
-	if limit < 1 || limit > 1000 {
+	return s.ListAIAgentCapabilityAuditFiltered(ctx, agentID, "", "", limit)
+}
+
+// ListAIAgentCapabilityAuditFiltered applies exact event/decision filters in
+// SQLite before the bounded result limit, so sparse filters do not lose matches.
+func (s *Store) ListAIAgentCapabilityAuditFiltered(ctx context.Context, agentID, event, decision string, limit int) ([]domain.AgentCapabilityAuditEvent, error) {
+	if limit < 1 {
 		limit = 200
+	}
+	if limit > 10001 {
+		limit = 10001
 	}
 	query := `SELECT id,agent_id,capability,resource,event,decision,reason,created_at
 		FROM ai_agent_capability_audit WHERE 1=1`
-	args := make([]any, 0, 2)
+	args := make([]any, 0, 4)
 	if agentID = strings.TrimSpace(agentID); agentID != "" {
 		query += ` AND agent_id=?`
 		args = append(args, agentID)
+	}
+	if event = strings.TrimSpace(event); event != "" {
+		query += ` AND event=?`
+		args = append(args, event)
+	}
+	if decision = strings.TrimSpace(decision); decision != "" {
+		query += ` AND decision=?`
+		args = append(args, decision)
 	}
 	query += ` ORDER BY created_at DESC,id DESC LIMIT ?`
 	args = append(args, limit)

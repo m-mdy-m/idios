@@ -467,6 +467,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/ai/agents/{id}/capability-approvals/{approvalID}/deny", s.denyAIAgentCapability)
 	mux.HandleFunc("POST /api/ai/agents/{id}/capabilities/check", s.checkAIAgentCapability)
 	mux.HandleFunc("DELETE /api/ai/agents/{id}/capabilities/{grantID}", s.revokeAIAgentCapability)
+	mux.HandleFunc("GET /api/ai/agents/{id}/capability-audit/export", s.exportAIAgentCapabilityAudit)
 	mux.HandleFunc("GET /api/ai/agents/{id}/capability-audit", s.listAIAgentCapabilityAudit)
 	mux.HandleFunc("GET /api/mimi/workspace", s.getMimiWorkspace)
 	mux.HandleFunc("POST /api/mimi/workspace", s.configureMimiWorkspace)
