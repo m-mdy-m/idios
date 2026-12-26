@@ -744,7 +744,7 @@ export function AgentsPage() {
 
   if (loading) return <LoadingState label="Loading the IDIOS agent runtime…" />;
   return <div className="agents-page page-stack">
-    <PageHeading eyebrow="IDIOS AGENT WORKSPACE" title="Agents" description="A shared home for reading, repositories, notes, projects, and knowledge work. Configure each agent, attach reusable skills, and keep its working context." actions={<Button variant="secondary" onClick={() => void createAgent()} loading={saving}><CirclePlus size={15} /> New agent</Button>} />
+    <PageHeading eyebrow="IDIOS AGENT WORKSPACE" title="Agents" description="Choose an agent, review its access, and start a focused conversation." actions={<Button variant="secondary" onClick={() => void createAgent()} loading={saving}><CirclePlus size={15} /> New agent</Button>} />
     {error && <div className="notice notice--error" role="alert">{error}</div>}
     {notice && <div className="notice" role="status">{notice}</div>}
     <div className="agents-layout">
@@ -797,7 +797,10 @@ export function AgentsPage() {
             </div>}
           </Card>
 
-          <AgentCapabilityPanel agentId={selectedAgent.id} />
+          <details className="agents-capability-disclosure">
+            <summary><span><strong>Permissions & audit</strong><small>Review capabilities, approvals and access history when needed.</small></span><ChevronRight size={16} /></summary>
+            <AgentCapabilityPanel agentId={selectedAgent.id} />
+          </details>
 
           <Card className="agents-chat">
             <div className="agents-chat-heading"><div><span className="eyebrow">WORKSPACE SESSION</span><h2>{activeConversation?.title || 'New conversation'}</h2><p>{activeConversation ? 'Saved to workspace · updated ' + new Date(activeConversation.updated_at).toLocaleString() : 'Start a new thread with this agent.'}</p></div><div className="agents-chat-heading-actions"><Button className="agents-button--small" variant="secondary" onClick={newConversation}><Plus size={14} /> New thread</Button><select aria-label="Conversation history" value={conversationID} onChange={(event) => { const nextID = event.target.value; setConversationID(nextID); const next = conversations.find((item) => item.id === nextID); if (next) setScope(next.scope); }}><option value="">Current / new</option>{conversations.filter((item) => item.agent_id === selectedAgent.id).map((item) => <option value={item.id} key={item.id}>{item.title}</option>)}</select></div></div>
@@ -839,7 +842,13 @@ export function AgentsPage() {
         </> : <Card><EmptyState title="Select an agent" body="Choose an agent from the roster or create a new one." /></Card>}
       </section>
 
-      <aside className="agents-memory-column">
+      <details className="agents-support">
+        <summary className="agents-support__summary">
+          <span><strong>Memory & activity</strong><small>Saved context, recent runs and lifecycle events.</small></span>
+          <span className="agents-support__count">{activeMemories.length + recentRuns.length + agentEvents.length} records</span>
+          <ChevronRight size={16} />
+        </summary>
+        <aside className="agents-memory-column">
         <Card className="agents-memory">
           <div className="agents-panel-heading"><div><span className="eyebrow">LONG-TERM CONTEXT</span><h2>Agent memory</h2></div><Badge tone="neutral">{activeMemories.length}</Badge></div>
           <p>Keep concise facts, preferences, project decisions, and unresolved questions in the local workspace database so this agent can recall them in later sessions.</p>
@@ -878,7 +887,8 @@ export function AgentsPage() {
           </div>
         </Card>
         <Card className="agents-runtime-card"><div className="agents-panel-heading"><div><span className="eyebrow">RUNTIME</span><h2>Execution status</h2></div><Badge tone={status ? 'green' : 'neutral'}>{status ? status.mode : 'Unavailable'}</Badge></div><div className="agents-runtime-stat"><span>Providers</span><strong>{status?.providers?.filter((item) => item.enabled).length ?? 0}</strong></div><div className="agents-runtime-stat"><span>Models discovered</span><strong>{status?.models?.length ?? 0}</strong></div><div className="agents-runtime-stat"><span>Running tasks</span><strong>{status?.running_tasks ?? 0}</strong></div><div className="agents-runtime-stat"><span>Queued tasks</span><strong>{status?.queued_tasks ?? 0}</strong></div><a href="/settings/ai">Manage AI Runtime <ChevronRight size={13} /></a></Card>
-      </aside>
+        </aside>
+      </details>
     </div>
   </div>;
 }
