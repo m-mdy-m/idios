@@ -369,3 +369,8 @@
 .agents-roster-row { display:flex; align-items:stretch; }
 .agents-roster-row .agents-roster-select { flex:1; min-width:0; }
 .agents-roster-row .agents-panel-check { flex:0 0 24px; }
+
+.agents-roster-bulk-select { display:flex; align-items:center; gap:9px; color:var(--muted); font-size:10px; }
+.agents-roster-bulk-select span { margin-right:auto; font-variant-numeric:tabular-nums; }
+.agents-roster-bulk-select button { padding:2px 0; border:0; background:transparent; color:var(--accent); font-size:10px; cursor:pointer; }
+.agents-roster-bulk-select button:hover { color:var(--text); text-decoration:underline; }
