@@ -915,7 +915,15 @@ func TestNativeDesktopNotificationEndpointQueuesBeforeBackgroundDelivery(t *test
 	case <-time.After(2 * time.Second):
 		t.Fatal("background native notification delivery did not finish")
 	}
-	items, err = store.ListNotifications(ctx, 10)
+	// The sender returns before the server records completion, so wait for the durable status.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		items, err = store.ListNotifications(ctx, 10)
+		if err != nil || len(items) != 1 || items[0].DesktopDeliveryStatus == "delivered" || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if err != nil || len(items) != 1 || items[0].DesktopDeliveryStatus != "delivered" {
 		t.Fatalf("background delivery result = %+v err=%v, want delivered", items, err)
 	}
