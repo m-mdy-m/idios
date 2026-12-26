@@ -249,3 +249,100 @@
   .agents-runtime-card { padding: 15px; }
   .agents-message-list { min-height: 220px; }
 }
+
+
+/* Focused workspace layout: keep the agent and conversation primary; reveal support panels on demand. */
+.agents-layout {
+  grid-template-columns: minmax(210px, 250px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.agents-roster {
+  position: sticky;
+  top: 14px;
+  max-height: calc(100dvh - 112px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.agents-roster,
+.agents-profile,
+.agents-chat,
+.agents-memory,
+.agents-runtime-card { border-radius: 12px; }
+.agents-roster-list { max-height: min(660px, calc(100dvh - 300px)); overflow: auto; padding-right: 3px; scrollbar-width: thin; }
+.agents-roster-row { min-height: 42px; }
+.agents-roster-copy strong { font-size: 12px; }
+.agents-roster-copy small { font-size: 10px; }
+.agents-capability-disclosure,
+.agents-support {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.agents-capability-disclosure > summary,
+.agents-support__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 58px;
+  padding: 12px 15px;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+.agents-capability-disclosure > summary::-webkit-details-marker,
+.agents-support__summary::-webkit-details-marker { display: none; }
+.agents-capability-disclosure > summary > span,
+.agents-support__summary > span:first-child { display: grid; gap: 4px; min-width: 0; }
+.agents-capability-disclosure > summary strong,
+.agents-support__summary strong { font-size: 12px; font-weight: 650; }
+.agents-capability-disclosure > summary small,
+.agents-support__summary small { color: var(--muted); font-size: 10px; line-height: 1.45; }
+.agents-capability-disclosure > summary > svg,
+.agents-support__summary > svg { flex: 0 0 auto; color: var(--muted); transition: transform 140ms ease; }
+.agents-capability-disclosure[open] > summary,
+.agents-support[open] > .agents-support__summary { border-bottom: 1px solid var(--border); }
+.agents-capability-disclosure[open] > summary > svg,
+.agents-support[open] > .agents-support__summary > svg { transform: rotate(90deg); }
+.agents-capability-disclosure > .agents-capability-panel,
+.agents-capability-disclosure > section,
+.agents-capability-disclosure > div { margin: 12px; }
+.agents-support { grid-column: 1 / -1; }
+.agents-support__count {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.agents-memory-column {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding: 14px;
+}
+.agents-memory-column > * { min-width: 0; }
+.agents-memory-list { max-height: 360px; }
+@media (max-width: 1100px) {
+  .agents-layout { grid-template-columns: minmax(0, 1fr); }
+  .agents-roster { position: static; max-height: none; }
+  .agents-roster-list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-height: 250px;
+  }
+  .agents-support { grid-column: auto; }
+}
+@media (max-width: 720px) {
+  .agents-roster-list,
+  .agents-memory-column { grid-template-columns: minmax(0, 1fr); }
+  .agents-profile-top,
+  .agents-chat-heading { flex-direction: column; }
+  .agents-profile-actions,
+  .agents-chat-heading-actions { width: 100%; }
+  .agents-support__summary { align-items: flex-start; }
+}
