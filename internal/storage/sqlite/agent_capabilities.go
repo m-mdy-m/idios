@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	capabilityAuditSecretPattern = regexp.MustCompile(`(?i)(authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|password|secret)["']?([[:space:]]*[:=][[:space:]]*)("[^"]*"|'[^']*'|[^[:space:]&,;}]+)`)
+	capabilityAuditSecretPattern = regexp.MustCompile(`(?i)(["']?)(authorization|proxy-authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|password|secret)(["']?)([[:space:]]*[:=][[:space:]]*)("[^"]*"|'[^']*'|[^[:space:]&,;}]+)`)
 	capabilityAuditBearerPattern = regexp.MustCompile(`(?i)Bearer[[:space:]]+[A-Za-z0-9._~+/-]+=*`)
 	capabilityAuditURLPattern    = regexp.MustCompile(`(?i)https?://[^[:space:]"'<>]+`)
 )
@@ -21,7 +21,7 @@ var (
 func redactCapabilityAuditURL(value string) string {
 	parsed, err := url.Parse(value)
 	if err != nil {
-		return value
+		return "[REDACTED_URL]"
 	}
 	parsed.User = nil
 	parsed.RawQuery = ""
@@ -31,7 +31,7 @@ func redactCapabilityAuditURL(value string) string {
 
 func redactCapabilityAuditText(value string) string {
 	value = capabilityAuditURLPattern.ReplaceAllStringFunc(value, redactCapabilityAuditURL)
-	value = capabilityAuditSecretPattern.ReplaceAllString(value, `$1$2[REDACTED]`)
+	value = capabilityAuditSecretPattern.ReplaceAllString(value, `$1$2$3$4[REDACTED]`)
 	return capabilityAuditBearerPattern.ReplaceAllString(value, "Bearer [REDACTED]")
 }
 
