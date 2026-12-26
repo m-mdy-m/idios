@@ -20,6 +20,7 @@ assert.ok(app.includes('path="agents/:agentID/settings" element={<AgentSettingsP
 assert.ok(!page.includes('agents-roster'), 'the Agents page must not render a left-side roster');
 assert.ok(page.includes('agents-context-disclosure') && page.includes('agents-capability-disclosure'), 'context and permissions must be collapsible');
 assert.ok(page.includes('reasoning_effort') && page.includes('Thinking'), 'chat must expose an explicit thinking control');
+assert.ok(page.includes('web_search') && page.includes('Web search'), 'chat must expose opt-in OpenRouter web search');
 assert.ok(agentSettings.includes('preferred_model') && agentSettings.includes('skill_ids') && agentSettings.includes('instructions'), 'dedicated agent settings page is incomplete');
 assert.ok(shell.includes("to: '/agents'") && shell.includes("'/agents'"), 'Agents navigation item missing');
 for (const method of ['aiAgents', 'saveAIAgent', 'deleteAIAgent', 'aiAgentMemories', 'createAIAgentMemory', 'updateAIAgentMemory', 'deleteAIAgentMemory', 'aiAgentConversations', 'saveAIAgentConversation', 'deleteAIAgentConversation', 'aiChatStream', 'aiStatus', 'aiConfig', 'dashboard', 'shelf', 'shelfReadme', 'shelfAnnotations', 'shelfBookNotes', 'shelfBookAsks', 'repositories', 'repositoryFiles', 'notes', 'graph', 'projects', 'projectIssues', 'projectRepositories', 'hubRepositories', 'hubTree', 'hubFile']) {
@@ -53,4 +54,5 @@ for (const method of ['startAIAgentChatRun', 'aiAgentRuns', 'aiAgentRun', 'cance
 }
 assert.ok(runtime.includes('StartAgentRun') && runtime.includes('agent_run'), 'AI Runtime must validate and enqueue direct agent chat runs');
 assert.ok(runtime.includes('ordinary chat') && runtime.includes('user-facing answer'), 'reasoning defaults and empty model responses must be guarded');
+assert.ok(runtime.includes('Web search is available only through an enabled OpenRouter provider'), 'web search must be provider-gated');
 assert.ok(page.includes('api.startAIAgentChatRun') && page.includes('api.aiAgentRun') && page.includes('Recent runs'), 'Agents UI must use persistent task runs and show recent results');
