@@ -156,7 +156,10 @@ func TestMimiWorkspaceRejectsDirectoryReplacementAfterGrant(t *testing.T) {
 }
 
 func TestMimiWorkspaceLazyOpenAllowsConcurrentReaders(t *testing.T) {
-	rootPath := t.TempDir()
+	rootPath, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	s := &Server{cfg: config.DefaultAppConfig()}
 	s.cfg.Mimi = config.MimiWorkspaceConfig{
 		Root: rootPath, Name: "Lazy workspace", GrantID: "grant-lazy", ReadEnabled: true,
