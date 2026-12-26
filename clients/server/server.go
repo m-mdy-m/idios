@@ -726,6 +726,7 @@ type updateReleaseResponse struct {
 func validateWebThemeConfig(web config.WebConfig) string {
 	builtins := map[string]struct{}{
 		"system": {}, "dark": {}, "light": {}, "midnight": {}, "slate": {}, "forest": {}, "sand": {}, "violet": {}, "rose": {}, "oled": {},
+		"sumi": {}, "indigo": {}, "nord": {}, "gruvbox": {}, "tokyo": {}, "mocha": {}, "dracula": {}, "contrast": {}, "washi": {}, "matcha": {}, "solar": {},
 	}
 	for key, theme := range web.CustomThemes {
 		if !validCustomThemeKey(key) {

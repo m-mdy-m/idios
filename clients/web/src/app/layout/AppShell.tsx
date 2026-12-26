@@ -9,6 +9,7 @@ import {
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { api } from '@/lib/api';
 import { applyWebTheme } from '@/lib/web-theme';
+import { ThemeMenu } from './ThemeMenu';
 import type { AppConfig, DashboardMetrics, FeatureDefinition, ProtocolCommand } from '@/types/idios';
 import { CommandRunner } from '@/features/commands';
 import { activateNotificationAudio, notificationSoundEnabled, playNotificationChime, playPlanReminderSequence, stopPlanReminderSequence } from '@/lib/notification-sound';
@@ -130,6 +131,7 @@ export function AppShell() {
     window.dispatchEvent(new CustomEvent('idios:config-updated', { detail: next }));
     void api.updateConfig(next).catch(() => undefined);
   }, [appConfig]);
+  const selectTheme = useCallback((id: string) => persistWeb({ theme: id }), [persistWeb]);
   const refreshInterval = Math.max(10, health?.refresh_interval_seconds ?? 30) * 1000;
   useEffect(() => {
     const timer = window.setInterval(() => void load(true), refreshInterval);
@@ -287,7 +289,7 @@ export function AppShell() {
     <div className="unix-main-column">
       <header className="unix-topbar">
         <div className="unix-topbar-title"><button type="button" className="unix-icon-button unix-mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={17} /></button><span className="unix-topbar-root">IDIOS</span><span className="unix-path-separator">/</span><span className="unix-current-path">{pageTitle(location.pathname)}</span></div>
-        <div className="unix-topbar-actions"><span className="unix-local-first"><span className="unix-status is-online" />LOCAL-FIRST</span><button type="button" className="unix-new-button" onClick={() => { setQuickCreateOpen((value) => !value); setProfileMenuOpen(false); setSearchOpen(false); }} aria-expanded={quickCreateOpen} aria-haspopup="dialog"><Plus size={14} /><span>New</span></button><NavLink to="/notifications" className="unix-icon-button unix-notification-link" aria-label="Notifications"><Bell size={16} />{(dashboard?.metrics.unread_notifications ?? 0) > 0 && <span className="unix-notification-dot" />}</NavLink><div className="unix-profile-anchor"><button type="button" className={`unix-profile-button ${profileMenuOpen ? 'is-active' : ''}`} onClick={() => { setProfileMenuOpen((value) => !value); setQuickCreateOpen(false); setSearchOpen(false); }} aria-label="Open profile menu" aria-expanded={profileMenuOpen}>{(dashboard?.profile.full_name || 'I').slice(0, 1).toUpperCase()}</button></div></div>
+        <div className="unix-topbar-actions">{appConfig && <ThemeMenu selected={appConfig.web.theme || 'dark'} custom={appConfig.web.custom_themes} onSelect={selectTheme} />}<span className="unix-local-first"><span className="unix-status is-online" />LOCAL-FIRST</span><button type="button" className="unix-new-button" onClick={() => { setQuickCreateOpen((value) => !value); setProfileMenuOpen(false); setSearchOpen(false); }} aria-expanded={quickCreateOpen} aria-haspopup="dialog"><Plus size={14} /><span>New</span></button><NavLink to="/notifications" className="unix-icon-button unix-notification-link" aria-label="Notifications"><Bell size={16} />{(dashboard?.metrics.unread_notifications ?? 0) > 0 && <span className="unix-notification-dot" />}</NavLink><div className="unix-profile-anchor"><button type="button" className={`unix-profile-button ${profileMenuOpen ? 'is-active' : ''}`} onClick={() => { setProfileMenuOpen((value) => !value); setQuickCreateOpen(false); setSearchOpen(false); }} aria-label="Open profile menu" aria-expanded={profileMenuOpen}>{(dashboard?.profile.full_name || 'I').slice(0, 1).toUpperCase()}</button></div></div>
       </header>
       <main className="unix-page-content"><Outlet /></main>
       <footer className="unix-footer"><span><span className={`unix-status ${health ? 'is-online' : ''}`} />{health ? 'Local engine running' : 'Waiting for local engine'}</span><span><code>CLI</code><span className="unix-footer-slash">/</span><code>WEB</code><span className="unix-footer-slash">·</span>{lastUpdated ? `Synced ${new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'No sync yet'}</span></footer>
