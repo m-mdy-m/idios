@@ -39,7 +39,7 @@ export function DashboardPage() {
     {error && <div className="notice notice--warning" role="status">Showing the latest local data: {error}</div>}
 
     <section className="dashboard-metrics" aria-label="Workspace summary">
-      {metrics.map(({ label, value, detail, to, icon: Icon }) => <Link to={to} key={label} className="dashboard-metric">
+      {metrics.map(({ label, value, detail, to }) => <Link to={to} key={label} className="dashboard-metric">
         <span className="dashboard-metric__label">{label}</span>
         <strong className="dashboard-metric__value">{value.toLocaleString()}</strong>
         <span className="dashboard-metric__detail">{detail}</span>
