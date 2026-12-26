@@ -1,0 +1,98 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"idios/internal/mimi/workspace"
+)
+
+type scripted struct {
+	replies []string
+	seen    [][]Message
+}
+
+func (s *scripted) Complete(_ context.Context, m []Message) (string, error) {
+	s.seen = append(s.seen, m)
+	r := s.replies[0]
+	if len(s.replies) > 1 {
+		s.replies = s.replies[1:]
+	}
+	return r, nil
+}
+
+func (s *scripted) last() string { m := s.seen[len(s.seen)-1]; return m[len(m)-1].Content }
+
+func testRoot(t *testing.T) *workspace.Root {
+	t.Helper()
+	base := t.TempDir()
+	dir := filepath.Join(base, "project")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{
+		filepath.Join(dir, "README.md"):   "Talken is a minimal phone.",
+		filepath.Join(dir, ".env"):        "TOKEN=hidden-value",
+		filepath.Join(base, "secret.txt"): "outside-value",
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := workspace.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	return root
+}
+
+func TestRunReadsThenAnswers(t *testing.T) {
+	model := &scripted{replies: []string{
+		"```json\n{\"tool\":\"read\",\"args\":{\"path\":\"README.md\"}}\n```",
+		`{"answer":"A minimal phone."}`,
+	}}
+	a := &Agent{Model: model, Tools: WorkspaceTools(testRoot(t))}
+	got, err := a.Run(context.Background(), "what is this?", "")
+	if err != nil || got != "A minimal phone." {
+		t.Fatalf("Run = %q, %v", got, err)
+	}
+	if !strings.Contains(model.last(), "Talken is a minimal phone.") {
+		t.Fatalf("tool result not returned to model: %q", model.last())
+	}
+}
+
+func TestToolsStayInsideTheDirectory(t *testing.T) {
+	for _, path := range []string{"../secret.txt", ".env"} {
+		model := &scripted{replies: []string{`{"tool":"read","args":{"path":"` + path + `"}}`, `{"answer":"done"}`}}
+		a := &Agent{Model: model, Tools: WorkspaceTools(testRoot(t))}
+		if _, err := a.Run(context.Background(), "read", ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := model.last(); !strings.HasPrefix(got, "Tool error:") || strings.Contains(got, "-value") {
+			t.Fatalf("%s leaked or did not fail: %q", path, got)
+		}
+	}
+}
+
+func TestRequireToolAndStepLimit(t *testing.T) {
+	model := &scripted{replies: []string{`{"answer":"guess"}`}}
+	a := &Agent{Model: model, Tools: WorkspaceTools(testRoot(t)), MaxSteps: 3, RequireTool: true}
+	if _, err := a.Run(context.Background(), "learn", ""); !errors.Is(err, ErrStepLimit) {
+		t.Fatalf("err = %v, want step limit", err)
+	}
+}
+
+func TestTrimKeepsPairsWithinLimit(t *testing.T) {
+	var history []Message
+	for range 100 {
+		history = trim(append(history, Message{"assistant", "a"}, Message{"user", strings.Repeat("x", 4000)}))
+	}
+	if len(history)%2 != 0 || len(history) > maxMessages || history[0].Role != "assistant" {
+		t.Fatalf("history len = %d", len(history))
+	}
+}
