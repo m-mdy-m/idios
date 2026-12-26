@@ -361,3 +361,11 @@
 .agents-roster-group__heading span { font: 10px var(--font-mono); }
 .agents-roster-list { max-height: min(590px, calc(100dvh - 360px)); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 @media (max-width: 760px) { .agents-roster-list { max-height: 42dvh; } }
+
+.agents-bulk-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:9px 0 2px; padding:8px; border:1px solid var(--border); border-radius:8px; background:var(--surface-subtle); }
+.agents-bulk-toolbar > span { flex:1; min-width:70px; color:var(--text-soft); font-size:10px; font-weight:650; }
+.agents-bulk-check { display:grid; place-items:center; flex:0 0 20px; align-self:stretch; cursor:pointer; }
+.agents-bulk-check input { width:13px; height:13px; accent-color:var(--accent); }
+.agents-roster-row { display:flex; align-items:stretch; }
+.agents-roster-row .agents-roster-select { flex:1; min-width:0; }
+.agents-roster-row .agents-panel-check { flex:0 0 24px; }
