@@ -96,3 +96,19 @@ func TestTrimKeepsPairsWithinLimit(t *testing.T) {
 		t.Fatalf("history len = %d", len(history))
 	}
 }
+
+func TestRequireToolRejectsPlainTextBeforeInspection(t *testing.T) {
+	model := &scripted{replies: []string{
+		"I already know the answer.",
+		`{"tool":"read","args":{"path":"README.md"}}`,
+		`{"answer":"A minimal phone."}`,
+	}}
+	a := &Agent{Model: model, Tools: WorkspaceTools(testRoot(t)), MaxSteps: 4, RequireTool: true}
+	got, err := a.Run(context.Background(), "what is this?", "")
+	if err != nil || got != "A minimal phone." {
+		t.Fatalf("Run = %q, %v", got, err)
+	}
+	if len(model.seen) < 2 || model.seen[1][len(model.seen[1])-1].Content != "Inspect the files with a tool before answering." {
+		t.Fatal("plain-text response bypassed the required inspection step")
+	}
+}
