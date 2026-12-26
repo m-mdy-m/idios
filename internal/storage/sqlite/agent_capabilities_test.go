@@ -78,7 +78,7 @@ func TestAgentCapabilityAuditRedactsMalformedURLsAndQuotedJSONSecretsAtRest(t *t
 	_, err = store.CreateAIAgentCapabilityApproval(ctx, domain.AgentCapabilityApproval{
 		AgentID: "agent-redaction", Capability: domain.AgentCapabilityNetworkRequest,
 		Resource: "https://[::1",
-		Reason: `Operator payload {"client_secret":"json-secret"} token=plain-secret`,
+		Reason:   `Operator payload {"client_secret":"json-secret"} token=plain-secret`,
 	})
 	if err != nil {
 		t.Fatal(err)
