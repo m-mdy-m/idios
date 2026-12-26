@@ -79,6 +79,17 @@ var sourceMarker = regexp.MustCompile(`\[source:([^\]\s]+)\]`)
 var agentQuestionMarker = regexp.MustCompile(`(?im)^\s*(?:\*\*)?Question for you(?:\*\*)?\s*:`)
 
 func NewManager(path string) (*Manager, error) {
+	return newManager(path, true)
+}
+
+// NewReadOnlyManager loads a runtime snapshot without persisting migrations,
+// task state, or other in-memory changes back to the source file. It is intended
+// for short-lived clients that need provider configuration without owning it.
+func NewReadOnlyManager(path string) (*Manager, error) {
+	return newManager(path, false)
+}
+
+func newManager(path string, persist bool) (*Manager, error) {
 	m := &Manager{
 		path:            path,
 		providerFactory: newProvider,
@@ -141,13 +152,17 @@ func NewManager(path string) (*Manager, error) {
 		m.tasks[task.ID] = task
 	}
 	m.rebuildProvidersLocked()
-	if strings.TrimSpace(path) != "" {
+	if persist && strings.TrimSpace(path) != "" {
 		m.mu.Lock()
 		err := m.persistLocked()
 		m.mu.Unlock()
 		if err != nil {
 			return nil, err
 		}
+	}
+	if !persist {
+		// All later persistLocked calls become no-ops for this snapshot manager.
+		m.path = ""
 	}
 	return m, nil
 }
