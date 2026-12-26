@@ -568,7 +568,7 @@ export const api = {
   deleteAIAgentConversation: (id: string, agentID: string) => request<{ deleted: boolean }>(`/api/ai/agent-conversations/${encodeURIComponent(id)}?agent_id=${encodeURIComponent(agentID)}`, json('DELETE')),
   startAIAgentRun: (body: AIDiscussionRequest) => request<AITask>('/api/ai/agents/runs', json('POST', body)),
   aiAgentRuns: (agentID: string) => request<AITask[]>(`/api/ai/agents/runs?agent_id=${encodeURIComponent(agentID)}`),
-  startAIAgentChatRun: (body: { agent_id: string; request: { provider_id?: string; model?: string; task?: string; messages: Array<{ role: "system" | "user" | "assistant"; content: string }>; max_tokens?: number; reasoning_effort?: "low" | "medium" | "high" } }) => request<AITask>('/api/ai/agents/runs/chat', json('POST', body)),
+  startAIAgentChatRun: (body: { agent_id: string; request: { provider_id?: string; model?: string; task?: string; messages: Array<{ role: "system" | "user" | "assistant"; content: string }>; max_tokens?: number; reasoning_effort?: "low" | "medium" | "high"; web_search?: boolean } }) => request<AITask>('/api/ai/agents/runs/chat', json('POST', body)),
   aiAgentRun: (id: string) => request<AITask>(`/api/ai/agent-runs/${encodeURIComponent(id)}`),
   cancelAIAgentRun: (id: string) => request<{ status: string }>(`/api/ai/agent-runs/${encodeURIComponent(id)}/cancel`, json('POST')),
   shelfAIModels: (body: { base_url: string; api_key?: string; probe?: boolean }) => request<{ data?: Array<{ id?: string; name?: string; availability?: 'available' | 'unavailable'; latency_ms?: number; error?: string; capabilities?: { reasoning?: boolean } }>; tested?: boolean }>('/api/shelf/ai/models', json('POST', body)),

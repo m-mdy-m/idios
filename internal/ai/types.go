@@ -120,6 +120,7 @@ type GenerateRequest struct {
 	MaxTokens       int       `json:"max_tokens,omitempty"`
 	TimeoutSeconds  int       `json:"timeout_seconds,omitempty"`
 	ReasoningEffort string    `json:"reasoning_effort,omitempty"`
+	WebSearch       bool      `json:"web_search,omitempty"`
 	// DisableThinking explicitly disables native Ollama thinking for capable models
 	// when the user chose Thinking Off. It is internal and is not part of the public API.
 	DisableThinking  bool            `json:"-"`

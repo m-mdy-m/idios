@@ -11,6 +11,31 @@ import (
 	"time"
 )
 
+func TestOpenRouterWebSearchUsesServerTool(t *testing.T) {
+	input := GenerateRequest{Model: "openai/gpt-5.2", WebSearch: true}
+	payload, err := openAIProviderPayload(ProviderConfig{Type: ProviderOpenRouter}, input, false)
+	if err != nil { t.Fatalf("openAIProviderPayload() error = %v", err) }
+	tools, ok := payload["tools"].([]any)
+	if !ok || len(tools) != 1 { t.Fatalf("tools = %#v, want one OpenRouter web-search tool", payload["tools"]) }
+	tool, ok := tools[0].(map[string]any)
+	if !ok || tool["type"] != "openrouter:web_search" { t.Fatalf("tool = %#v, want openrouter:web_search", tools[0]) }
+}
+
+func TestWebSearchRejectsUnsupportedProviders(t *testing.T) {
+	_, err := openAIProviderPayload(ProviderConfig{Type: ProviderOpenAI}, GenerateRequest{WebSearch: true}, false)
+	var providerErr *Error
+	if !errors.As(err, &providerErr) || providerErr.Code != "unsupported_capability" { t.Fatalf("error = %v, want unsupported_capability", err) }
+}
+
+func TestOpenRouterSearchAnnotationsAreRenderedAsSources(t *testing.T) {
+	annotation := openAIAnnotation{Type: "url_citation"}
+	annotation.URLCitation.URL = "https://example.com/article"
+	annotation.URLCitation.Title = "Example source"
+	got := appendOpenRouterSources("A sourced answer.", []openAIAnnotation{annotation, annotation})
+	if !strings.Contains(got, "[Example source](https://example.com/article)") { t.Fatalf("sources missing from response: %q", got) }
+	if strings.Count(got, "https://example.com/article") != 1 { t.Fatalf("duplicate source was not deduplicated: %q", got) }
+}
+
 func TestOllamaPayloadEnablesNativeThinkingOnlyWhenRequested(t *testing.T) {
 	base := GenerateRequest{Model: "qwen3:1.7b", Messages: []Message{{Role: "user", Content: "Analyze this passage."}}}
 	withoutThinking := ollamaPayload(base, false)
