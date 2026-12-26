@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Check, Maximize2, Minimize2, Minus, Paperclip, Search, Send, Settings2, Sparkles, Trash2, X, Brain } from 'lucide-react';
+import { Check, Maximize2, Minimize2, Minus, Paperclip, Search, Send, Settings2, Sparkles, Trash2, X, SmilePlus } from 'lucide-react';
 import { api, type AIAgentConversation, type AIAgentMemory, type AIStatus } from '@/lib/api';
 import { listMimiContextSources, listMimiWorkspaceContextSources, type MimiContextSource } from './global-mimi-context';
 import { READING_SKILLS } from '@/features/reading-skills';
@@ -995,7 +995,7 @@ export function GlobalMimi() {
           {loadingContextSources ? <span className="global-mimi__spinner" /> : <Paperclip size={13} />}
           {loadingContextSources ? 'Finding sources…' : 'Attach context'}
         </button>
-        <button ref={memoryToggleRef} type="button" className={memoryPanelOpen ? 'is-active' : ''} onClick={() => setMemoryPanelOpen((value) => !value)} aria-expanded={memoryPanelOpen} aria-controls="global-mimi-memory-panel"><Brain size={13} /> Memory <span className="global-mimi__memory-count">{memories.length}</span></button>
+        <button ref={memoryToggleRef} type="button" className={memoryPanelOpen ? 'is-active' : ''} onClick={() => setMemoryPanelOpen((value) => !value)} aria-expanded={memoryPanelOpen} aria-controls="global-mimi-memory-panel"><SmilePlus size={13} /> Memory <span className="global-mimi__memory-count">{memories.length}</span></button>
         <span>{attachedContexts.length ? `${attachedContexts.length} attached` : 'Private data stays detached until selected'}</span>
       </div>
       {memoryPanelOpen && <section id="global-mimi-memory-panel" className="global-mimi__memory-panel" role="region" aria-labelledby="global-mimi-memory-title">
