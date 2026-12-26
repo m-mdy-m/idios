@@ -84,6 +84,11 @@ func (a *Agent) Run(ctx context.Context, task, reference string) (string, error)
 		if err != nil {
 			return "", err
 		}
+		// A provider may return a partial completion after cancellation. Never
+		// execute a tool from that completion once the caller has canceled.
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		parsed, ok := parseReply(output)
 		var feedback string
 		switch {
