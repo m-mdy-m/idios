@@ -18,6 +18,7 @@
 
 ### Added
 
+- Add a folder mode to the Mimi chat: connect or revoke a read-only folder, ask about it, and see each tool call. It uses the new `POST /api/mimi/agent/stream` endpoint, stays on local models unless cloud is allowed for that question, and stops when folder access is revoked.
 - Add `idios mimi ask DIR QUESTION`: a read-only agent that explores a directory with a local model (#140).
 - Add eleven Web themes (Sumi, Indigo, Washi, Matcha, Nord, Gruvbox, Tokyo Night, Mocha, Dracula, Solarized, High contrast) and a top-bar theme switcher.
 - Refresh the Web shell and the Mimi chat: one composer for text and context tools, a compact header, and a copy button on answers.

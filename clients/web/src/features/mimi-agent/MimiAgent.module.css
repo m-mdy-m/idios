@@ -1,0 +1,52 @@
+.bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 40%;
+  overflow-y: auto;
+  margin: 0 12px 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text-soft);
+  background: var(--surface-raised);
+  font-size: 11px;
+}
+
+.bar p { margin: 0; color: var(--muted); line-height: 1.5; }
+.bar .error { color: var(--red); }
+.row { display: flex; align-items: center; gap: 6px; }
+.row code { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.connect { display: flex; flex-direction: column; gap: 7px; }
+
+.connect input:not([type='checkbox']) {
+  width: 100%;
+  margin-top: 3px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--bg-elevated);
+  font: inherit;
+}
+
+.check { display: flex; align-items: flex-start; gap: 6px; line-height: 1.4; }
+
+.bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.bar button:disabled { opacity: 0.5; cursor: default; }
+.activity { margin-bottom: 6px; color: var(--muted); font-size: 10px; }
+.activity ol { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.failed { color: var(--red); }

@@ -11,8 +11,16 @@ import (
 
 const readLines = 150
 
+// Files is read-only access to one directory. *workspace.Root implements it;
+// callers can wrap it to recheck a permission grant on every access.
+type Files interface {
+	List(path string) ([]workspace.Entry, error)
+	Read(path string) (workspace.File, error)
+	Search(ctx context.Context, query string) (workspace.SearchReport, error)
+}
+
 // WorkspaceTools exposes one read-only, root-confined directory to the agent.
-func WorkspaceTools(root *workspace.Root) []Tool {
+func WorkspaceTools(root Files) []Tool {
 	return []Tool{
 		{Name: "list", Description: `list a directory. args: {"path": "."}`, Run: func(_ context.Context, args map[string]string) (string, error) {
 			path := args["path"]
