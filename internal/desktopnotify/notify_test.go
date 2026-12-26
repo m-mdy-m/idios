@@ -33,16 +33,28 @@ func TestUTF16LEEncoding(t *testing.T) {
 
 func TestWindowsNotificationsUseNativeToastAndSystemSound(t *testing.T) {
 	plan, err := buildCommandPlan("windows", "Build finished", "Your task is ready.", "", func(name string) (string, error) {
-		if name == "powershell.exe" { return "powershell.exe", nil }
+		if name == "powershell.exe" {
+			return "powershell.exe", nil
+		}
 		return "", fmt.Errorf("unexpected executable %s", name)
 	})
-	if err != nil { t.Fatal(err) }
-	if plan.path != "powershell.exe" { t.Fatalf("PowerShell path = %q", plan.path) }
-	if len(plan.args) == 0 { t.Fatal("missing encoded PowerShell command") }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.path != "powershell.exe" {
+		t.Fatalf("PowerShell path = %q", plan.path)
+	}
+	if len(plan.args) == 0 {
+		t.Fatal("missing encoded PowerShell command")
+	}
 	raw, err := base64.StdEncoding.DecodeString(plan.args[len(plan.args)-1])
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	units := make([]uint16, len(raw)/2)
-	for i := range units { units[i] = uint16(raw[i*2]) | uint16(raw[i*2+1])<<8 }
+	for i := range units {
+		units[i] = uint16(raw[i*2]) | uint16(raw[i*2+1])<<8
+	}
 	script := string(utf16.Decode(units))
 	for _, expected := range []string{
 		"ToastNotificationManager",
@@ -50,7 +62,9 @@ func TestWindowsNotificationsUseNativeToastAndSystemSound(t *testing.T) {
 		"ms-winsoundevent:Notification.Default",
 		"ToastGeneric",
 	} {
-		if !strings.Contains(script, expected) { t.Fatalf("Windows toast script is missing %q", expected) }
+		if !strings.Contains(script, expected) {
+			t.Fatalf("Windows toast script is missing %q", expected)
+		}
 	}
 	if strings.Contains(script, "NotifyIcon") || strings.Contains(script, "ShowBalloonTip") {
 		t.Fatal("Windows must not fall back to the legacy tray balloon API")
