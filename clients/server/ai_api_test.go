@@ -823,7 +823,7 @@ func TestAIAgentCapabilityApprovalCheckRevokeAndAuditEndpoints(t *testing.T) {
 			t.Fatalf("CSV formula prefix %q was not neutralized: %q", formula, got)
 		}
 	}
-	if got := redactCapabilityAuditURL("https://user:pass@bad host/secret"); got != "[REDACTED_URL]" {
+	if got := redactCapabilityAuditURL("https://[::1"); got != "[REDACTED_URL]" {
 		t.Fatalf("malformed audit URL = %q, want redacted placeholder", got)
 	}
 
