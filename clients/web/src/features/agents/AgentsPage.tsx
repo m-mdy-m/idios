@@ -792,7 +792,7 @@ export function AgentsPage() {
             </select>
           </div>
         </div>
-        {bulkAgentIDs.length > 0 && <div className="agents-bulk-toolbar"><span>{bulkAgentIDs.length} selected</span><Button type="button" size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void controlBulkAgents('start')}><Play size={12}/> Enable</Button><Button type="button" size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void controlBulkAgents('stop')}><Square size={12}/> Disable</Button><Button type="button" size="sm" variant="ghost" onClick={() => setBulkAgentIDs([])}>Clear</Button></div>}
+        {bulkAgentIDs.length > 0 && <div className="agents-bulk-toolbar"><span>{bulkAgentIDs.length} selected</span><Button type="button" variant="secondary" disabled={bulkBusy} onClick={() => void controlBulkAgents('start')}>Enable</Button><Button type="button" variant="secondary" disabled={bulkBusy} onClick={() => void controlBulkAgents('stop')}>Disable</Button><Button type="button" variant="ghost" onClick={() => setBulkAgentIDs([])}>Clear</Button></div>}
         <div className="agents-roster-list">
           {groupedAgents.map((group) => <section className="agents-roster-group" key={group.id}>
             <div className="agents-roster-group__heading"><strong>{group.label}</strong><span>{group.items.length}</span></div>
