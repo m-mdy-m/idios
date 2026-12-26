@@ -34,3 +34,21 @@ func TestMimiAsk(t *testing.T) {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 }
+
+func TestMimiRejectsFlagsAfterDirectory(t *testing.T) {
+	previous := newMimiModel
+	called := false
+	newMimiModel = func(mimiOptions) (agent.Model, func(), error) {
+		called = true
+		return nil, func() {}, nil
+	}
+	defer func() { newMimiModel = previous }()
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"mimi", "ask", t.TempDir(), "question", "--allow-cloud"}, &stdout, &stderr, nil)
+	if code != 2 || called {
+		t.Fatalf("code=%d model_called=%v stdout=%q stderr=%q", code, called, stdout.String(), stderr.String())
+	}
+	if !bytes.Contains(stderr.Bytes(), []byte("options must appear before DIR")) {
+		t.Fatalf("missing flag-order explanation: %q", stderr.String())
+	}
+}
