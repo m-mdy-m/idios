@@ -62,6 +62,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
   const [installingUpdate, setInstallingUpdate] = useState(false);
   const [updateInProgress, setUpdateInProgress] = useState(false);
   const [themeDraft, setThemeDraft] = useState({ name: 'My Night', base: 'dark' as 'dark' | 'light', background: '#090d16', surface: '#151d2b', text: '#e8eef8', muted: '#94a3b8', accent: '#8bb8ff', border: '#2a3850', success: '#69d6a5', warning: '#e8bd70', danger: '#ff858b' });
+  const [editingThemeID, setEditingThemeID] = useState('');
 
   async function load() {
     setLoading(true);
@@ -333,17 +334,22 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
               })}
               {Object.entries(config.web.custom_themes ?? {}).map(([id, item]) => {
                 const active = config.web.theme === id;
-                return <button
-                  type="button"
-                  key={id}
-                  className={active ? 'theme-option theme-option--selected' : 'theme-option'}
-                  aria-pressed={active}
-                  onClick={() => patchConfig({ web: { ...config.web, theme: id } })}
-                >
-                  <span className="theme-preview" style={{ background: item.background, color: item.accent }} aria-hidden="true"><span className="theme-preview__accent" /><span className="theme-preview__surface" /></span>
-                  <strong>{item.name}</strong>
-                  <small>Custom palette</small>
-                </button>;
+                return <div className="theme-option-wrap" key={id}>
+                  <button
+                    type="button"
+                    className={active ? 'theme-option theme-option--selected' : 'theme-option'}
+                    aria-pressed={active}
+                    onClick={() => patchConfig({ web: { ...config.web, theme: id } })}
+                  >
+                    <span className="theme-preview" style={{ background: item.background, color: item.accent }} aria-hidden="true"><span className="theme-preview__accent" /><span className="theme-preview__surface" /></span>
+                    <strong>{item.name}</strong>
+                    <small>Custom palette</small>
+                  </button>
+                  <div className="theme-option-actions">
+                    <button type="button" onClick={() => { setEditingThemeID(id); setThemeDraft({ ...item }); }}>Edit</button>
+                    <button type="button" onClick={() => { if (!window.confirm(`Delete custom theme “${item.name}”?`)) return; const next = { ...(config.web.custom_themes ?? {}) }; delete next[id]; patchConfig({ web: { ...config.web, custom_themes: next, theme: config.web.theme === id ? 'dark' : config.web.theme } }); if (editingThemeID === id) setEditingThemeID(''); }}>Delete</button>
+                  </div>
+                </div>;
               })}
             </div>
             <p className="settings-muted-copy">The selected palette applies immediately. Save changes to keep it in your IDIOS configuration.</p>
@@ -357,7 +363,7 @@ export function SettingsPage({ focusSection }: { focusSection?: 'notifications' 
               <div className="theme-builder__preview" style={{ background: themeDraft.background, color: themeDraft.text, borderColor: themeDraft.border }}>
                 <span style={{ color: themeDraft.muted }}>PREVIEW · {themeDraft.name || 'Untitled palette'}</span><strong>Workspace, your way.</strong><i style={{ background: themeDraft.accent }} /><small style={{ color: themeDraft.muted }}>Readable surfaces · semantic colors</small>
               </div>
-              <div className="theme-builder__actions"><Button type="button" variant="secondary" onClick={() => setThemeDraft({ name: 'My Night', base: 'dark', background: '#090d16', surface: '#151d2b', text: '#e8eef8', muted: '#94a3b8', accent: '#8bb8ff', border: '#2a3850', success: '#69d6a5', warning: '#e8bd70', danger: '#ff858b' })}>Reset</Button><Button type="button" disabled={!themeDraft.name.trim()} onClick={() => { const id = themeDraft.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); if (!id || BUILTIN_WEB_THEMES.some((item) => item.id === id)) { setNotice('Choose a name that does not match a built-in theme.'); return; } const customThemes = { ...(config.web.custom_themes ?? {}), [id]: { ...themeDraft, name: themeDraft.name.trim() } }; patchConfig({ web: { ...config.web, custom_themes: customThemes, theme: id } }); setNotice('Custom palette created. Save settings to keep it.'); }}><Save size={14} /> Create & apply</Button></div>
+              <div className="theme-builder__actions"><Button type="button" variant="secondary" onClick={() => setThemeDraft({ name: 'My Night', base: 'dark', background: '#090d16', surface: '#151d2b', text: '#e8eef8', muted: '#94a3b8', accent: '#8bb8ff', border: '#2a3850', success: '#69d6a5', warning: '#e8bd70', danger: '#ff858b' })}>Reset</Button><Button type="button" disabled={!themeDraft.name.trim()} onClick={() => { const id = editingThemeID || themeDraft.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40); if (!id || BUILTIN_WEB_THEMES.some((item) => item.id === id) || (!editingThemeID && config.web.custom_themes?.[id])) { setNotice('Choose a unique name that does not match an existing theme.'); return; } const customThemes = { ...(config.web.custom_themes ?? {}), [id]: { ...themeDraft, name: themeDraft.name.trim() } }; patchConfig({ web: { ...config.web, custom_themes: customThemes, theme: id } }); setEditingThemeID(''); setNotice(editingThemeID ? 'Custom palette updated.' : 'Custom palette created.'); }}><Save size={14} /> {editingThemeID ? 'Save palette' : 'Create & apply'}</Button></div>
             </section>
 
             <ToggleSetting title="Compact density" description="Fit more rows and activity into the same viewport." checked={config.web.compact} onChange={(value) => patchConfig({ web: { ...config.web, compact: value } })} />
