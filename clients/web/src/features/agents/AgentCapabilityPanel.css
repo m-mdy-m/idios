@@ -253,6 +253,7 @@
 .agent-capability-panel__field input,
 .agent-capability-panel__field select,
 .agent-capability-panel__field textarea {
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
   min-height: 42px;

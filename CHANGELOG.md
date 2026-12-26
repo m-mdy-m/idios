@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Keep agent permission form fields inside their grid columns so they no longer overflow the panel or touch each other.
 - Stop sending native thinking requests for Shelf translation and enforce model reasoning capabilities in the shared generation and streaming runtime; unsupported reasoning parameters now degrade to ordinary generation instead of failing translation.
 - Make fresh Shelf discussions independent in their opening specialist analysis, then use role-relevant peer selection for later critique and MIMI's round-by-round and final adjudication.
 - Give each agent's single correction attempt a fresh provider timeout; budget retries in the sequential discussion deadline so a slow first response cannot consume the repair window.
