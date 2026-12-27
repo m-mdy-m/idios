@@ -16,6 +16,7 @@ In the chat, connect a folder and open **Project map**.
 - **Seven dimensions:** structural, technical, architectural, convention, operational, historical and task.
 - **Evidence:** each fact records its source files, their SHA-256 hashes and how it was derived. The map records when it was extracted.
 - **Kind:** `observed` was read from a file, `inferred` was concluded from what was read (module dependencies), `unknown` is missing.
+- **Architecture:** module dependencies, entry points, API contract files and literal HTTP route declarations (Go `Handle`/`HandleFunc`, JavaScript/TypeScript Express-style methods, Python decorators). Mounted prefixes, dynamic paths and full data flow are not resolved.
 - **Files to read first,** each with its reasons.
 - **Symbols:** Go files are parsed. Other supported languages use line patterns, which can miss declarations; the method is shown.
 - **References:** Go package-level function and type uses are indexed from the syntax tree, resolving same-package identifiers and imports within indexed modules. This is syntactic, not type-checked, and capped at 20 uses per declaration and 2,000 entries; other languages have no reference index yet.
