@@ -65,7 +65,7 @@ func TestExtractRTFRejectsNonRTFAndMalformedGroups(t *testing.T) {
 }
 
 func TestExtractRTFRejectsExcessiveGroupNesting(t *testing.T) {
-	input := "{\\\\rtf1" + strings.Repeat("{", maxRTFGroupDepth+1) + "text" + strings.Repeat("}", maxRTFGroupDepth+1) + "}"
+	input := `{\\rtf1` + strings.Repeat("{", maxRTFGroupDepth+1) + "text" + strings.Repeat("}", maxRTFGroupDepth+1) + "}"
 	if got, ok := extractRTF(input); ok {
 		t.Fatalf("extractRTF accepted excessive nesting and returned %q", got)
 	}
