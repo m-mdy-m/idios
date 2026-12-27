@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Mimi Nodecode core in the tree (#151)
+
+- `third_party/nodecode` holds the runtime core of Nodecode v0.1.23 (MIT), without its terminal UI, CLI, ACP or importers, and builds to one executable that the Go RPC adapter drives.
+- Not wired into the product: there is no sandbox yet.
+
 ### Mimi chat workspace (#152)
 
 - Conversations can be created, switched, searched, renamed and deleted (deleting asks for a second click).
