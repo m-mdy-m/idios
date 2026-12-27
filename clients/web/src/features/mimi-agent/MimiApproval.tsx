@@ -25,7 +25,7 @@ export function MimiApproval({ request, onDone }: { request: MimiApprovalRequest
     {error && <p className={styles.failed} role="alert">{error}</p>}
     <div className={styles.row}>
       <button type="button" disabled={sending} onClick={() => void decide(false)}>Decline</button>
-      <button type="button" disabled={sending} onClick={() => void decide(true)}>{request.kind === 'run' ? 'Run it' : 'Apply change'}</button>
+      <button type="button" disabled={sending} onClick={() => void decide(true)}>{request.kind === 'run' ? 'Run it' : request.kind === 'learn' ? 'Read and learn' : 'Apply change'}</button>
     </div>
   </section>;
 }

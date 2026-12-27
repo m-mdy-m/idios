@@ -150,6 +150,32 @@ func openRunningServer(
 	return true, nil
 }
 
+// startBackgroundServer starts `idios serve` and waits until it answers.
+func startBackgroundServer() error {
+	cfg, err := config.LoadAppConfig()
+	if err != nil {
+		return err
+	}
+	baseURL, err := server.ControlURL(cfg)
+	if err != nil {
+		return err
+	}
+	if running, _ := server.Probe(baseURL); running {
+		return nil
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err := server.StartDetached(executable, "serve", "--no-open"); err != nil {
+		return err
+	}
+	if !waitForServer(baseURL, 5*time.Second) {
+		return fmt.Errorf("IDIOS server did not become ready at %s", baseURL)
+	}
+	return nil
+}
+
 func runWeb(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("idios web", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -340,7 +366,6 @@ Usage:
 
 The server binds to loopback only. 'install' enables per-user startup on login.`)
 }
-
 
 // daemonInstallStartArgs keeps the resident service headless on login.
 // The native desktop shell is started independently by its desktop shortcut.

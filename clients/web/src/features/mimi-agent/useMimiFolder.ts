@@ -3,9 +3,19 @@ import { api, type MimiAgentEvent, type MimiSession, type MimiTranscriptTurn } f
 
 export type MimiApprovalRequest = Extract<MimiAgentEvent, { type: 'approval' }>;
 
+const FOLDER_MODE_KEY = 'idios.mimi.folder-mode';
+
+function readFolderMode(): boolean {
+  try {
+    return localStorage.getItem(FOLDER_MODE_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
 /** Folder mode state for the Mimi chat. The grant and sessions live on the server. */
 export function useMimiFolder() {
-  const [active, setActive] = useState(false);
+  const [active, setActive] = useState(readFolderMode);
   const [loading, setLoading] = useState(false);
   const [root, setRoot] = useState('');
   const [error, setError] = useState('');
@@ -91,6 +101,19 @@ export function useMimiFolder() {
     setApproval((current) => (current?.approval_id === id ? null : current));
   }, []);
 
+
+  // Folder mode stays as it was left, so asking in chat needs no setup again.
+  useEffect(() => {
+    try {
+      localStorage.setItem(FOLDER_MODE_KEY, active ? 'on' : 'off');
+    } catch {
+      // The choice then lasts only for this page.
+    }
+  }, [active]);
+  const restored = useRef(active);
+  useEffect(() => {
+    if (restored.current) void refresh();
+  }, [refresh]);
 
   const toggle = useCallback(() => {
     setActive(!active);

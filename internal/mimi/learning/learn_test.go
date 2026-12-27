@@ -1,0 +1,86 @@
+package learning
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"idios/internal/mimi/agent"
+	"idios/internal/mimi/knowledge"
+	"idios/internal/mimi/workspace"
+)
+
+func TestResolveFindsPathsSiblingsAndLearnedNames(t *testing.T) {
+	base := t.TempDir()
+	current, sibling := filepath.Join(base, "project"), filepath.Join(base, "talken")
+	elsewhere := filepath.Join(t.TempDir(), "faraway")
+	for _, dir := range []string{filepath.Join(current, "docs"), sibling, elsewhere} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := knowledge.Store{Dir: t.TempDir()}
+	if _, err := store.Save(knowledge.Note{Directory: elsewhere, Learned: time.Now(), Body: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", base)
+	t.Setenv("USERPROFILE", base)
+	for ref, want := range map[string]string{
+		"":         current,
+		"docs":     filepath.Join(current, "docs"),
+		"talken":   sibling,
+		"~/talken": sibling,
+		sibling:    sibling,
+		"faraway":  elsewhere,
+	} {
+		if got, err := Resolve(store, current, ref); err != nil || got != want {
+			t.Errorf("Resolve(%q) = %q, %v; want %q", ref, got, err, want)
+		}
+	}
+	if _, err := Resolve(store, current, "missing"); err == nil {
+		t.Error("an unknown name must fail")
+	}
+}
+
+type oneReply struct{ seen []agent.Message }
+
+func (m *oneReply) Complete(_ context.Context, messages []agent.Message) (string, error) {
+	m.seen = messages
+	return "# Notes\nport 7331 (main.go)", nil
+}
+
+func TestLearnGivesTheModelTheFilesAndRecordsThem(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{"README.md": "readme-text", "main.go": "const port = 7331", "node_modules/x.js": "ignored"} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := workspace.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	store, model := knowledge.Store{Dir: t.TempDir()}, &oneReply{}
+	result, err := Learner{Model: model, Store: store}.Learn(t.Context(), root, root.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := model.seen[1].Content
+	if !strings.Contains(sent, "readme-text") || !strings.Contains(sent, "7331") || strings.Contains(sent, "ignored") {
+		t.Fatalf("sent = %s", sent)
+	}
+	if len(result.Note.Sources) != 3 || len(result.Note.Changed(root)) != 0 {
+		t.Fatalf("sources = %+v", result.Note.Sources)
+	}
+	if got := Mentioned(store, "what port does "+filepath.Base(root.Path())+" use?", ""); !strings.Contains(got, "7331") {
+		t.Fatalf("mentioned = %q", got)
+	}
+}

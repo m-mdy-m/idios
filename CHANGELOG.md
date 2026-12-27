@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Mimi in the chat (#140)
+
+- Ask Mimi in Folder mode to learn a folder ("learn ~/code/talken"), or press **Learn this folder**. Reading a folder other than the connected one needs your approval.
+- Saved notes can be read and deleted in the chat. Mimi always sees which folders it has learned and reads a note when it needs it.
+- Skills you enabled apply in Folder mode. Folder mode stays on after a reload.
+- `idios mimi ask` and `learn` are clients of `idios serve`, and start it when it is not running.
+
 ### Mimi actions (#140, M5)
 
 - Mimi can edit files and run commands when you turn it on (`--act`, or the checkbox in Folder mode). Every action is shown first and needs its own approval; commands run without a shell, with a timeout.

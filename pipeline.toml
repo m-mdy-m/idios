@@ -58,9 +58,9 @@ depends_on = ["build"]
 timeout_seconds = 900
 
 [tasks.ai-agent-model-integration]
-description = "Pull the local Qwen model with Ollama and run the real sequential Shelf discussion integration test"
+description = "Pull the local Qwen model with Ollama and run the real sequential Shelf discussion and Mimi chat integration tests"
 command = ["bash", "scripts/test-ai-agent-ollama.sh"]
-timeout_seconds = 1800
+timeout_seconds = 3600
 
 [tasks.ci]
 description = "Run the complete IDIOS CI task graph"

@@ -29,6 +29,9 @@ func terminalApprover(input *bufio.Reader, w io.Writer) action.Approver {
 		if request.Kind == action.KindRun {
 			verb = "Run"
 		}
+		if request.Kind == "learn" {
+			verb = "Read"
+		}
 		fmt.Fprintf(w, "\n%s\n%s\n%s? [y/N] ", terminalSafe(request.Title), terminalSafe(request.Detail), verb)
 		line, err := input.ReadString('\n')
 		if err != nil {

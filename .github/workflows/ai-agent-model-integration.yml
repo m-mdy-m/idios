@@ -6,6 +6,8 @@ on:
     paths:
       - ".github/workflows/ai-agent-model-integration.yml"
       - "internal/ai/**"
+      - "internal/mimi/**"
+      - "clients/server/mimi*.go"
       - "clients/web/src/features/shelf/**"
       - "clients/web/scripts/check-study-actions.mjs"
       - "pipeline.toml"
@@ -16,6 +18,8 @@ on:
     paths:
       - ".github/workflows/ai-agent-model-integration.yml"
       - "internal/ai/**"
+      - "internal/mimi/**"
+      - "clients/server/mimi*.go"
       - "clients/web/src/features/shelf/**"
       - "clients/web/scripts/check-study-actions.mjs"
       - "pipeline.toml"
