@@ -56,7 +56,10 @@ func (m *oneReply) Complete(_ context.Context, messages []agent.Message) (string
 
 func TestLearnGivesTheModelTheFilesAndRecordsThem(t *testing.T) {
 	dir := t.TempDir()
-	for name, content := range map[string]string{"README.md": "readme-text", "main.go": "const port = 7331", "node_modules/x.js": "ignored"} {
+	for name, content := range map[string]string{
+		"README.md": "readme-text", "README.rtf": `{\rtf1\ansi RTF-fact-value}`,
+		"main.go": "const port = 7331", "node_modules/x.js": "ignored",
+	} {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -76,10 +79,11 @@ func TestLearnGivesTheModelTheFilesAndRecordsThem(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := model.seen[1].Content
-	if !strings.Contains(sent, "readme-text") || !strings.Contains(sent, "7331") || strings.Contains(sent, "ignored") {
+	if !strings.Contains(sent, "readme-text") || !strings.Contains(sent, "RTF-fact-value") || strings.Contains(sent, "rtf1") ||
+		!strings.Contains(sent, "7331") || strings.Contains(sent, "ignored") {
 		t.Fatalf("sent = %s", sent)
 	}
-	if len(result.Note.Sources) != 3 || len(result.Note.Changed(root)) != 0 {
+	if len(result.Note.Sources) != 4 || len(result.Note.Changed(root)) != 0 {
 		t.Fatalf("sources = %+v", result.Note.Sources)
 	}
 	if got := Mentioned(store, "what port does "+filepath.Base(root.Path())+" use?", ""); !strings.Contains(got, "7331") {

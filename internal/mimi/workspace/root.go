@@ -254,6 +254,12 @@ func blockedName(name string) bool {
 	return false
 }
 
+// readableTextFile includes extracted document formats. RTF is read-only:
+// textFile still controls what Mimi may write.
+func readableTextFile(name string) bool {
+	return textFile(name) || strings.EqualFold(filepath.Ext(name), ".rtf")
+}
+
 func textFile(name string) bool {
 	base := strings.ToLower(filepath.Base(name))
 	// Build files often carry a variant suffix, such as Modelfile.architect or
@@ -375,7 +381,7 @@ func (r *Root) List(relative string) ([]Entry, error) {
 			}
 			entry := Entry{
 				Name: name, Path: rel, Directory: info.IsDir() && !symlink,
-				Symlink: symlink, Previewable: !symlink && info.Mode().IsRegular() && textFile(name),
+				Symlink: symlink, Previewable: !symlink && info.Mode().IsRegular() && readableTextFile(name),
 				Size: info.Size(), ModifiedAt: info.ModTime().UTC(),
 			}
 			result = append(result, entry)
@@ -407,7 +413,7 @@ func (r *Root) Read(relative string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	if !textFile(filepath.Base(clean)) {
+	if !readableTextFile(filepath.Base(clean)) {
 		return File{}, ErrNotText
 	}
 	parts := strings.Split(filepath.ToSlash(clean), "/")
@@ -459,9 +465,17 @@ func (r *Root) Read(relative string) (File, error) {
 	if !utf8.Valid(content) || strings.IndexByte(string(content), 0) >= 0 {
 		return File{}, ErrNotText
 	}
+	text := string(content)
+	if strings.EqualFold(filepath.Ext(clean), ".rtf") {
+		extracted, ok := extractRTF(text)
+		if !ok {
+			return File{}, ErrNotText
+		}
+		text = extracted
+	}
 	return File{
 		Path: filepath.ToSlash(clean), Size: info.Size(),
-		ModifiedAt: info.ModTime().UTC(), Content: string(content),
+		ModifiedAt: info.ModTime().UTC(), Content: text,
 	}, nil
 }
 
@@ -567,7 +581,7 @@ func (r *Root) Search(ctx context.Context, query string) (SearchReport, error) {
 				}
 				continue
 			}
-			if !info.Mode().IsRegular() || !textFile(name) {
+			if !info.Mode().IsRegular() || !readableTextFile(name) {
 				continue
 			}
 			if info.Size() > MaxSearchFileBytes || totalBytes+int(info.Size()) > MaxSearchTotalBytes {

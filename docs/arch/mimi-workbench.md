@@ -16,7 +16,7 @@ The current milestone provides:
 - A read-only filesystem API and a Mimi Workbench file explorer with path filtering, bounded recursive text search, file previews, and an explicit `Ask Mimi about this file` action.
 - A server-owned `os.Root` handle is pinned for the lifetime of the grant. On first grant, the opened handle is checked against the canonical path; before each operation, the canonical path and OS file identity must still match the granted directory.
 - Every requested path component is walked through its own directory handle. Internal symlinks are refused, each opened directory/file is compared with its prior `Lstat` result, and traversal outside the authorized root is rejected.
-- Rejection of absolute/relative traversal, hidden paths (except a small allowlist of project metadata), common credential directories/files, unsupported file types, binary or invalid UTF-8 data, and files over 1 MiB.
+- Rejection of absolute/relative traversal, hidden paths (except a small allowlist of project metadata), common credential directories/files, unsupported file types, binary or invalid UTF-8 data, and files over 1 MiB. RTF files are extracted to readable plain text for preview, search, learning and project maps, but remain read-only and cannot be changed by write actions.
 - Directory listings are capped at 500 returned entries and 2,000 scanned entries.
 - Recursive search is capped at depth 8, 200 directories, 500 files, 256 KiB per file, 32 MiB total scanned content, and 50 results; each result includes a source path and line number.
 - Explicit user action before file content is attached to Mimi chat. Attached file contents are untrusted reference data.

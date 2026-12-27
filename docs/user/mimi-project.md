@@ -28,7 +28,7 @@ After a folder is mapped, Mimi can query facts, symbols and Go references while 
 
 ## What is left out
 
-The map lists what it did not learn. PDF, RTF and office documents are not extracted: convert them to text or Markdown. Binary files and files over 1 MiB are reported. Git history is not read.
+The map lists what it did not learn. RTF files are read as plain text; basic formatting and embedded objects are stripped, and RTF cannot be edited through Mimi actions. PDF and office documents are not extracted: convert them to text or Markdown. Binary files and files over 1 MiB are reported. Git history is not read.
 
 Credential files, private keys, hidden directories (except a few such as `.github`), `node_modules` and `vendor` are never listed. Build outputs such as `dist` and `target` are excluded by default.
 
