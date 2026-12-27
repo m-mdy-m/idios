@@ -916,7 +916,7 @@ export function GlobalMimi() {
   }
 
   async function switchConversation(id: string) {
-    if (busy || !id || id === conversationID) return;
+    if (!conversationReady || busy || !id || id === conversationID) return;
     const selected = conversations.find((item) => item.id === id);
     if (!selected) return;
     await persistenceQueueRef.current;
@@ -934,7 +934,7 @@ export function GlobalMimi() {
   }
 
   async function startNewConversation() {
-    if (busy) return;
+    if (!conversationReady || busy) return;
     await persistenceQueueRef.current;
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
@@ -947,7 +947,7 @@ export function GlobalMimi() {
   }
 
   async function clearConversation() {
-    if (busy) return;
+    if (!conversationReady || busy) return;
     const deletedID = conversationID;
     await persistenceQueueRef.current;
     conversationRevisionRef.current += 1;
@@ -981,13 +981,13 @@ export function GlobalMimi() {
             {activeModule} · {activeRoute ? `${activeRoute.local ? 'Local' : 'Cloud'} ${activeRoute.model}` : (mimiSettings.provider_id ? 'Model selected' : 'Auto model')}
           </small>
         </div>
-        <button type="button" className="global-mimi__icon-button" onClick={() => void startNewConversation()} disabled={busy} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
-        <select className="global-mimi__conversation-select" aria-label="Switch conversation" value={conversationID} disabled={busy} onChange={(event) => void switchConversation(event.target.value)}>
+        <button type="button" className="global-mimi__icon-button" onClick={() => void startNewConversation()} disabled={busy || !conversationReady} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
+        <select className="global-mimi__conversation-select" aria-label="Switch conversation" value={conversationID} disabled={busy || !conversationReady} onChange={(event) => void switchConversation(event.target.value)}>
           {!conversations.some((item) => item.id === conversationID) && <option value={conversationID}>Current conversation</option>}
           {conversations.map((item) => <option key={item.id} value={item.id}>{item.title || 'Untitled conversation'}</option>)}
         </select>
         <button type="button" className={runtimeSettingsOpen ? 'global-mimi__icon-button is-active' : 'global-mimi__icon-button'} onClick={() => void toggleMimiSettings()} aria-label="Mimi model and connection settings" title="Mimi settings" aria-expanded={runtimeSettingsOpen}><Settings2 size={16} /></button>
-        <button type="button" className="global-mimi__icon-button" onClick={() => void clearConversation()} disabled={busy || messages.length === 0} aria-label="Delete conversation" title="Delete conversation"><Trash2 size={15} /></button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => void clearConversation()} disabled={busy || !conversationReady || messages.length === 0} aria-label="Delete conversation" title="Delete conversation"><Trash2 size={15} /></button>
         <button type="button" className="global-mimi__icon-button" onClick={() => setExpanded((value) => !value)} aria-label={expanded ? 'Restore chat size' : 'Expand chat'} title={expanded ? 'Restore size' : 'Expand'}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
         <button type="button" className="global-mimi__icon-button" onClick={() => { setOpen(false); setExpanded(false); }} aria-label="Minimize Mimi" title="Minimize"><Minus size={16} /></button>
       </header>
