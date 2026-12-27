@@ -17,7 +17,7 @@ The engine source pin intentionally matches the release inventory in `internal/m
 ## What is vendored
 
 - The complete upstream `src/` tree (161 source/resource files) from the exact release commit.
-- The upstream `nodecode.asd` ASDF system definition.
+- The upstream `nodecode.asd` ASDF system definition and `resources/config/themes/default.json`, which the ASDF build reads when constructing the image.
 - The upstream `cells/bundle.json` manifest and the built-in `nodecode-context` Cell's ASDF definition, implementation, and README.
 - Upstream MIT `LICENSE`, `NOTICE`, and the terminal core's separate `src/term/NOTICE` are retained alongside the source.
 
