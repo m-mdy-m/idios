@@ -71,8 +71,8 @@ export function useMimiFolder() {
     return root;
   }), [root, run]);
 
-    if (id !== sessionID) startedHere.current.add(id);
   const sessionStarted = useCallback((id: string) => {
+    if (id !== sessionID) startedHere.current.add(id);
     setSessionID(id);
     // The list is cosmetic here; a failure must not break the running answer.
     void reloadSessions().catch(() => undefined);
