@@ -348,3 +348,15 @@ func TestReadRejectsOversizedFiles(t *testing.T) {
 		t.Fatalf("Read oversized file error = %v", err)
 	}
 }
+
+func TestTextFileAcceptsBuildFileVariants(t *testing.T) {
+	for name, want := range map[string]bool{
+		"Modelfile": true, "Modelfile.architect": true, "Dockerfile.dev": true,
+		"Makefile.windows": true, "LICENSE": true, "core.lisp": true,
+		"Dockerfile.env": false, "Makefile.prod.env": false, "id_rsa": false, "image.png": false,
+	} {
+		if got := textFile(name); got != want {
+			t.Errorf("textFile(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
