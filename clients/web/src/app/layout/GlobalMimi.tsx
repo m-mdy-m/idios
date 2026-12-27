@@ -933,6 +933,7 @@ export function GlobalMimi() {
     await persistenceQueueRef.current;
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
+    setRenameOpen(false);
     setConversationID(selected.id);
     setMessages(selected.messages.slice(-MAX_MESSAGES).map((message) => ({
       id: message.id,
@@ -969,6 +970,7 @@ export function GlobalMimi() {
     await persistenceQueueRef.current;
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
+    setRenameOpen(false);
     setConversationID(createMimiConversationID());
     setMessages([]);
     folder.newSession(); // folder sessions remain separate and are not deleted
@@ -983,6 +985,7 @@ export function GlobalMimi() {
     await persistenceQueueRef.current;
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
+    setRenameOpen(false);
     setMessages([]);
     folder.newSession(); // the saved folder session stays until deleted
     setConversationID(createMimiConversationID());
@@ -1018,18 +1021,18 @@ export function GlobalMimi() {
       </header>
 
       <div className="global-mimi__conversation-toolbar" aria-label="Conversation controls">
-        <button type="button" className="global-mimi__icon-button" onClick={() => void startNewConversation()} disabled={busy || !conversationReady} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => void startNewConversation()} disabled={busy || !conversationReady || renameOpen} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
         <input className="global-mimi__conversation-search" type="search" aria-label="Search conversations" placeholder="Search chats" value={conversationSearch} disabled={!conversationReady} onChange={(event) => setConversationSearch(event.target.value)} />
-        <select className="global-mimi__conversation-select" aria-label="Switch conversation" value={conversationID} disabled={busy || !conversationReady} onChange={(event) => void switchConversation(event.target.value)}>
+        <select className="global-mimi__conversation-select" aria-label="Switch conversation" value={conversationID} disabled={busy || !conversationReady || renameOpen || renamingConversation} onChange={(event) => void switchConversation(event.target.value)}>
           {!visibleConversations.some((item) => item.id === conversationID) && <option value={conversationID}>Current conversation</option>}
           {visibleConversations.map((item) => <option key={item.id} value={item.id}>{item.title || 'Untitled conversation'}</option>)}
         </select>
-        <button type="button" className="global-mimi__icon-button" disabled={busy || !conversationReady || !conversations.some((item) => item.id === conversationID)} onClick={() => {
+        <button type="button" className="global-mimi__icon-button" disabled={busy || !conversationReady || renameOpen || renamingConversation || !conversations.some((item) => item.id === conversationID)} onClick={() => {
           const current = conversations.find((item) => item.id === conversationID);
           setRenameDraft(current?.title ?? '');
           setRenameOpen(true);
         }} aria-label="Rename conversation" title="Rename conversation"><Pencil size={15} /></button>
-        <button type="button" className="global-mimi__icon-button" onClick={() => void clearConversation()} disabled={busy || !conversationReady || messages.length === 0} aria-label="Delete conversation" title="Delete conversation"><Trash2 size={15} /></button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => void clearConversation()} disabled={busy || !conversationReady || renameOpen || renamingConversation || messages.length === 0} aria-label="Delete conversation" title="Delete conversation"><Trash2 size={15} /></button>
       </div>
 
       {renameOpen && <form className="global-mimi__rename-form" onSubmit={(event) => void renameConversation(event)}>
