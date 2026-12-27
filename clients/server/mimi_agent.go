@@ -40,6 +40,8 @@ type mimiAgentRequest struct {
 	SessionID    string `json:"session_id"`
 	// Learn reads the folder into a saved note instead of answering a question.
 	Learn bool `json:"learn,omitempty"`
+	// Rebuild regenerates notes and the project map when nothing changed.
+	Rebuild bool `json:"rebuild,omitempty"`
 	// ConfirmRead grants Root for this run only, leaving the connected folder as
 	// it is. The CLI uses it for the directory it was started on.
 	ConfirmRead bool `json:"confirm_read,omitempty"`
@@ -276,17 +278,17 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 	// Summarizing a whole folder is one long request.
 	learnModel := stepModel
 	learnModel.request.TimeoutSeconds = mimiLearnSeconds
-	learner := learning.Learner{Model: learnModel, Store: learning.Store(), OnEvent: emit}
+	learner := learning.Learner{Model: learnModel, Store: learning.Store(), Projects: learning.Projects(), Rebuild: input.Rebuild, OnEvent: emit}
 
 	var answer string
 	if input.Learn {
 		var result learning.Result
 		learner.OnEvent = func(e agent.Event) { emit(e); turn.Event(e) }
 		if result, err = learner.Learn(ctx, files, directory); err == nil {
-			answer = learnSummary(result)
+			answer = learning.Summary(result)
 		}
 	} else {
-		tools := agent.WorkspaceTools(files)
+		tools := append(agent.WorkspaceTools(files), learning.ProjectTools(learning.Projects(), files, directory)...)
 		background := ""
 		guidance := ""
 		required := !fresh

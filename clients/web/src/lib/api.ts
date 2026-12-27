@@ -198,6 +198,16 @@ export type MimiAgentRequest = { learn?: boolean; skills?: { name: string; descr
 
 export type MimiChange = { id: string; path: string; existed: boolean; status: 'pending' | 'applied' | 'failed' | 'undone'; created_at: string };
 export type MimiTranscriptTurn = { turn: number; question: string; answer?: string; error?: string; tools?: string[] };
+export type MimiProject = {
+  directory: string;
+  state: 'current' | 'stale' | 'unknown';
+  extracted: string;
+  stale_facts: number;
+  changes: { added?: string[]; modified?: string[]; removed?: string[]; renamed?: { from: string; to: string }[] };
+  coverage: { indexed: number; directories: number; unsupported: number; excluded: number; skipped?: { path: string; reason: string }[]; limits?: string[] };
+  facts: { dimension: string; kind: 'observed' | 'inferred' | 'unknown'; text: string; method: string; sources?: { path: string; sha256: string }[] }[];
+  important: { path: string; score: number; reasons: string[] }[];
+};
 export type MimiNote = { id: string; directory: string; learned: string; status: 'current' | 'stale' | 'missing'; changed: number; sources: number; body: string };
 export type MimiSession = { id: string; title: string; updated_at: string };
 
@@ -623,6 +633,8 @@ export const api = {
   saveAIAgent: (agent: AIAgent) => agent.id ? request<AIAgent>(`/api/ai/agents/${encodeURIComponent(agent.id)}`, json('PUT', agent)) : request<AIAgent>('/api/ai/agents', json('POST', agent)),
   deleteAIAgent: (id: string) => request<{ deleted: boolean }>(`/api/ai/agents/${encodeURIComponent(id)}`, json('DELETE')),
   mimiAgentStream: streamMimiAgent,
+  mimiProject: () => request<MimiProject>('/api/mimi/project'),
+  refreshMimiProject: (rebuild: boolean) => request<MimiProject>('/api/mimi/project', json('POST', { rebuild })),
   mimiNotes: () => request<MimiNote[]>('/api/mimi/knowledge'),
   forgetMimiNote: (id: string) => request<{ deleted: boolean }>(`/api/mimi/knowledge/${encodeURIComponent(id)}`, json('DELETE')),
   decideMimiApproval: (id: string, approve: boolean) => request<{ approved: boolean }>(`/api/mimi/agent/approvals/${encodeURIComponent(id)}`, json('POST', { approve })),

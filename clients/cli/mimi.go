@@ -17,6 +17,7 @@ import (
 	"idios/internal/domain"
 	"idios/internal/mimi/action"
 	"idios/internal/mimi/agent"
+	"idios/internal/mimi/learning"
 	mimisession "idios/internal/mimi/session"
 	"idios/internal/mimi/workspace"
 )
@@ -27,12 +28,15 @@ const mimiUsage = `Usage:
   idios mimi undo ID
   idios mimi sessions [DIR]
   idios mimi sessions show|delete ID
-  idios mimi learn [--provider ID] [--model NAME] [--allow-cloud] DIR
+  idios mimi learn [--provider ID] [--model NAME] [--allow-cloud] [--rebuild] DIR
+  idios mimi map [--rebuild] [--section NAME] DIR
+  idios mimi status DIR
   idios mimi knowledge [DIR|ID]
   idios mimi forget DIR|ID
 
 Options must appear before DIR.
 learn saves notes about DIR; ask uses them and says when their sources changed.
+map builds or refreshes a project map without a model; status says whether it is current.
 --session saves the conversation (including what Mimi read) in the IDIOS database,
 so a later question can build on it. Without it nothing is saved.
 Mimi reads files inside DIR only (credential and hidden files are skipped).
@@ -46,6 +50,7 @@ type mimiOptions struct {
 	session         string // "", "new", "last" or a session ID
 	act             bool
 	allowCloud      bool
+	rebuild         bool
 }
 
 // newMimiModel is replaced in tests. Tests that replace this package-level seam must stay serialized.
@@ -58,6 +63,10 @@ func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer, openS
 	}
 	switch args[0] {
 	case "ask", "learn":
+	case "map":
+		return runMimiMap(ctx, args[1:], stdout, stderr)
+	case "status":
+		return runMimiStatus(ctx, args[1:], stdout, stderr)
 	case "knowledge":
 		return runMimiKnowledge(args[1:], stdout, stderr)
 	case "sessions":
@@ -80,6 +89,9 @@ func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer, openS
 	if args[0] == "ask" {
 		flags.StringVar(&opts.session, "session", "", "save the conversation: new, last or a session ID")
 		flags.BoolVar(&opts.act, "act", false, "let Mimi propose changes and commands, each needing your approval")
+	}
+	if args[0] == "learn" {
+		flags.BoolVar(&opts.rebuild, "rebuild", false, "regenerate the notes even when nothing changed")
 	}
 	flags.BoolVar(&opts.allowCloud, "allow-cloud", false, "allow sending file contents to a cloud provider")
 	if err := flags.Parse(args[1:]); err != nil {
@@ -182,7 +194,7 @@ func mimiAsk(ctx context.Context, opts mimiOptions, dir, question string, openSt
 	reference, fresh := savedNotes(root, progress)
 	a := &agent.Agent{
 		// Current notes may answer on their own; otherwise the files must be read.
-		Model: model, Tools: agent.WorkspaceTools(root), RequireTool: !fresh,
+		Model: model, Tools: append(agent.WorkspaceTools(root), learning.ProjectTools(learning.Projects(), root, root.Path())...), RequireTool: !fresh,
 		HistoryBytes: agent.HistoryBytes(contextTokens), OnEvent: progressPrinter(progress),
 	}
 	if opts.session == "" && !opts.act {

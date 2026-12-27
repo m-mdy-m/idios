@@ -65,7 +65,7 @@ func (s *Server) listMimiNotes(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) forgetMimiNote(w http.ResponseWriter, r *http.Request) {
-	if _, err := learning.Store().Forget(r.PathValue("id")); err != nil {
+	if _, err := learning.Forget(learning.Store(), learning.Projects(), r.PathValue("id")); err != nil {
 		if errors.Is(err, knowledge.ErrNotFound) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "that note no longer exists"})
 			return
@@ -112,12 +112,8 @@ func learnTool(files grantedFiles, learner learning.Learner, approve action.Appr
 			if err != nil {
 				return "", err
 			}
-			return learnSummary(result), nil
+			return learning.Summary(result), nil
 		}}
-}
-
-func learnSummary(result learning.Result) string {
-	return fmt.Sprintf("Learned %s from %d sources and saved these notes:\n\n%s", result.Note.Directory, len(result.Note.Sources), result.Note.Body)
 }
 
 // skillTool offers the skills the user enabled. Only their names are always in

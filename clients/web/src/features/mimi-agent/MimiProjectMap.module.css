@@ -1,0 +1,18 @@
+.map { overflow-wrap: anywhere; }
+.map summary { cursor: pointer; }
+.map p { margin: 6px 0 0; }
+.badge { margin-inline-start: 6px; padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; font-size: 10px; }
+.badge[data-state='current'] { color: var(--green); }
+.badge[data-state='stale'] { color: var(--amber, var(--red)); }
+.error { color: var(--red); }
+.actions, .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.tabs button { text-transform: capitalize; }
+.tabs button[aria-pressed='true'] { border-color: var(--accent); }
+.facts, .plain { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.facts li { line-height: 1.5; }
+.facts details { color: var(--muted); }
+.facts code { display: block; }
+.kind { margin-inline-end: 6px; color: var(--muted); font-size: 9px; text-transform: uppercase; }
+.kind[data-kind='inferred'] { color: var(--accent); }
+.kind[data-kind='unknown'] { color: var(--red); }
+.plain small { display: block; color: var(--muted); }
