@@ -32,7 +32,7 @@ Commands:
 		}
 	}
 	fmt.Fprint(w, `  idios help [COMMAND...]  Show help for one command
-  idios mimi ask DIR Q     Let Mimi read a directory and answer
+  idios mimi COMMAND       Ask Mimi about a directory or let it learn one
   idios protocol           Print the machine-readable contract version
   idios version            Print the Engine version
 `)

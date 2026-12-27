@@ -50,3 +50,63 @@
 .activity { margin-bottom: 6px; color: var(--muted); font-size: 10px; }
 .activity ol { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 .failed { color: var(--red); }
+
+.row select {
+  min-width: 0;
+  flex: 1;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--bg-elevated);
+  font: inherit;
+}
+
+.transcript { color: var(--text-soft); font-size: 11px; }
+.transcript ol { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 0; padding-left: 18px; }
+.transcript p { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.transcript small { color: var(--muted); overflow-wrap: anywhere; }
+.question { color: var(--text); font-weight: 600; }
+
+.approval {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 55%;
+  margin: 0 12px 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--accent, var(--border-strong));
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--surface-raised);
+  font-size: 11px;
+}
+
+.approval pre, .output {
+  min-height: 0;
+  max-height: 220px;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  font-size: 10px;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approval button {
+  padding: 5px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.approval button:disabled { opacity: 0.5; cursor: default; }
+.changes { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; padding: 0; list-style: none; }
+.changes li { display: flex; align-items: center; gap: 6px; }
+.changes code { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

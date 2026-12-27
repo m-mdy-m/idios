@@ -83,3 +83,9 @@ func invalidInput(err error) error {
 	}
 	return fmt.Errorf("%w: %v", domain.ErrInvalid, err)
 }
+
+// MimiStore returns Mimi's session storage when the backend provides it.
+func (s *Service) MimiStore() (ports.MimiStore, bool) {
+	store, ok := s.store.(ports.MimiStore)
+	return store, ok
+}

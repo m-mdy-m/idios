@@ -1,6 +1,6 @@
 # Mimi Workbench architecture
 
-Status: first workspace milestone implemented as an explicit, read-only local folder grant, bounded explorer, preview, and recursive text search. The Nodecode RPC contract has been evaluated and prototyped behind a mandatory sandbox interface, but no real sandbox launcher is shipped and model-driven Nodecode sessions are not enabled. Agent execution, file mutation, terminal commands, and Git mutations remain disabled.
+Status: first workspace milestone implemented as an explicit, read-only local folder grant, bounded explorer, preview, and recursive text search. The Nodecode RPC contract has been evaluated and prototyped behind a mandatory sandbox interface, but no real sandbox launcher is shipped and model-driven Nodecode sessions are not enabled. In the Workbench page, agent execution, file mutation, terminal commands, and Git mutations remain disabled; the separate Folder chat and CLI agent are described below.
 
 ## Product intent
 
@@ -32,7 +32,7 @@ No workspace writes, shell execution, Git mutations, network tools, or unrestric
 
 ## CLI agent
 
-`idios mimi ask` is a separate, Go-native, read-only tool loop (`internal/mimi/agent`). It exposes only `list`, `read` and `search` over the `os.Root` boundary above, copies and runs no Nodecode code, and grants no write, shell, Git or network tools. The Web Workbench does not use it yet. The statement above that agent execution is disabled applies to the Workbench.
+`idios mimi ask` is a separate, Go-native, read-only tool loop (`internal/mimi/agent`). It exposes only `list`, `read` and `search` over the `os.Root` boundary above, copies and runs no Nodecode code, and grants no write, shell, Git or network tools. `learn` stores its notes through `internal/mimi/knowledge`; they are untrusted reference data when `ask` reuses them. The Web Workbench does not use it yet. The statement above that agent execution is disabled applies to the Workbench.
 
 ## Nodecode core evaluation
 
@@ -79,13 +79,38 @@ A wrapper that merely scans prompt text or refuses a few command spellings is no
 
 ## Folder mode in the chat
 
-`POST /api/mimi/agent/stream` takes `question`, `root`, `provider_id`, `model`, `allow_cloud` and `history`, and answers with server-sent events: `start`, one `tool` per call, then `answer` and `done`, or `error`. It runs the same read-only loop as `idios mimi ask` on the folder granted through `/api/mimi/workspace`; there is no second grant.
+`POST /api/mimi/agent/stream` takes `question`, `root`, `provider_id`, `model`, `allow_cloud` and `session_id`, and answers with server-sent events: `start`, one `tool` per call, then `answer` and `done`, or `error`. It runs the same loop as `idios mimi ask` on the folder granted through `/api/mimi/workspace`; there is no second grant. It is read-only unless `allow_actions` is set (see Actions).
 
 - `root` must equal the granted folder, so a switch made elsewhere is not used silently.
 - The grant is rechecked before every tool call and every model call. After a revoke or switch nothing more is sent.
 - A local model is required unless `allow_cloud` is set. The checked provider is pinned for the whole run.
-- `history` holds recent chat turns. It is dropped for a non-local model, and the chat leaves earlier folder answers out of its own non-local requests.
+- A note saved by `idios mimi learn` for the same folder is added. While its sources are unchanged Mimi may answer from it without reading; `start` reports `notes` as `current` or `stale`.
 - A run is limited to the agent step limit and ten minutes.
+
+## Sessions and context
+
+Folder mode conversations are saved in the Engine database. `mimi_sessions` names the folder; `mimi_session_entries` is its log of questions, tool calls with their results, answers and errors. Entries cannot be updated or deleted one by one. Deleting a session (`DELETE /api/mimi/sessions/{id}`) removes its log; `GET /api/mimi/sessions` lists the sessions of the granted folder and `GET /api/mimi/sessions/{id}` returns one as turns (questions, answers, errors and the call names, never tool results), which the chat shows again when a session is resumed. One run per session at a time; a second request gets 409.
+
+- A session stays bound to its folder and is listed again after a restart. Session listing and deletion rely on IDIOS's local single-user server boundary; session IDs are not per-user authorization tokens, so do not expose an unauthenticated server to untrusted clients.
+- The model sees the last four turns (questions and answers, bounded) and one line for each of up to twenty older ones. Tool results of earlier turns are not in context. The current turn loads the log once and keeps a run-local snapshot for recall, while still rechecking the folder grant before returning it.
+- The `recall` tool reads a turn back word for word, in pages, or searches the log. A logged tool result is cut at 64 KiB.
+- When calls of the current turn are dropped to save space, the model is told so.
+- Mimi asks Ollama for a 16,384-token context window (`num_ctx`); the runtime default is often much smaller and truncates silently. `IDIOS_MIMI_CONTEXT_TOKENS` changes it (4,096 to 131,072). Other providers size their context themselves. Asking for a different size than your other Ollama requests use makes Ollama reload the model.
+- `idios mimi ask --session new|last|ID` uses the same log from the CLI, and `idios mimi sessions` lists, shows and deletes. Without `--session` nothing is saved.
+- A non-local model gets no earlier turns and no `recall`.
+- The log holds file contents, stays after the folder is revoked, and is part of a workspace backup.
+
+## Actions
+
+With `allow_actions` (chat) or `--act` (CLI) the agent also gets `edit`, `write` and `run` (`internal/mimi/action`). This applies to Folder mode and the CLI agent only; the Workbench page itself still cannot write or run.
+
+- Every action is approved on its own. There is no standing grant and no "always allow".
+- Local models only. The CLI needs an interactive terminal; a pipe cannot approve.
+- `edit` and `write` follow the same path rules as reading: no hidden or credential files, no symlinks, text files up to 1 MiB, existing directory. The user sees a diff with control and bidirectional characters spelled out. A diff over 32 KiB is refused. The file must still be what the diff was made from, is replaced atomically and keeps its permissions. A file with mixed line endings must be matched exactly.
+- Undo data (`mimi_changes`) is saved before the write. `idios mimi undo ID` or the chat restores the file, only if nothing changed it since. It is kept when a session is deleted, holds file contents and is part of a workspace backup.
+- `run` starts one program without a shell, in the folder, with a small environment (no API keys), no input, a timeout (2 minutes, at most 10) and bounded output. On Linux and macOS the whole process group is killed on timeout or stop; on Windows only the started process. **It is not sandboxed and cannot be undone**: see [the sandbox decision](mimi-sandbox.md).
+- Requests, decisions and results are appended to the capability audit under agent `mimi`, secrets redacted. If a request or approval cannot be audited, nothing runs.
+- The chat receives an `approval` event and answers with `POST /api/mimi/agent/approvals/{id}`. No answer in five minutes, a closed stream or a revoked folder mean no. `GET /api/mimi/actions` and `POST /api/mimi/actions/{id}/undo` list and undo changes.
 
 ## Planned Workbench layers
 

@@ -485,7 +485,9 @@ func firstJSONInt(fields map[string]json.RawMessage, names ...string) int {
 func (p *openAIProvider) Generate(ctx context.Context, input GenerateRequest) (GenerateResponse, error) {
 	started := time.Now()
 	payload, payloadErr := openAIProviderPayload(p.cfg, input, false)
-	if payloadErr != nil { return GenerateResponse{}, payloadErr }
+	if payloadErr != nil {
+		return GenerateResponse{}, payloadErr
+	}
 	_, data, err := requestJSON(ctx, p.client, http.MethodPost, endpoint(p.cfg.BaseURL, "chat/completions"), p.cfg.APIKey, payload)
 	if err != nil {
 		return GenerateResponse{}, err
@@ -494,7 +496,7 @@ func (p *openAIProvider) Generate(ctx context.Context, input GenerateRequest) (G
 		Model   string `json:"model"`
 		Choices []struct {
 			Message struct {
-				Content     json.RawMessage `json:"content"`
+				Content     json.RawMessage    `json:"content"`
 				Annotations []openAIAnnotation `json:"annotations"`
 			} `json:"message"`
 		} `json:"choices"`
@@ -510,8 +512,12 @@ func (p *openAIProvider) Generate(ctx context.Context, input GenerateRequest) (G
 		return GenerateResponse{}, &Error{Code: "provider_request_failed", Message: "The AI provider returned no completion choices"}
 	}
 	content, err := decodeContent(parsed.Choices[0].Message.Content)
-	if err != nil { return GenerateResponse{}, err }
-	if input.WebSearch { content = appendOpenRouterSources(content, parsed.Choices[0].Message.Annotations) }
+	if err != nil {
+		return GenerateResponse{}, err
+	}
+	if input.WebSearch {
+		content = appendOpenRouterSources(content, parsed.Choices[0].Message.Annotations)
+	}
 	model := parsed.Model
 	if model == "" {
 		model = input.Model
@@ -520,9 +526,9 @@ func (p *openAIProvider) Generate(ctx context.Context, input GenerateRequest) (G
 }
 
 type openAIAnnotation struct {
-	Type string `json:"type"`
+	Type        string `json:"type"`
 	URLCitation struct {
-		URL string `json:"url"`
+		URL   string `json:"url"`
 		Title string `json:"title"`
 	} `json:"url_citation"`
 }
@@ -532,19 +538,27 @@ func appendOpenRouterSources(content string, annotations []openAIAnnotation) str
 	var sources []string
 	for _, annotation := range annotations {
 		url := strings.TrimSpace(annotation.URLCitation.URL)
-		if annotation.Type != "url_citation" || url == "" || seen[url] { continue }
+		if annotation.Type != "url_citation" || url == "" || seen[url] {
+			continue
+		}
 		seen[url] = true
 		title := strings.TrimSpace(annotation.URLCitation.Title)
-		if title == "" { title = url }
+		if title == "" {
+			title = url
+		}
 		sources = append(sources, "- ["+title+"]("+url+")")
 	}
-	if len(sources) == 0 { return content }
+	if len(sources) == 0 {
+		return content
+	}
 	return strings.TrimRight(content, "\n") + "\n\nSources\n" + strings.Join(sources, "\n")
 }
 
 func openAIProviderPayload(cfg ProviderConfig, input GenerateRequest, stream bool) (map[string]any, error) {
 	payload := openAIPayload(input, stream)
-	if !input.WebSearch { return payload, nil }
+	if !input.WebSearch {
+		return payload, nil
+	}
 	if cfg.Type != ProviderOpenRouter {
 		return nil, &Error{Code: "unsupported_capability", Message: "Web search is available only through an OpenRouter provider"}
 	}
@@ -614,7 +628,9 @@ func (p *openAIProvider) Stream(ctx context.Context, input GenerateRequest, emit
 // ignored because they may contain private chain-of-thought.
 func (p *openAIProvider) StreamEvents(ctx context.Context, input GenerateRequest, emit func(ProviderStreamEvent) error) error {
 	payload, payloadErr := openAIProviderPayload(p.cfg, input, true)
-	if payloadErr != nil { return payloadErr }
+	if payloadErr != nil {
+		return payloadErr
+	}
 	encoded, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint(p.cfg.BaseURL, "chat/completions"), bytes.NewReader(encoded))
 	if err != nil {
@@ -737,7 +753,7 @@ func (p *openAIProvider) Health(ctx context.Context) HealthStatus {
 
 func (p *ollamaProvider) ID() string         { return p.cfg.ID }
 func (p *ollamaProvider) Kind() ProviderKind { return ProviderOllama }
-func (p *ollamaProvider) Local() bool        { return true }
+func (p *ollamaProvider) Local() bool        { return isConfigLocal(p.cfg) }
 
 func (p *ollamaProvider) ListModels(ctx context.Context) ([]Model, error) {
 	_, data, err := requestJSON(ctx, p.client, http.MethodGet, endpoint(p.cfg.BaseURL, "api/tags"), "", nil)
@@ -1071,6 +1087,9 @@ func (p *ollamaProvider) Generate(ctx context.Context, input GenerateRequest) (G
 	if input.MaxTokens > 0 {
 		options["num_predict"] = input.MaxTokens
 	}
+	if input.ContextTokens > 0 {
+		options["num_ctx"] = input.ContextTokens
+	}
 	if len(options) > 0 {
 		payload["options"] = options
 	}
@@ -1113,6 +1132,9 @@ func (p *ollamaProvider) StreamEvents(ctx context.Context, input GenerateRequest
 	}
 	if input.MaxTokens > 0 {
 		options["num_predict"] = input.MaxTokens
+	}
+	if input.ContextTokens > 0 {
+		options["num_ctx"] = input.ContextTokens
 	}
 	payload := ollamaPayload(input, true)
 	if len(options) > 0 {
@@ -1209,19 +1231,23 @@ func (p *ollamaProvider) Health(ctx context.Context) HealthStatus {
 }
 
 func isConfigLocal(cfg ProviderConfig) bool {
-	if cfg.Type == ProviderOllama {
-		return true
-	}
 	u, err := url.Parse(cfg.BaseURL)
 	if err != nil {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
-	if host == "localhost" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".lan") || strings.HasSuffix(host, ".internal") {
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	loopback := host == "localhost" || (ip != nil && ip.IsLoopback())
+	if loopback {
 		return true
 	}
-	ip := net.ParseIP(strings.Trim(host, "[]"))
-	if ip != nil && ip.IsLoopback() {
+	// Ollama is often exposed on another machine or a remote host. The provider
+	// implementation alone does not make that endpoint local to this computer.
+	// Only loopback Ollama endpoints are safe for Mimi's local-only file access.
+	if cfg.Type == ProviderOllama {
+		return false
+	}
+	if strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".lan") || strings.HasSuffix(host, ".internal") {
 		return true
 	}
 	if cfg.TrustedLocal {

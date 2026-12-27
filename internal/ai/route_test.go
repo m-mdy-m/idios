@@ -46,3 +46,40 @@ func TestNoFallbackStaysOnSelectedProvider(t *testing.T) {
 		t.Fatal("test setup does not exercise fallback")
 	}
 }
+
+func TestOllamaIsLocalOnlyOnLoopback(t *testing.T) {
+	tests := []struct {
+		name    string
+		baseURL string
+		trusted bool
+		want    bool
+	}{
+		{name: "IPv4 loopback", baseURL: "http://127.0.0.1:11434", want: true},
+		{name: "localhost", baseURL: "http://localhost:11434", want: true},
+		{name: "IPv6 loopback", baseURL: "http://[::1]:11434", want: true},
+		{name: "private LAN address", baseURL: "http://192.168.1.20:11434", trusted: true, want: false},
+		{name: "public hostname", baseURL: "https://ollama.example.com", want: false},
+		{name: "trusted-local flag does not make remote Ollama local", baseURL: "http://10.0.0.2:11434", trusted: true, want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cfg := ProviderConfig{ID: "ollama-test", Name: "Ollama test", Type: ProviderOllama, BaseURL: test.baseURL, TrustedLocal: test.trusted}
+			if got := isConfigLocal(cfg); got != test.want {
+				t.Fatalf("isConfigLocal(%q) = %t, want %t", test.baseURL, got, test.want)
+			}
+			provider, err := newProvider(cfg)
+			if test.name == "public hostname" {
+				if err == nil {
+					t.Fatal("a public Ollama endpoint must be rejected")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := provider.Local(); got != test.want {
+				t.Fatalf("provider.Local() for %q = %t, want %t", test.baseURL, got, test.want)
+			}
+		})
+	}
+}

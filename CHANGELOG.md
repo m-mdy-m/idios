@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Mimi actions (#140, M5)
+
+- Mimi can edit files and run commands when you turn it on (`--act`, or the checkbox in Folder mode). Every action is shown first and needs its own approval; commands run without a shell, with a timeout.
+- File changes can be undone (`idios mimi undo`, or in the chat). Everything requested, approved and run is in the capability audit.
+- Schema version 27: an older build cannot open an upgraded database.
+
+### Mimi sessions (#140, M4)
+
+- Resuming a session in Folder mode shows its saved turns again.
+- `idios mimi ask --session new|last|ID` and `idios mimi sessions` use the chat's session log from the CLI.
+- Mimi asks Ollama for a 16,384-token context window so long tasks are not silently truncated (`IDIOS_MIMI_CONTEXT_TOKENS` changes it).
+- The model is told when earlier calls or turns are not in its context. A session accepts one run at a time.
+
 ### Fixed
 
 - Keep agent permission form fields inside their grid columns so they no longer overflow the panel or touch each other.
@@ -18,8 +31,10 @@
 
 ### Added
 
+- Save Mimi folder conversations as sessions that survive restarts. Older turns leave the model context and are read back with a new `recall` tool; the session log is append-only and can be deleted as a whole.
 - Add a folder mode to the Mimi chat: connect or revoke a read-only folder, ask about it, and see each tool call. It uses the new `POST /api/mimi/agent/stream` endpoint, stays on local models unless cloud is allowed for that question, and stops when folder access is revoked.
 - Add `idios mimi ask DIR QUESTION`: a read-only agent that explores a directory with a local model (#140).
+- Add `idios mimi learn`, `knowledge` and `forget`: Mimi saves Markdown notes about a directory, `ask` uses them, and changed sources are reported (#140).
 - Add eleven Web themes (Sumi, Indigo, Washi, Matcha, Nord, Gruvbox, Tokyo Night, Mocha, Dracula, Solarized, High contrast) and a top-bar theme switcher.
 - Refresh the Web shell and the Mimi chat: one composer for text and context tools, a compact header, and a copy button on answers.
 - Add provider-backed Repository Hub Releases, separate Git Tags, bounded history loading, asset metadata, and tag-to-tag comparison for GitHub, GitLab and SourceForge where supported.
