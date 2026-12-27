@@ -68,18 +68,21 @@ func TestBuildDescribesTheProjectWithEvidence(t *testing.T) {
 		"Go module demo (go 1.25)", "github.com/x/y v1.0.0", "frameworks: React ^19", "test runners: Vitest",
 		"Makefile targets: test", "script build: vite build", "runs: make test", "Program entry point: cmd/demo/main.go",
 		"cmd/demo depends on internal/core", "TODO: retry", "README.md:2: ship it", "Git history is not read",
-		"notes.pdf — PDF text is not extracted", "letter.rtf — RTF is not extracted", "logo.png — unsupported", "blob.txt — binary content",
+		"notes.pdf — PDF text is not extracted", "logo.png — unsupported", "blob.txt — binary content",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("map lacks %q", want)
 		}
 	}
-	for _, unwanted := range []string{"top-secret", ".env", "server.pem", "x/z", "dist/out.js"} {
+	if _, ok := m.Files["letter.rtf"]; !ok {
+		t.Error("extracted RTF was not indexed")
+	}
+	for _, unwanted := range []string{"top-secret", ".env", "server.pem", "x/z", "dist/out.js", "letter.rtf —"} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("map exposes %q", unwanted)
 		}
 	}
-	if m.Coverage.Unsupported != 4 || m.Coverage.Excluded != 1 {
+	if m.Coverage.Unsupported != 3 || m.Coverage.Excluded != 1 {
 		t.Errorf("coverage = %+v", m.Coverage)
 	}
 	for _, fact := range m.Facts {

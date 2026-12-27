@@ -203,7 +203,7 @@ func TestWritesStayInsideTheAllowedFiles(t *testing.T) {
 	if err := os.Symlink(filepath.Dir(outside), filepath.Join(f.dir, "linkdir")); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"../x.txt", outside, ".env", ".git/config", "secrets/a.txt", "key.pem", "tool.exe", "link.txt", "linkdir/outside.txt", "missing/a.txt"} {
+	for _, path := range []string{"../x.txt", outside, ".env", ".git/config", "secrets/a.txt", "key.pem", "tool.exe", "notes.rtf", "link.txt", "linkdir/outside.txt", "missing/a.txt"} {
 		if _, err := f.call(t, "write", map[string]string{"path": path, "content": "owned"}); err == nil {
 			t.Fatalf("write %q was allowed", path)
 		}

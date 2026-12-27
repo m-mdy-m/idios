@@ -84,8 +84,6 @@ func unsupportedHint(name string) string {
 	switch strings.ToLower(path.Ext(name)) {
 	case ".pdf":
 		return "PDF text is not extracted here; convert it to .txt or .md"
-	case ".rtf":
-		return "RTF is not extracted; save it as .txt or .md"
 	case ".doc", ".docx", ".odt", ".ppt", ".pptx", ".xls", ".xlsx":
 		return "office documents are not extracted; export to .txt, .md or .csv"
 	default:
@@ -234,7 +232,11 @@ func walk(ctx context.Context, files Files, rules Rules, visit func(workspace.Fi
 					coverage.skip(entry.Path, "larger than 1 MiB")
 				case errors.Is(err, workspace.ErrNotText):
 					coverage.Unsupported++
-					coverage.skip(entry.Path, "binary content")
+					reason := "binary content"
+					if strings.EqualFold(path.Ext(entry.Name), ".rtf") {
+						reason = "RTF could not be extracted"
+					}
+					coverage.skip(entry.Path, reason)
 				case err != nil:
 					coverage.skip(entry.Path, "could not be read")
 					coverage.limit("some files could not be read")

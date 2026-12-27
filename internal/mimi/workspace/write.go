@@ -23,7 +23,7 @@ func Hash(content string) string {
 }
 
 // writable opens the parent of a file that Mimi may change. It applies the same
-// path rules as Read: nothing hidden, no credentials, no symlinks, text only.
+// path rules as Read: nothing hidden, no credentials, no symlinks, editable text only.
 func (r *Root) writable(relative string) (parent *os.Root, leaf, clean string, err error) {
 	if r == nil || r.root == nil {
 		return nil, "", "", ErrInvalidRoot
