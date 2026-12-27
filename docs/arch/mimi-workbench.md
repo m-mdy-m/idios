@@ -130,3 +130,39 @@ With `allow_actions` (chat) or `--act` (CLI) the agent also gets `edit`, `write`
 5. **Workbench UI:** file tree, editor, diff review, terminal output, sessions, tool activity, approvals, skills, MCP and audit history.
 
 The existing IDIOS agent memory and conversation tables remain the durable home for structured memory and chat history. The selected folder remains the source of truth for project/personal files.
+
+## Architecture decision: Nodecode is the primary Mimi runtime
+
+**Decision (2026-12-27):** Mimi will use the upstream Nodecode engine as its primary agent runtime. This supersedes the earlier evaluation-only framing above and the older master-issue wording that treated Nodecode as an architectural reference rather than a runtime dependency. The existing Go-native Mimi loop is a migration bridge and test/reference implementation; it must not become a second production agent engine.
+
+Mimi remains the product and harness layer: identity, UX, workspace/project integration, user-owned product memory, task presentation, policy integration and OS-facing adapters. The boundary must be designed so the harness can later be extracted from IDIOS into an independently distributable package/repository. IDIOS is the first host, not a permanent architectural requirement.
+
+### Runtime contract
+
+- Use Nodecode's documented line-delimited RPC interface and keep a persistent process/session; do not launch one process per user prompt.
+- Pin a reviewed upstream release and commit, verify the release asset digest, and preserve the upstream MIT license, NOTICE and third-party attributions.
+- Give Mimi a dedicated private Nodecode home/store. Never reuse the user's personal Nodecode home, credentials, cells or conversation store.
+- Treat Nodecode's Cells, Lisp runtime, context management, recall, provider routing and self-evolution as the actual engine capabilities. Mimi should extend these through first-party Cells and adapters, not recreate them in Go.
+- Keep a narrow runtime interface for tests and future replacement, while making the Nodecode adapter the production path after integration acceptance tests pass.
+- Bridge project intelligence and user-approved knowledge with provenance, source freshness and explicit user controls. Do not describe project learning as model-weight training.
+- Keep the harness API independent of IDIOS-specific database, HTTP and UI types. Implement IDIOS as a host adapter for the first distribution.
+
+### Security boundary — release blocker
+
+Upstream Nodecode does not ship an OS security sandbox. Its Lisp `eval` and shell helpers can act with the process user's authority. Therefore **the Nodecode process must never run directly with ambient host-user privileges** and must never receive the raw user workspace or host credentials.
+
+Before model-driven Nodecode execution is enabled, provide a production OS-enforced isolated runtime (or a proven architecture that removes ambient eval/shell authority). The isolated runtime must have a private Nodecode home, no host home/credential mounts, no inherited host environment, deny-by-default network access, and only scoped loopback access to the model proxy and IDIOS capability broker. Workspace access must pass through brokered operations that revalidate scope and revocation. Unsupported isolation fails closed. Prompt filters, command deny-lists, containers without verified policy, and a child process alone are not security boundaries.
+
+The current `internal/mimi/nodecode` RPC adapter and `internal/mimi/engine` interface are prototypes/contracts, not proof that Nodecode is active or safely runnable. Do not enable the adapter until the sandbox, broker, persistence, cancellation, recovery and adversarial escape tests pass.
+
+### Delivery sequence
+
+1. Pin and audit the upstream release; freeze the RPC contract and license inventory.
+2. Build the runtime manager and persistent RPC lifecycle without privileged tools.
+3. Implement and adversarially test the OS isolation and capability-broker bridge.
+4. Integrate first-party Mimi Cells, project learning, practice/exercises and durable context.
+5. Consolidate Global Mimi, Folder chat and Workbench behind a stable harness API and redesign the chat UX.
+6. Extract the harness package/repository when its API and tests no longer depend on IDIOS internals.
+
+See [#151](https://github.com/m-mdy-m/idios/issues/151) for the implementation plan and [#152](https://github.com/m-mdy-m/idios/issues/152) for the unified chat/workspace UX.
+
