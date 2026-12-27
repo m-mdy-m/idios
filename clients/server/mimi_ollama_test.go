@@ -36,7 +36,7 @@ func TestMimiOllamaChatIntegration(t *testing.T) {
 		filepath.Join(project, "README.md"): "# Falcon\n\nFalcon is a command line tool that converts CSV files to JSON.\n",
 		filepath.Join(project, "VERSION.txt"):   "1.4.0\n",
 		filepath.Join(talken, "README.md"):  "# talken\n\ntalken is a chat server written in Go. It listens on port 7331.\nStart it with: go run ./cmd/talken\n",
-		filepath.Join(talken, "main.go"):    "package main\n\nconst port = 7331\n\nfunc main() {}\n",
+		filepath.Join(talken, "config.txt"):    "PORT=7331\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
