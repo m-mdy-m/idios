@@ -5,17 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"idios/internal/ai"
-	"idios/internal/config"
 	"idios/internal/domain"
 	"idios/internal/mimi/action"
 	"idios/internal/mimi/agent"
-	"idios/internal/mimi/knowledge"
+	"idios/internal/mimi/learning"
 	mimisession "idios/internal/mimi/session"
 	"idios/internal/mimi/workspace"
 )
@@ -39,6 +37,15 @@ type mimiAgentRequest struct {
 	// AllowActions lets Mimi propose file changes and commands for approval.
 	AllowActions bool   `json:"allow_actions"`
 	SessionID    string `json:"session_id"`
+	// Learn reads the folder into a saved note instead of answering a question.
+	Learn bool `json:"learn,omitempty"`
+	// ConfirmRead grants Root for this run only, leaving the connected folder as
+	// it is. The CLI uses it for the directory it was started on.
+	ConfirmRead bool `json:"confirm_read,omitempty"`
+	// NoSave deletes the run's session afterwards. It is ignored when actions
+	// are allowed, so their undo history is kept.
+	NoSave bool        `json:"no_save,omitempty"`
+	Skills []mimiSkill `json:"skills,omitempty"`
 }
 
 type mimiAgentEvent struct {
@@ -67,9 +74,17 @@ type mimiAgentEvent struct {
 type grantedFiles struct {
 	server  *Server
 	grantID string
+	// own is set when the run was granted its directory for itself only.
+	own *workspace.Root
 }
 
 func (g grantedFiles) with(operation func(*workspace.Root) error) error {
+	if g.own != nil {
+		if err := g.own.ValidateCanonical(); err != nil {
+			return err
+		}
+		return operation(g.own)
+	}
 	err := g.server.withMimiWorkspace(func(root *workspace.Root) error {
 		if g.server.mimiWorkspaceConfig().GrantID != g.grantID {
 			return errMimiGrantChanged
@@ -146,16 +161,11 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ask a question of at most 12,000 characters"})
 		return
 	}
-	cfg := s.mimiWorkspaceConfig()
-	if !cfg.ReadEnabled || cfg.Root == "" {
-		workspaceRequestError(w, errMimiWorkspaceNotConfigured)
+	files, directory, release, ok := s.mimiRunFolder(w, input)
+	if !ok {
 		return
 	}
-	if input.Root != cfg.Root {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "the connected folder changed; check it and send again"})
-		return
-	}
-	files := grantedFiles{server: s, grantID: cfg.GrantID}
+	defer release()
 	if err := files.check(); err != nil {
 		workspaceRequestError(w, err)
 		return
@@ -197,7 +207,7 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 			writeError(w, err)
 			return
 		}
-		if session.Directory != cfg.Root {
+		if session.Directory != directory {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "this session belongs to another folder; start a new session"})
 			return
 		}
@@ -215,7 +225,7 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		defer s.mimiBusySessions.Delete(session.ID)
 	}
-	turn, err := mimisession.Begin(r.Context(), store, session, cfg.Root, question)
+	turn, err := mimisession.Begin(r.Context(), store, session, directory, question)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -224,6 +234,9 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 		s.mimiBusySessions.Store(turn.Session.ID, true)
 		defer s.mimiBusySessions.Delete(turn.Session.ID)
 	}
+	if input.NoSave && !input.AllowActions && input.SessionID == "" {
+		defer func() { _ = store.DeleteMimiSession(context.WithoutCancel(r.Context()), turn.Session.ID) }()
+	}
 	// The run is bounded by mimiAgentTimeout instead of the server write timeout.
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
@@ -231,8 +244,9 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
+	// Learning and approvals take far longer than answering, above all on a CPU.
 	limit := mimiAgentTimeout
-	if input.AllowActions {
+	if input.AllowActions || input.Learn || local {
 		limit = mimiActionTimeout
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), limit)
@@ -247,42 +261,62 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 	notes, fresh, notesStatus := s.mimiSavedNotes(files)
 	send(mimiAgentEvent{Type: "start", ProviderID: providerID, Model: model, Local: local, Notes: notesStatus, SessionID: turn.Session.ID})
 
-	tools := agent.WorkspaceTools(files)
-	background := ""
-	guidance := ""
-	// Earlier turns may quote files; cloud consent covers this question only, so
-	// a non-local model gets neither the session context nor recall.
-	if local {
-		earlier, recall, err := turn.Context(ctx, files.check)
-		if err != nil {
-			turn.Record(domain.MimiEntryError, "could not load the session")
-			send(mimiAgentEvent{Type: "error", Code: "session_unavailable", Message: "Mimi could not load this session."})
-			return
+	emit := func(e agent.Event) {
+		event := mimiAgentEvent{Type: "tool", Step: e.Step, Tool: e.Tool, Target: mimisession.Target(e), Failed: e.Err != nil, Declined: errors.Is(e.Err, agent.ErrDeclined)}
+		if e.Tool == action.KindRun {
+			event.Text = e.Result
 		}
-		// Recall also restores results dropped from context during this turn.
-		background, tools = earlier, append(tools, recall)
-		if input.AllowActions {
-			executor := &action.Executor{Access: files.with, Store: store, SessionID: turn.Session.ID, Approve: s.approveMimiAction(files, send)}
-			tools, guidance = append(tools, executor.Tools()...), action.Guidance
-		}
+		send(event)
 	}
-	runner := &agent.Agent{
-		Guidance: guidance,
-		Model:    mimiAgentModel{manager: manager, request: request, files: files, log: turn},
-		// Current notes may answer on their own; otherwise the files must be read.
-		Tools: tools, RequireTool: !fresh, HistoryBytes: agent.HistoryBytes(request.ContextTokens),
-		OnEvent: func(e agent.Event) {
-			// Stream activity before the durable write so slow storage does not
-			// make the UI appear idle. A log failure stops the next model call.
-			event := mimiAgentEvent{Type: "tool", Step: e.Step, Tool: e.Tool, Target: mimisession.Target(e), Failed: e.Err != nil, Declined: errors.Is(e.Err, agent.ErrDeclined)}
-			if e.Tool == action.KindRun {
-				event.Text = e.Result
+	stepModel := mimiAgentModel{manager: manager, request: request, files: files, log: turn}
+	learner := learning.Learner{Model: stepModel, Store: learning.Store(), HistoryBytes: agent.HistoryBytes(request.ContextTokens), OnEvent: emit}
+
+	var answer string
+	if input.Learn {
+		var result learning.Result
+		learner.OnEvent = func(e agent.Event) { emit(e); turn.Event(e) }
+		if result, err = learner.Learn(ctx, files, directory); err == nil {
+			answer = learnSummary(result)
+		}
+	} else {
+		tools := agent.WorkspaceTools(files)
+		background := ""
+		guidance := ""
+		// Earlier turns, other folders' notes and their names all describe files;
+		// cloud consent covers this question and folder only, so a non-local model
+		// gets none of them.
+		if local {
+			earlier, recall, contextErr := turn.Context(ctx, files.check)
+			if contextErr != nil {
+				turn.Record(domain.MimiEntryError, "could not load the session")
+				send(mimiAgentEvent{Type: "error", Code: "session_unavailable", Message: "Mimi could not load this session."})
+				return
 			}
-			send(event)
-			turn.Event(e)
-		},
+			// Recall also restores results dropped from context during this turn.
+			background, tools = strings.TrimSpace(learning.Index(learner.Store)+"\n\n"+earlier), append(tools, recall)
+			tools = append(tools, learning.NoteTool(learner.Store), learnTool(files, learner, s.approveMimiAction(files, send)))
+			if input.AllowActions {
+				executor := &action.Executor{Access: files.with, Store: store, SessionID: turn.Session.ID, Approve: s.approveMimiAction(files, send)}
+				tools, guidance = append(tools, executor.Tools()...), action.Guidance
+			}
+		}
+		if skill, ok := skillTool(input.Skills); ok {
+			tools = append(tools, skill)
+		}
+		runner := &agent.Agent{
+			Guidance: guidance,
+			Model:    stepModel,
+			// Current notes may answer on their own; otherwise the files must be read.
+			Tools: tools, RequireTool: !fresh, HistoryBytes: agent.HistoryBytes(request.ContextTokens),
+			OnEvent: func(e agent.Event) {
+				// Stream activity before the durable write so slow storage does not
+				// make the UI appear idle. A log failure stops the next model call.
+				emit(e)
+				turn.Event(e)
+			},
+		}
+		answer, err = runner.Run(ctx, question, strings.TrimSpace(notes+"\n\n"+background))
 	}
-	answer, err := runner.Run(ctx, question, strings.TrimSpace(notes+"\n\n"+background))
 	if err == nil {
 		err = files.check()
 	}
@@ -313,15 +347,38 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// mimiSavedNotes returns what `idios mimi learn` saved for the granted folder,
+// mimiRunFolder is the directory one run may read: the connected folder, or one
+// granted for this run alone.
+func (s *Server) mimiRunFolder(w http.ResponseWriter, input mimiAgentRequest) (grantedFiles, string, func(), bool) {
+	cfg := s.mimiWorkspaceConfig()
+	connected := cfg.ReadEnabled && cfg.Root != ""
+	if connected && input.Root == cfg.Root {
+		return grantedFiles{server: s, grantID: cfg.GrantID}, cfg.Root, func() {}, true
+	}
+	if !input.ConfirmRead {
+		if !connected {
+			workspaceRequestError(w, errMimiWorkspaceNotConfigured)
+		} else {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "the connected folder changed; check it and send again"})
+		}
+		return grantedFiles{}, "", nil, false
+	}
+	root, err := workspace.Open(input.Root)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "choose an existing absolute folder that IDIOS can open"})
+		return grantedFiles{}, "", nil, false
+	}
+	return grantedFiles{server: s, own: root}, root.Path(), func() { _ = root.Close() }, true
+}
+
+// mimiSavedNotes returns what Mimi saved for the granted folder,
 // and whether every source is unchanged. A missing note never blocks a question.
 func (s *Server) mimiSavedNotes(files grantedFiles) (reference string, fresh bool, status string) {
 	var directory string
 	if err := files.with(func(root *workspace.Root) error { directory = root.Path(); return nil }); err != nil {
 		return "", false, ""
 	}
-	store := knowledge.Store{Dir: filepath.Join(config.ConfigDir(), "mimi", "knowledge")}
-	note, err := store.Find(directory)
+	note, err := learning.Store().Find(directory)
 	if err != nil || note.Directory != directory {
 		return "", false, ""
 	}

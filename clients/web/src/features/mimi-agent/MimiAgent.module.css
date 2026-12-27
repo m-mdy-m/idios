@@ -110,3 +110,11 @@
 .changes { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; padding: 0; list-style: none; }
 .changes li { display: flex; align-items: center; gap: 6px; }
 .changes code { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; padding: 0; list-style: none; }
+.notes summary { overflow-wrap: anywhere; cursor: pointer; }
+.notes small { margin-left: 6px; color: var(--muted); }
+.notes button { margin-top: 4px; }
+.options summary { cursor: pointer; }
+.options[open] { display: flex; flex-direction: column; gap: 6px; }
+.options[open] > * { margin-top: 6px; }
+.bar > * { flex-shrink: 0; }

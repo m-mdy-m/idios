@@ -84,8 +84,17 @@ A wrapper that merely scans prompt text or refuses a few command spellings is no
 - `root` must equal the granted folder, so a switch made elsewhere is not used silently.
 - The grant is rechecked before every tool call and every model call. After a revoke or switch nothing more is sent.
 - A local model is required unless `allow_cloud` is set. The checked provider is pinned for the whole run.
-- A note saved by `idios mimi learn` for the same folder is added. While its sources are unchanged Mimi may answer from it without reading; `start` reports `notes` as `current` or `stale`.
-- A run is limited to the agent step limit and ten minutes.
+- A saved note for the same folder is added. While its sources are unchanged Mimi may answer from it without reading; `start` reports `notes` as `current` or `stale`.
+- A run is limited to the agent step limit, and to ten minutes on a cloud model or thirty on a local one.
+
+## Learning, notes and skills
+
+- On a local model the agent also gets `learn` and `note`. `learn` reads a folder with the read-only tools and saves a note (`internal/mimi/learning`); a folder other than the granted one is read only after an approval naming its path. `note` returns one saved note.
+- The names, paths and dates of learned folders are in context on every local run; note text is loaded on demand, except the note of the current folder.
+- `learn: true` in the request learns the granted folder directly (the **Learn this folder** button and `idios mimi learn`).
+- `GET /api/mimi/knowledge` lists the notes with `current`, `stale` or `missing`; `DELETE /api/mimi/knowledge/{id}` removes one.
+- `skills` carries the skills enabled in the chat (at most 14,000 characters in total). The model sees their names and loads the text with the `skill` tool. A skill is instructions only: it adds no tool and no permission.
+- `confirm_read: true` grants `root` for that run alone and leaves the connected folder unchanged; `no_save` removes the run's session afterwards unless actions were allowed. The CLI uses both. Any local process that can call the API can also connect a folder, so this adds no access.
 
 ## Sessions and context
 
@@ -96,7 +105,7 @@ Folder mode conversations are saved in the Engine database. `mimi_sessions` name
 - The `recall` tool reads a turn back word for word, in pages, or searches the log. A logged tool result is cut at 64 KiB.
 - When calls of the current turn are dropped to save space, the model is told so.
 - Mimi asks Ollama for a 16,384-token context window (`num_ctx`); the runtime default is often much smaller and truncates silently. `IDIOS_MIMI_CONTEXT_TOKENS` changes it (4,096 to 131,072). Other providers size their context themselves. Asking for a different size than your other Ollama requests use makes Ollama reload the model.
-- `idios mimi ask --session new|last|ID` uses the same log from the CLI, and `idios mimi sessions` lists, shows and deletes. Without `--session` nothing is saved.
+- `idios mimi ask --session new|last|ID` uses the same log from the CLI, and `idios mimi sessions` lists, shows and deletes. Without `--session` no conversation is kept.
 - A non-local model gets no earlier turns and no `recall`.
 - The log holds file contents, stays after the folder is revoked, and is part of a workspace backup.
 

@@ -145,6 +145,31 @@ func mimiAsk(ctx context.Context, opts mimiOptions, dir, question string, openSt
 		}
 		input = bufio.NewReader(reader)
 	}
+	if base, ok := mimiServer(progress); ok {
+		request := remoteRequest{Question: question, Root: root.Path(), ConfirmRead: true, ProviderID: opts.provider,
+			Model: opts.model, AllowCloud: opts.allowCloud, AllowActions: opts.act,
+			// A run that may act is kept, so its changes stay listed and undoable.
+			NoSave: opts.session == "" && !opts.act}
+		if opts.session != "" && opts.session != "new" {
+			store, closeStore, err := openStore()
+			if err != nil {
+				return "", err
+			}
+			saved, err := pickSession(ctx, store, opts.session, root.Path())
+			closeStore()
+			if err != nil {
+				return "", err
+			}
+			request.SessionID = saved.ID
+		}
+		if input == nil {
+			// A learn request from the model still needs a person to approve it.
+			if reader, terminal := mimiTerminal(); terminal {
+				input = bufio.NewReader(reader)
+			}
+		}
+		return askMimiServer(ctx, base, request, input, progress)
+	}
 	model, done, err := newMimiModel(opts)
 	if err != nil {
 		return "", err

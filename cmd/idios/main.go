@@ -21,5 +21,6 @@ func main() {
 		}
 		return application.New(store), store, nil
 	}
+	cli.StartMimiServer = startBackgroundServer
 	os.Exit(cli.Run(context.Background(), os.Args[1:], os.Stdout, os.Stderr, factory))
 }

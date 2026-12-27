@@ -478,6 +478,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/mimi/actions", s.listMimiChanges)
 	mux.HandleFunc("POST /api/mimi/actions/{id}/undo", s.undoMimiChange)
 	mux.HandleFunc("POST /api/mimi/agent/stream", s.streamMimiAgent)
+	mux.HandleFunc("GET /api/mimi/knowledge", s.listMimiNotes)
+	mux.HandleFunc("DELETE /api/mimi/knowledge/{id}", s.forgetMimiNote)
 	mux.HandleFunc("GET /api/mimi/sessions/{id}", s.getMimiSession)
 	mux.HandleFunc("GET /api/mimi/sessions", s.listMimiSessions)
 	mux.HandleFunc("DELETE /api/mimi/sessions/{id}", s.deleteMimiSession)
