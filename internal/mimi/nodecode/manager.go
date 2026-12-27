@@ -315,15 +315,27 @@ func (s *managedSession) observeCursor(cursor int64) {
 	}
 }
 
+const cursorSaveTimeout = 2 * time.Second
+
 func (s *managedSession) persistCursor(cursor int64) {
-	if s.cursors == nil || cursor <= s.lastSaved {
-		return
+	if err := s.saveCursor(cursor); err != nil {
+		s.publishError(err)
 	}
-	if err := s.cursors.SaveCursor(context.Background(), s.id, cursor); err != nil {
-		s.publishError(fmt.Errorf("save Nodecode session cursor: %w", err))
-		return
+}
+
+// saveCursor bounds storage latency so a stalled persistence backend cannot
+// hold the RPC frame pump (and therefore session shutdown) indefinitely.
+func (s *managedSession) saveCursor(cursor int64) error {
+	if s.cursors == nil || cursor <= s.lastSaved {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), cursorSaveTimeout)
+	defer cancel()
+	if err := s.cursors.SaveCursor(ctx, s.id, cursor); err != nil {
+		return fmt.Errorf("save Nodecode session cursor: %w", err)
 	}
 	s.lastSaved = cursor
+	return nil
 }
 
 func (s *managedSession) publishError(err error) {
@@ -339,16 +351,7 @@ func (s *managedSession) Close() error {
 		s.closeErr = s.inner.Close()
 		<-s.done
 		if cursor := s.cursor.Load(); cursor > 0 {
-			if err := func() error {
-				if s.cursors == nil || cursor <= s.lastSaved {
-					return nil
-				}
-				if err := s.cursors.SaveCursor(context.Background(), s.id, cursor); err != nil {
-					return fmt.Errorf("save Nodecode session cursor: %w", err)
-				}
-				s.lastSaved = cursor
-				return nil
-			}(); err != nil {
+			if err := s.saveCursor(cursor); err != nil {
 				s.closeErr = errors.Join(s.closeErr, err)
 			}
 		}
