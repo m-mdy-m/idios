@@ -21,6 +21,8 @@ assert.ok(companion.includes('api.aiAgentConversations') && companion.includes('
 assert.ok(companion.includes('function switchConversation') && companion.includes('function startNewConversation'), 'Global Mimi must support switching and creating durable conversations');
 assert.ok(companion.includes('id: conversationID') && companion.includes('api.deleteAIAgentConversation(deletedID'), 'Global Mimi must save and delete the selected conversation rather than a fixed global thread');
 assert.ok(companion.includes('global-mimi__conversation-select') && companion.includes('aria-label="Switch conversation"'), 'Global Mimi must expose an accessible conversation switcher');
+assert.ok(companion.includes('function renameConversation') && companion.includes('api.saveAIAgentConversation(updated)'), 'Global Mimi must rename conversations through persistent storage');
+assert.ok(companion.includes('global-mimi__conversation-search') && companion.includes('item.messages.some'), 'Global Mimi must search conversation titles and message content');
 assert.ok(companion.includes('api.aiAgentConversations') && companion.includes('api.saveAIAgentConversation') && companion.includes('api.deleteAIAgentConversation'), 'Global Mimi chat history must load, save, and clear through the database API');
 assert.ok(companion.includes('api.aiAgentMemories') && companion.includes('api.createAIAgentMemory') && companion.includes('api.deleteAIAgentMemory'), 'Global Mimi long-term memory must use persisted agent-memory records');
 assert.ok(companion.includes('USER-SAVED LONG-TERM MEMORY') && companion.includes('MAX_MIMI_MEMORY_CONTEXT_CHARACTERS'), 'saved memory must be bounded and supplied to future model requests');
