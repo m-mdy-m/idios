@@ -1,6 +1,6 @@
 # Mimi Workbench architecture
 
-Status: first workspace milestone implemented as an explicit, read-only local folder grant, bounded explorer, preview, and recursive text search. The Nodecode RPC contract has been evaluated and prototyped behind a mandatory sandbox interface, but no real sandbox launcher is shipped and model-driven Nodecode sessions are not enabled. Agent execution, file mutation, terminal commands, and Git mutations remain disabled.
+Status: first workspace milestone implemented as an explicit, read-only local folder grant, bounded explorer, preview, and recursive text search. The Nodecode RPC contract has been evaluated and prototyped behind a mandatory sandbox interface, but no real sandbox launcher is shipped and model-driven Nodecode sessions are not enabled. In the Workbench page, agent execution, file mutation, terminal commands, and Git mutations remain disabled; the separate Folder chat and CLI agent are described below.
 
 ## Product intent
 
@@ -79,7 +79,7 @@ A wrapper that merely scans prompt text or refuses a few command spellings is no
 
 ## Folder mode in the chat
 
-`POST /api/mimi/agent/stream` takes `question`, `root`, `provider_id`, `model`, `allow_cloud` and `session_id`, and answers with server-sent events: `start`, one `tool` per call, then `answer` and `done`, or `error`. It runs the same read-only loop as `idios mimi ask` on the folder granted through `/api/mimi/workspace`; there is no second grant.
+`POST /api/mimi/agent/stream` takes `question`, `root`, `provider_id`, `model`, `allow_cloud` and `session_id`, and answers with server-sent events: `start`, one `tool` per call, then `answer` and `done`, or `error`. It runs the same loop as `idios mimi ask` on the folder granted through `/api/mimi/workspace`; there is no second grant. It is read-only unless `allow_actions` is set (see Actions).
 
 - `root` must equal the granted folder, so a switch made elsewhere is not used silently.
 - The grant is rechecked before every tool call and every model call. After a revoke or switch nothing more is sent.
@@ -99,6 +99,18 @@ Folder mode conversations are saved in the Engine database. `mimi_sessions` name
 - `idios mimi ask --session new|last|ID` uses the same log from the CLI, and `idios mimi sessions` lists, shows and deletes. Without `--session` nothing is saved.
 - A non-local model gets no earlier turns and no `recall`.
 - The log holds file contents, stays after the folder is revoked, and is part of a workspace backup.
+## Actions
+
+With `allow_actions` (chat) or `--act` (CLI) the agent also gets `edit`, `write` and `run` (`internal/mimi/action`). This applies to Folder mode and the CLI agent only; the Workbench page itself still cannot write or run.
+
+- Every action is approved on its own. There is no standing grant and no "always allow".
+- Local models only. The CLI needs an interactive terminal; a pipe cannot approve.
+- `edit` and `write` follow the same path rules as reading: no hidden or credential files, no symlinks, text files up to 1 MiB, existing directory. The user sees a diff with control and bidirectional characters spelled out. A diff over 32 KiB is refused. The file must still be what the diff was made from, is replaced atomically and keeps its permissions. A file with mixed line endings must be matched exactly.
+- Undo data (`mimi_changes`) is saved before the write. `idios mimi undo ID` or the chat restores the file, only if nothing changed it since. It is kept when a session is deleted, holds file contents and is part of a workspace backup.
+- `run` starts one program without a shell, in the folder, with a small environment (no API keys), no input, a timeout (2 minutes, at most 10) and bounded output. On Linux and macOS the whole process group is killed on timeout or stop; on Windows only the started process. **It is not sandboxed and cannot be undone**: see [the sandbox decision](mimi-sandbox.md).
+- Requests, decisions and results are appended to the capability audit under agent `mimi`, secrets redacted. If a request or approval cannot be audited, nothing runs.
+- The chat receives an `approval` event and answers with `POST /api/mimi/agent/approvals/{id}`. No answer in five minutes, a closed stream or a revoked folder mean no. `GET /api/mimi/actions` and `POST /api/mimi/actions/{id}/undo` list and undo changes.
+
 
 ## Planned Workbench layers
 

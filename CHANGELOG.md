@@ -1,6 +1,13 @@
 # Changelog
 
 ## [Unreleased]
+
+### Mimi actions (#140, M5)
+
+- Mimi can edit files and run commands when you turn it on (`--act`, or the checkbox in Folder mode). Every action is shown first and needs its own approval; commands run without a shell, with a timeout.
+- File changes can be undone (`idios mimi undo`, or in the chat). Everything requested, approved and run is in the capability audit.
+- Schema version 27: an older build cannot open an upgraded database.
+
 ### Mimi sessions (#140, M4)
 
 - Resuming a session in Folder mode shows its saved turns again.

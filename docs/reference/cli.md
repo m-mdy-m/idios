@@ -34,7 +34,9 @@ idios project add-issue --project "Learning project" --issue Example#1
 ## Mimi
 
 ```sh
-idios mimi ask [--provider ID] [--model NAME] [--allow-cloud] [--session new|last|ID] DIR QUESTION...
+idios mimi ask [--provider ID] [--model NAME] [--allow-cloud] [--session new|last|ID] [--act] DIR QUESTION...
+idios mimi actions [DIR]
+idios mimi undo ID
 idios mimi sessions [DIR]
 idios mimi sessions show|delete ID
 idios mimi learn [--provider ID] [--model NAME] [--allow-cloud] DIR
@@ -42,11 +44,13 @@ idios mimi knowledge [DIR|ID]
 idios mimi forget DIR|ID
 ```
 
-Mimi lists, searches and reads files inside `DIR`, then answers. It cannot write files or run commands. Hidden files, common credential files, binary files and files over 1 MiB are refused.
+Mimi lists, searches and reads files inside `DIR`, then answers. Without `--act` it cannot write files or run commands. Hidden files, common credential files, binary files and files over 1 MiB are refused.
 
 Options must come before `DIR`. The command uses the providers configured in Settings and does not change that configuration. A local provider is required unless `--allow-cloud` is given, which sends the question and the file contents Mimi reads to the selected provider. The request stays on that provider and does not fall back to another one. The policy chosen in Settings still applies.
 
 Every Ollama provider counts as local, including one on a remote host.
+With `--act` Mimi may also propose file changes and commands. Each is shown to you as a diff or command line and happens only if you type `y`. It needs an interactive terminal and a local model. `actions` lists the changed files and `undo` restores one, unless it changed again since. Commands run with your own authority, without a sandbox, and cannot be undone.
+
 With `--session` the question, the tool calls with their results, and the answer are saved in the IDIOS database, the same log the chat uses. `new` starts a session, `last` continues the newest one for `DIR`, and an ID continues that one. Recent turns are given to the model; older ones are read back with the `recall` tool. A non-local model gets neither.
 
 

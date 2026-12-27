@@ -4,7 +4,7 @@ import { Check, Maximize2, Minimize2, Minus, Paperclip, Search, Send, Settings2,
 import { api, type AIAgentConversation, type AIAgentMemory, type AIStatus } from '@/lib/api';
 import { listMimiContextSources, listMimiWorkspaceContextSources, type MimiContextSource } from './global-mimi-context';
 import { READING_SKILLS } from '@/features/reading-skills';
-import { MimiFolderBar, MimiToolActivity, MimiTranscript, useMimiFolder, type MimiToolStep } from '@/features/mimi-agent';
+import { MimiApproval, MimiFolderBar, MimiToolActivity, MimiTranscript, useMimiFolder, type MimiToolStep } from '@/features/mimi-agent';
 import { GlobalMimiMarkdown } from './GlobalMimiMarkdown';
 import './GlobalMimi.css';
 import './GlobalMimi.refresh.css';
@@ -746,12 +746,16 @@ export function GlobalMimi() {
         root: folderRoot,
         provider_id: route.provider_id,
         model: route.model,
+        allow_actions: folder.allowActions && !allowCloud,
         allow_cloud: allowCloud,
         session_id: folder.sessionID,
       }, (streamEvent) => {
         if (streamEvent.type === 'start') {
           folder.sessionStarted(streamEvent.session_id);
+        } else if (streamEvent.type === 'approval') {
+          folder.setApproval(streamEvent);
           if (streamEvent.notes) setNotesStatus((current) => ({ ...current, [assistantMessage.id]: streamEvent.notes! }));
+          folder.setApproval(null); // the request was answered or expired
         } else if (streamEvent.type === 'tool') {
           setToolSteps((current) => ({ ...current, [assistantMessage.id]: [...(current[assistantMessage.id] ?? []), streamEvent] }));
         } else if (streamEvent.type === 'answer') {
@@ -822,6 +826,7 @@ export function GlobalMimi() {
           && (wasCancelled || message.id !== userMessage.id)));
       }
     } finally {
+      folder.setApproval(null);
       if (streamAbortRef.current === controller) streamAbortRef.current = null;
       setBusy(false);
       setStreamingMessageID('');
@@ -1107,6 +1112,7 @@ export function GlobalMimi() {
         {busy && <div className="global-mimi__thinking" role="status" aria-live="polite" aria-label="Mimi is generating a response"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /> Mimi is generating…</div>}
         <div ref={messagesEndRef} />
       </div>
+      {folder.approval && <MimiApproval key={folder.approval.approval_id} request={folder.approval} onDone={folder.approvalAnswered} />}
 
       {error && <div className="global-mimi__error" role="alert">{error}</div>}
       {folder.active && <MimiFolderBar folder={folder} busy={busy} />}

@@ -1,6 +1,8 @@
 package server
 
+	"bufio"
 import (
+	"fmt"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -256,6 +258,125 @@ func TestMimiSessionCanBeReadBackAndRefusesAParallelRun(t *testing.T) {
 	}
 	if strings.Contains(response.Body.String(), "Falcon") {
 		t.Fatal("the transcript must not carry tool results")
+	}
+}
+
+// actingServer runs the fixture behind a real HTTP server, so that approvals
+// travel the same way they do from the chat.
+func actingServer(t *testing.T, s *Server) *httptest.Server {
+	t.Helper()
+	s.opts.DBPath = filepath.Join(t.TempDir(), "engine.sqlite3")
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /stream", s.streamMimiAgent)
+	mux.HandleFunc("POST /approvals/{id}", s.decideMimiApproval)
+	mux.HandleFunc("POST /actions/{id}/undo", s.undoMimiChange)
+	web := httptest.NewServer(mux)
+	t.Cleanup(web.Close)
+	return web
+}
+
+// drive reads the stream and answers every approval request with decide.
+func drive(t *testing.T, web *httptest.Server, input mimiAgentRequest, decide func() bool) []mimiAgentEvent {
+	t.Helper()
+	payload, _ := json.Marshal(input)
+	response, err := http.Post(web.URL+"/stream", "application/json", strings.NewReader(string(payload)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var events []mimiAgentEvent
+	scanner := bufio.NewScanner(response.Body)
+	for scanner.Scan() {
+		data, ok := strings.CutPrefix(scanner.Text(), "data: ")
+		if !ok {
+			continue
+		}
+		var event mimiAgentEvent
+		if err := json.Unmarshal([]byte(data), &event); err != nil {
+			t.Fatal(err)
+		}
+		events = append(events, event)
+		if event.Type == "approval" {
+			body := fmt.Sprintf(`{"approve":%t}`, decide())
+			answered, err := http.Post(web.URL+"/approvals/"+event.ApprovalID, "application/json", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			answered.Body.Close()
+			again, err := http.Post(web.URL+"/approvals/"+event.ApprovalID, "application/json", strings.NewReader(`{"approve":true}`))
+			if err != nil || again.StatusCode != http.StatusNotFound {
+				t.Fatalf("a request was answered twice: %v %v", again, err)
+			}
+			again.Body.Close()
+		}
+	}
+	return events
+}
+
+const editReply = `{"tool":"edit","args":{"path":"README.md","old":"Falcon","new":"Eagle"}}`
+
+func TestMimiAgentEditsOnlyWhenApprovedAndUndoes(t *testing.T) {
+	for _, approve := range []bool{false, true} {
+		s, root, _ := mimiAgentFixture(t, nil, editReply, `{"answer":"done"}`)
+		web := actingServer(t, s)
+		events := drive(t, web, mimiAgentRequest{Question: "rename", Root: root, AllowActions: true}, func() bool { return approve })
+		var asked, declined, answered bool
+		for _, e := range events {
+			asked = asked || e.Type == "approval" && strings.Contains(e.Detail, "+# Eagle project")
+			declined = declined || e.Declined
+			answered = answered || e.Type == "answer"
+		}
+		data, _ := os.ReadFile(filepath.Join(root, "README.md"))
+		if want := map[bool]string{false: "# Falcon project", true: "# Eagle project"}[approve]; string(data) != want {
+			t.Fatalf("approve=%t content = %q", approve, data)
+		}
+		if !asked || declined == approve || !answered {
+			t.Fatalf("approve=%t events = %+v", approve, events)
+		}
+		if !approve {
+			continue
+		}
+		store, err := s.aiWorkspaceStore()
+		if err != nil {
+			t.Fatal(err)
+		}
+		changes, err := store.MimiChanges(t.Context(), root)
+		if err != nil || len(changes) != 1 {
+			t.Fatalf("changes = %+v, %v", changes, err)
+		}
+		response, err := http.Post(web.URL+"/actions/"+changes[0].ID+"/undo", "application/json", nil)
+		if err != nil || response.StatusCode != http.StatusOK {
+			t.Fatalf("undo: %v %v", response, err)
+		}
+		response.Body.Close()
+		if data, _ = os.ReadFile(filepath.Join(root, "README.md")); string(data) != "# Falcon project" {
+			t.Fatalf("after undo = %q", data)
+		}
+	}
+}
+
+func TestMimiAgentRevokeVoidsAPendingApproval(t *testing.T) {
+	s, root, _ := mimiAgentFixture(t, nil, editReply, `{"answer":"done"}`)
+	web := actingServer(t, s)
+	events := drive(t, web, mimiAgentRequest{Question: "q", Root: root, AllowActions: true}, func() bool {
+		s.revokeMimiWorkspace(httptest.NewRecorder(), httptest.NewRequest(http.MethodDelete, "/api/mimi/workspace", nil))
+		return true
+	})
+	data, _ := os.ReadFile(filepath.Join(root, "README.md"))
+	if string(data) != "# Falcon project" || events[len(events)-1].Code != "grant_changed" {
+		t.Fatalf("content = %q, events = %+v", data, events)
+	}
+}
+
+func TestMimiAgentIsReadOnlyByDefault(t *testing.T) {
+	s, root, _ := mimiAgentFixture(t, nil, editReply, `{"tool":"read","args":{"path":"README.md"}}`, `{"answer":"done"}`)
+	events := drive(t, actingServer(t, s), mimiAgentRequest{Question: "q", Root: root}, func() bool {
+		t.Fatal("asked for approval without actions")
+		return false
+	})
+	data, _ := os.ReadFile(filepath.Join(root, "README.md"))
+	if string(data) != "# Falcon project" || !events[1].Failed {
+		t.Fatalf("content = %q, events = %+v", data, events)
 	}
 }
 }

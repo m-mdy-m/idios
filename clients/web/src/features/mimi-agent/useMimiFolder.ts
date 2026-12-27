@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type MimiSession, type MimiTranscriptTurn } from '@/lib/api';
+import { api, type MimiAgentEvent, type MimiSession, type MimiTranscriptTurn } from '@/lib/api';
+
+export type MimiApprovalRequest = Extract<MimiAgentEvent, { type: 'approval' }>;
 
 /** Folder mode state for the Mimi chat. The grant and sessions live on the server. */
 export function useMimiFolder() {
@@ -7,6 +9,8 @@ export function useMimiFolder() {
   const [loading, setLoading] = useState(false);
   const [root, setRoot] = useState('');
   const [error, setError] = useState('');
+  const [allowActions, setAllowActions] = useState(false);
+  const [approval, setApproval] = useState<MimiApprovalRequest | null>(null);
   const [allowCloud, setAllowCloud] = useState(false);
   const [sessions, setSessions] = useState<MimiSession[]>([]);
   // null follows the newest saved session, '' means a new one.
@@ -56,11 +60,13 @@ export function useMimiFolder() {
 
   const connect = useCallback((path: string) => run(async () => {
     const state = await api.configureMimiWorkspace({ path, confirm_read: true });
+    setAllowActions(false);
     setSessionID(null);
     return state.root ?? '';
   }), [run]);
 
   const revoke = useCallback(() => run(async () => {
+    setAllowActions(false);
     await api.revokeMimiWorkspace();
     return '';
   }), [run]);
@@ -79,16 +85,23 @@ export function useMimiFolder() {
   }, [reloadSessions, sessionID]);
 
   const newSession = useCallback(() => setSessionID(''), []);
+  // The next request can arrive on the stream before the decision's response
+  // does, so only the answered one is cleared.
+  const approvalAnswered = useCallback((id: string) => {
+    setApproval((current) => (current?.approval_id === id ? null : current));
+  }, []);
+
 
   const toggle = useCallback(() => {
     setActive(!active);
+    setAllowActions(false);
     setAllowCloud(false);
     // The grant may have changed elsewhere, so reload it each time.
     if (!active) void refresh();
   }, [active, refresh]);
 
   return {
-    active, loading, root, error, allowCloud, setAllowCloud, toggle, refresh, connect, revoke,
+    active, loading, root, error, allowCloud, setAllowCloud, allowActions, setAllowActions, approval, setApproval, approvalAnswered, toggle, refresh, connect, revoke,
     sessions, transcript: active && root && loaded.id === sessionID ? loaded.turns : [], sessionID: sessionID ?? '', setSessionID, sessionStarted, newSession, deleteSession,
   };
 }

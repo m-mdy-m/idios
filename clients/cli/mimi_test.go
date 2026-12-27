@@ -178,4 +178,52 @@ func TestMimiSessionsOnTheCommandLine(t *testing.T) {
 		t.Fatalf("after delete = %q", list)
 	}
 }
+
+func TestMimiActAsksOnTheTerminal(t *testing.T) {
+	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
+	db := filepath.Join(t.TempDir(), "engine.sqlite3")
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(file, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	previousModel, previousTerminal := newMimiModel, mimiTerminal
+	t.Cleanup(func() { newMimiModel, mimiTerminal = previousModel, previousTerminal })
+	newMimiModel = func(mimiOptions) (agent.Model, func(), error) {
+		return &replies{[]string{`{"tool":"edit","args":{"path":"a.txt","old":"old","new":"new"}}`, `{"answer":"ok"}`}}, func() {}, nil
+	}
+	factory := func(path string) (*application.Service, io.Closer, error) {
+		store, err := sqlite.OpenStore(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		return application.New(store), store, nil
+	}
+	run := func(args ...string) (int, string, string) {
+		var stdout, stderr bytes.Buffer
+		code := Run(context.Background(), append([]string{"--db", db, "mimi"}, args...), &stdout, &stderr, factory)
+		return code, stdout.String(), stderr.String()
+	}
+	content := func() string { data, _ := os.ReadFile(file); return string(data) }
+
+	mimiTerminal = func() (io.Reader, bool) { return strings.NewReader("y\n"), false }
+	if code, _, errOut := run("ask", "--act", dir, "q"); code != 1 || content() != "old" || !strings.Contains(errOut, "interactive terminal") {
+		t.Fatalf("piped approval: %d %q", code, errOut)
+	}
+	for _, input := range []string{"\n", ""} {
+		mimiTerminal = func() (io.Reader, bool) { return strings.NewReader(input), true }
+		if code, _, errOut := run("ask", "--act", dir, "q"); code != 0 || content() != "old" || !strings.Contains(errOut, "declined") {
+			t.Fatalf("input %q: %d %q", input, code, errOut)
+		}
+	}
+	mimiTerminal = func() (io.Reader, bool) { return strings.NewReader("y\n"), true }
+	if code, _, errOut := run("ask", "--act", dir, "q"); code != 0 || content() != "new" || !strings.Contains(errOut, "+new") {
+		t.Fatalf("approved: %d %q", code, errOut)
+	}
+	_, list, _ := run("actions", dir)
+	id, _, _ := strings.Cut(list, "  ")
+	if code, _, errOut := run("undo", id); code != 0 || content() != "old" {
+		t.Fatalf("undo: %d %q", code, errOut)
+	}
+}
 }

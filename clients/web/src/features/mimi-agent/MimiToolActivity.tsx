@@ -8,7 +8,8 @@ export function MimiToolActivity({ steps, running }: { steps: MimiToolStep[]; ru
     <summary>{steps.length} tool {steps.length === 1 ? 'call' : 'calls'}</summary>
     <ol>
       {steps.map((step, index) => <li key={index} className={step.failed ? styles.failed : undefined}>
-        {step.tool} <code>{step.target}</code>{step.failed ? ' — failed' : ''}
+        {step.tool} <code>{step.target}</code>{step.declined ? ' — declined' : step.failed ? ' — failed' : ''}
+        {step.text && <pre className={styles.output} dir="ltr">{step.text}</pre>}
       </li>)}
     </ol>
   </details>;

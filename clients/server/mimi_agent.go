@@ -12,6 +12,7 @@ import (
 
 	"idios/internal/ai"
 	"idios/internal/config"
+	"idios/internal/mimi/action"
 	"idios/internal/domain"
 	"idios/internal/mimi/agent"
 	"idios/internal/mimi/knowledge"
@@ -35,6 +36,8 @@ type mimiAgentRequest struct {
 	Model      string `json:"model"`
 	AllowCloud bool   `json:"allow_cloud"`
 	// SessionID continues a saved session; empty starts a new one.
+	// AllowActions lets Mimi propose file changes and commands for approval.
+	AllowActions bool `json:"allow_actions"`
 	SessionID string `json:"session_id"`
 }
 
@@ -51,6 +54,11 @@ type mimiAgentEvent struct {
 	Code       string `json:"code,omitempty"`
 	Message    string `json:"message,omitempty"`
 	Notes      string `json:"notes,omitempty"` // "current" or "stale" saved notes in use
+	ApprovalID string `json:"approval_id,omitempty"`
+	Kind string `json:"kind,omitempty"`
+	Title string `json:"title,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	Declined bool `json:"declined,omitempty"`
 	SessionID  string `json:"session_id,omitempty"`
 }
 
@@ -126,8 +134,8 @@ func (m mimiAgentModel) Complete(ctx context.Context, messages []agent.Message) 
 	return response.Content, err
 }
 
-// streamMimiAgent runs one read-only agent task in the granted folder and
-// reports each tool call as a server-sent event.
+// streamMimiAgent runs one agent task in the granted folder. It is read-only
+// unless the request allows actions, and every action then waits for approval.
 func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 	var input mimiAgentRequest
 	if !decodeJSON(w, r, &input) {
@@ -170,6 +178,10 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 	if !local && !input.AllowCloud {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "this model is not local; allow cloud for this question or choose a local model"})
 		return
+	if input.AllowActions && !local {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "changes and commands work with local models only"})
+		return
+	}
 	}
 	// Pin the checked route so later steps cannot move to another provider.
 	request.ProviderID, request.Model, request.NoFallback = providerID, model, true
@@ -219,7 +231,9 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	ctx, cancel := context.WithTimeout(r.Context(), mimiAgentTimeout)
+	limit := mimiAgentTimeout
+	if input.AllowActions { limit = mimiActionTimeout }
+	ctx, cancel := context.WithTimeout(r.Context(), limit)
 	defer cancel()
 	send := func(event mimiAgentEvent) {
 		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.Type, mustJSON(event)); err != nil {
@@ -244,15 +258,23 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		// Recall also restores results dropped from context during this turn.
 		background, tools = earlier, append(tools, recall)
+	guidance := ""
+	if input.AllowActions {
+		executor := &action.Executor{Access: files.with, Store: store, SessionID: turn.Session.ID, Approve: s.approveMimiAction(files, send)}
+		tools, guidance = append(tools, executor.Tools()...), action.Guidance
+	}
 	}
 	runner := &agent.Agent{
+		Guidance: guidance,
 		Model: mimiAgentModel{manager: manager, request: request, files: files, log: turn},
 		// Current notes may answer on their own; otherwise the files must be read.
 		Tools: tools, RequireTool: !fresh, HistoryBytes: agent.HistoryBytes(request.ContextTokens),
+			event := mimiAgentEvent{Type: "tool", Step: e.Step, Tool: e.Tool, Target: mimisession.Target(e), Failed: e.Err != nil, Declined: errors.Is(e.Err, agent.ErrDeclined)}
+			if e.Tool == action.KindRun { event.Text = e.Result }
 		OnEvent: func(e agent.Event) {
 			// Stream activity before the durable write so slow storage does not
 			// make the UI appear idle. A log failure stops the next model call.
-			send(mimiAgentEvent{Type: "tool", Step: e.Step, Tool: mimisession.Target(e), Failed: e.Err != nil})
+			send(event)
 			turn.Event(e)
 		},
 	}

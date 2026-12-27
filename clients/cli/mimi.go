@@ -1,6 +1,8 @@
 package cli
 
+	"bufio"
 import (
+	"errors"
 	"context"
 	"flag"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 
 	"idios/internal/ai"
 	"idios/internal/domain"
+	"idios/internal/mimi/action"
 	appconfig "idios/internal/config"
 	mimisession "idios/internal/mimi/session"
 	"idios/internal/mimi/agent"
@@ -19,7 +22,9 @@ import (
 )
 
 const mimiUsage = `Usage:
-  idios mimi ask [--provider ID] [--model NAME] [--allow-cloud] [--session new|last|ID] DIR QUESTION...
+  idios mimi ask [--provider ID] [--model NAME] [--allow-cloud] [--session new|last|ID] [--act] DIR QUESTION...
+  idios mimi actions [DIR]
+  idios mimi undo ID
   idios mimi sessions [DIR]
   idios mimi sessions show|delete ID
   idios mimi learn [--provider ID] [--model NAME] [--allow-cloud] DIR
@@ -30,13 +35,16 @@ Options must appear before DIR.
 learn saves notes about DIR; ask uses them and says when their sources changed.
 --session saves the conversation (including what Mimi read) in the IDIOS database,
 so a later question can build on it. Without it nothing is saved.
-Mimi reads files inside DIR only (read-only; credential and hidden files are skipped).
+Mimi reads files inside DIR only (credential and hidden files are skipped).
+It is read-only unless --act is given. Then it may propose file changes and commands,
+and each one runs only after you approve it at a terminal. Commands are not sandboxed.
 A local model is required unless --allow-cloud is given, which sends file contents to that provider.
 `
 
 type mimiOptions struct {
 	provider, model string
 	session         string // "", "new", "last" or a session ID
+	act             bool
 	allowCloud      bool
 }
 
@@ -53,6 +61,10 @@ func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer, openS
 	case "knowledge":
 	case "sessions":
 		return runMimiSessions(ctx, args[1:], openStore, stdout, stderr)
+	case "actions":
+		return runMimiActions(ctx, args[1:], openStore, stdout, stderr)
+	case "undo":
+		return runMimiUndo(ctx, args[1:], openStore, stdout, stderr)
 		return runMimiKnowledge(args[1:], stdout, stderr)
 	case "forget":
 		return runMimiForget(args[1:], stdout, stderr)
@@ -67,6 +79,7 @@ func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer, openS
 	flags.StringVar(&opts.model, "model", "", "model name")
 	if args[0] == "ask" {
 		flags.StringVar(&opts.session, "session", "", "save the conversation: new, last or a session ID")
+		flags.BoolVar(&opts.act, "act", false, "let Mimi propose changes and commands, each needing your approval")
 	}
 	flags.BoolVar(&opts.allowCloud, "allow-cloud", false, "allow sending file contents to a cloud provider")
 	if err := flags.Parse(args[1:]); err != nil {
@@ -119,10 +132,25 @@ func mimiAsk(ctx context.Context, opts mimiOptions, dir, question string, openSt
 	if err != nil {
 		return "", err
 	}
+	var input *bufio.Reader
+	if opts.act {
+		// Command output would leave the computer, and approvals need a person.
+		if opts.allowCloud {
+			return "", errors.New("--act works with local models only; remove --allow-cloud")
+		}
+		reader, ok := mimiTerminal()
+		if !ok {
+			return "", errors.New("--act asks before every action, so it needs an interactive terminal")
+		}
+		input = bufio.NewReader(reader)
+	}
 	defer root.Close()
 	model, done, err := newMimiModel(opts)
 	if err != nil {
 		return "", err
+	}
+	if opts.act && !isLocalModel(model) {
+		return "", errors.New("--act works with local models only")
 	}
 	defer done()
 	contextTokens := agent.ContextTokens()
@@ -132,13 +160,22 @@ func mimiAsk(ctx context.Context, opts mimiOptions, dir, question string, openSt
 		Model: model, Tools: agent.WorkspaceTools(root), RequireTool: !fresh,
 		HistoryBytes: agent.HistoryBytes(contextTokens), OnEvent: progressPrinter(progress),
 	}
-	if opts.session == "" {
+	if opts.session == "" && !opts.act {
 		return a.Run(ctx, question, reference)
 	}
 
 	store, closeStore, err := openStore()
 	if err != nil {
 		return "", err
+	}
+	var executor *action.Executor
+	if opts.act {
+		executor = &action.Executor{Access: rootAccess(root), Store: store, Approve: terminalApprover(input, progress)}
+		a.Tools = append(a.Tools, executor.Tools()...)
+		a.Guidance = action.Guidance
+	}
+	if opts.session == "" {
+		return a.Run(ctx, question, reference)
 	}
 	defer closeStore()
 	saved, err := pickSession(ctx, store, opts.session, root.Path())
@@ -148,6 +185,9 @@ func mimiAsk(ctx context.Context, opts mimiOptions, dir, question string, openSt
 	turn, err := mimisession.Begin(ctx, store, saved, root.Path(), question)
 	if err != nil {
 		return "", err
+	}
+	if executor != nil {
+		executor.SessionID = turn.Session.ID
 	}
 	fmt.Fprintf(progress, "· session %s\n", turn.Session.ID)
 	// As in the chat, a non-local model gets neither earlier turns nor recall.
@@ -193,7 +233,15 @@ func isLocalModel(model agent.Model) bool {
 
 func progressPrinter(w io.Writer) func(agent.Event) {
 	return func(e agent.Event) {
-		target := e.Args["path"] + e.Args["query"]
+		target := mimisession.Target(e)
+		switch {
+		case errors.Is(e.Err, agent.ErrDeclined):
+			fmt.Fprintln(w, "  declined")
+		case e.Err != nil:
+			fmt.Fprintf(w, "  failed: %s\n", terminalSafe(e.Err.Error()))
+		case e.Tool == action.KindRun:
+			fmt.Fprintln(w, terminalSafe(e.Result))
+		}
 		fmt.Fprintf(w, "· %s %s\n", terminalSafe(e.Tool), strconv.Quote(target))
 	}
 }

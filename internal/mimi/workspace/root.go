@@ -1,4 +1,5 @@
-// Package workspace provides read-only, root-confined filesystem access for Mimi.
+// Package workspace provides root-confined filesystem access for Mimi. Callers
+// that change files must get the user's approval first (internal/mimi/action).
 package workspace
 
 import (

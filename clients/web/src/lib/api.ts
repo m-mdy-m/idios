@@ -191,15 +191,19 @@ export type MimiAgentRequest = {
   model: string;
   allow_cloud: boolean;
   /** Saved session to continue; empty starts a new one. */
+  /** Let Mimi propose changes and commands, each approved on its own. */
+  allow_actions: boolean;
   session_id: string;
 };
 
+export type MimiChange = { id: string; path: string; existed: boolean; status: 'pending' | 'applied' | 'failed' | 'undone'; created_at: string };
 export type MimiTranscriptTurn = { turn: number; question: string; answer?: string; error?: string; tools?: string[] };
 export type MimiSession = { id: string; title: string; updated_at: string };
 
 export type MimiAgentEvent =
   | { type: 'start'; provider_id: string; model: string; local?: boolean; notes?: 'current' | 'stale'; session_id: string }
-  | { type: 'tool'; step: number; tool: string; target?: string; failed?: boolean }
+  | { type: 'tool'; step: number; tool: string; target?: string; failed?: boolean; declined?: boolean; text?: string }
+  | { type: 'approval'; approval_id: string; kind: 'edit' | 'run'; title: string; detail: string }
   | { type: 'answer'; text: string }
   | { type: 'error'; code: string; message: string }
   | { type: 'done' };
@@ -618,6 +622,9 @@ export const api = {
   saveAIAgent: (agent: AIAgent) => agent.id ? request<AIAgent>(`/api/ai/agents/${encodeURIComponent(agent.id)}`, json('PUT', agent)) : request<AIAgent>('/api/ai/agents', json('POST', agent)),
   deleteAIAgent: (id: string) => request<{ deleted: boolean }>(`/api/ai/agents/${encodeURIComponent(id)}`, json('DELETE')),
   mimiAgentStream: streamMimiAgent,
+  decideMimiApproval: (id: string, approve: boolean) => request<{ approved: boolean }>(`/api/mimi/agent/approvals/${encodeURIComponent(id)}`, json('POST', { approve })),
+  mimiChanges: () => request<MimiChange[]>('/api/mimi/actions'),
+  undoMimiChange: (id: string) => request<MimiChange>(`/api/mimi/actions/${encodeURIComponent(id)}/undo`, json('POST')),
   mimiSession: (id: string) => request<{ session: MimiSession; turns: MimiTranscriptTurn[] }>(`/api/mimi/sessions/${encodeURIComponent(id)}`),
   mimiSessions: () => request<MimiSession[]>('/api/mimi/sessions'),
   deleteMimiSession: (id: string) => request<{ deleted: boolean }>(`/api/mimi/sessions/${encodeURIComponent(id)}`, json('DELETE')),

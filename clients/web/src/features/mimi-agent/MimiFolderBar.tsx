@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { RefreshCw, Trash2, Unplug } from 'lucide-react';
+import { MimiChanges } from './MimiChanges';
 import type { MimiFolder } from './useMimiFolder';
 import styles from './MimiAgent.module.css';
 
@@ -31,7 +32,12 @@ export function MimiFolderBar({ folder, busy }: { folder: MimiFolder; busy: bool
           if (window.confirm('Delete this session and its saved log?')) void folder.deleteSession(folder.sessionID);
         }}><Trash2 size={12} /> Delete</button>
       </div>
-      <p>Mimi can read this folder and cannot change it. Sessions keep what it read in the local database. Attachments, memory notes and skills are not used here.</p>
+      <label className={styles.check}>
+        <input type="checkbox" checked={folder.allowActions && !folder.allowCloud} disabled={busy || folder.allowCloud} onChange={(event) => folder.setAllowActions(event.target.checked)} />
+        <span>Let Mimi propose file changes and commands. Each one waits for your approval. Commands run without a sandbox. Local models only.</span>
+      </label>
+      <MimiChanges busy={busy} />
+      <p>{folder.allowActions && !folder.allowCloud ? 'Mimi can change this folder only through actions you approve.' : 'Mimi can read this folder and cannot change it.'} Sessions keep what it read in the local database. Attachments, memory notes and skills are not used here.</p>
       <label className={styles.check}>
         <input type="checkbox" checked={folder.allowCloud} disabled={busy} onChange={(event) => folder.setAllowCloud(event.target.checked)} />
         <span>Allow a cloud model for the next question. File contents and saved notes will leave this computer. AI Runtime must be Cloud-first.</span>
