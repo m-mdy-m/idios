@@ -14,6 +14,9 @@ type SessionSpec struct {
 	ModelID                 string
 	PrivateHome             string
 	StorePath               string
+	// ResumeCursor is the newest durable log position the host consumed. A
+	// reopened session replays only frames past this position.
+	ResumeCursor int64
 }
 
 type Frame struct {

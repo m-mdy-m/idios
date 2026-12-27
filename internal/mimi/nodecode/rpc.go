@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -99,6 +100,9 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 	if strings.TrimSpace(spec.ModelProxyToken) == "" {
 		return nil, errors.New("a per-session model proxy token is required")
 	}
+	if spec.ResumeCursor < 0 {
+		return nil, errors.New("Nodecode resume cursor cannot be negative")
+	}
 	if strings.TrimSpace(spec.ProviderID) == "" || strings.TrimSpace(spec.ModelID) == "" {
 		return nil, errors.New("an explicit provider and model route are required")
 	}
@@ -165,9 +169,14 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 	if err := os.MkdirAll(tempDir, 0o700); err != nil {
 		return nil, fmt.Errorf("create private Nodecode temporary directory: %w", err)
 	}
+	arguments := []string{"rpc", spec.ID}
+	if spec.ResumeCursor > 0 {
+		arguments = append(arguments, "--cursor", strconv.FormatInt(spec.ResumeCursor, 10))
+	}
+	arguments = append(arguments, "--store", storePath)
 	launch := LaunchSpec{
 		BinaryPath:       binaryPath,
-		Arguments:        []string{"rpc", spec.ID, "--store", storePath},
+		Arguments:        arguments,
 		WorkingDirectory: privateHome,
 		DistributionRoot: distributionRoot,
 		PrivateHome:      privateHome,

@@ -170,6 +170,40 @@ func TestRPCEnginePassesOnlyPrivateAndDistributionFilesystems(t *testing.T) {
 	}
 }
 
+func TestRPCEnginePassesResumeCursorAndRejectsNegative(t *testing.T) {
+	spec, runtime := engineSpec(t)
+	spec.ResumeCursor = 17
+	process := newFakeProcess()
+	launcher := &fakeLauncher{process: process}
+	runtime.Launcher = launcher
+	session, err := runtime.OpenSession(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("OpenSession: %v", err)
+	}
+	if !launcher.called {
+		t.Fatal("sandbox launcher was not called")
+	}
+	args := launcher.spec.Arguments
+	if len(args) != 6 || args[0] != "rpc" || args[1] != spec.ID || args[2] != "--cursor" || args[3] != "17" || args[4] != "--store" {
+		t.Fatalf("Nodecode arguments = %#v", args)
+	}
+	_ = process.stdoutWriter.Close()
+	if err := session.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	negative, negativeRuntime := engineSpec(t)
+	negative.ResumeCursor = -1
+	negativeLauncher := &fakeLauncher{process: newFakeProcess()}
+	negativeRuntime.Launcher = negativeLauncher
+	if _, err := negativeRuntime.OpenSession(context.Background(), negative); err == nil || !strings.Contains(err.Error(), "cursor") {
+		t.Fatalf("negative resume cursor error = %v", err)
+	}
+	if negativeLauncher.called {
+		t.Fatal("sandbox was launched for a negative resume cursor")
+	}
+}
+
 func TestRPCEngineRejectsRelativeDistributionPaths(t *testing.T) {
 	spec, runtime := engineSpec(t)
 	launcher := &fakeLauncher{process: newFakeProcess()}
