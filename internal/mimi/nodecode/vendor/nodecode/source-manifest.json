@@ -1,0 +1,686 @@
+{
+  "engine": {
+    "repository": "nodecode-ai/nodecode",
+    "commit": "4512b74b29585f9d1260edfc60c444ddaa99037e",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha": "ea7d9702ac24db1eebf986b6d766b37d9668bf66"
+      },
+      {
+        "path": "nodecode.asd",
+        "sha": "a7cf0582cdc3afc84f1190730295069c0ef7601c"
+      },
+      {
+        "path": "NOTICE",
+        "sha": "1b1a579648c0a86277bb702d54273b44bc276bf4"
+      },
+      {
+        "path": "src/cli/acp.lisp",
+        "sha": "44a72257a7974a099ed796d0db0b3313af753eb3"
+      },
+      {
+        "path": "src/cli/entry.lisp",
+        "sha": "8630f0277ad1407457baef077f9dedf48fa4d539"
+      },
+      {
+        "path": "src/cli/rpc.lisp",
+        "sha": "15cf44bf5113babbcff7555cb60e203706097836"
+      },
+      {
+        "path": "src/client/client-boot.lisp",
+        "sha": "d6453ec01ab6ddd4d4d1b5e648f9ddbb0e4e8aad"
+      },
+      {
+        "path": "src/client/client-session.lisp",
+        "sha": "02ec76ffd281c14e32aca1ae34fb9e4b84d83bbb"
+      },
+      {
+        "path": "src/client/client-update.lisp",
+        "sha": "f6b2e8532a129d80dc4a32e6d80fc72510cd713c"
+      },
+      {
+        "path": "src/client/client.lisp",
+        "sha": "a9f64bd4d2352edcb051fe4f0090729cf460336e"
+      },
+      {
+        "path": "src/engine/cache-warming.lisp",
+        "sha": "009f7fb3506d874cc2c37f62bf9e9425da4f999d"
+      },
+      {
+        "path": "src/engine/context.lisp",
+        "sha": "aedbffdab49149bd1c221288bd7a18faad5632d7"
+      },
+      {
+        "path": "src/engine/exec.lisp",
+        "sha": "65adbec3587fd5afbc94aa6a3c3bacce4b0406c7"
+      },
+      {
+        "path": "src/engine/image/gif.lisp",
+        "sha": "c2350dbb3db4ddec5bbaf36173c1037b42d146b7"
+      },
+      {
+        "path": "src/engine/image/image-fit.lisp",
+        "sha": "871c619349cdfcfd7a1b5b2b23dab7232ea40e81"
+      },
+      {
+        "path": "src/engine/image/webp.lisp",
+        "sha": "4a165d41df2f41b1e36ac4cd138fd93a32ef408c"
+      },
+      {
+        "path": "src/engine/loop-guard.lisp",
+        "sha": "704fb42f574f56bbf7f90f372b5ea7821d00d272"
+      },
+      {
+        "path": "src/engine/meter.lisp",
+        "sha": "e8ff22b359ed3cb4942cbcbd06fdc2f77817d5fc"
+      },
+      {
+        "path": "src/engine/provider-websocket.lisp",
+        "sha": "54ca8906a7b3cf3922d239dccb48ad70090f5b63"
+      },
+      {
+        "path": "src/engine/provider.lisp",
+        "sha": "e0a715e814fb7abe9a849eef9373c8b8543c6e7c"
+      },
+      {
+        "path": "src/engine/providers/anthropic.lisp",
+        "sha": "7806162a5759a6fc9a1f9a270ad6e9570f8ff02c"
+      },
+      {
+        "path": "src/engine/providers/google.lisp",
+        "sha": "7a4704eb7f6b574f87dfaa157bd59e666722ee8f"
+      },
+      {
+        "path": "src/engine/providers/openai-completions.lisp",
+        "sha": "3ee14e7529859f844d4aa9a2e7b62ad2fefa20aa"
+      },
+      {
+        "path": "src/engine/providers/openai-responses.lisp",
+        "sha": "7751960d78d09767d62aa7bc2974046d0bcf2d23"
+      },
+      {
+        "path": "src/engine/shell.lisp",
+        "sha": "9733854b1349bdf50dc22b65133c963bdc494263"
+      },
+      {
+        "path": "src/engine/tool-summary.lisp",
+        "sha": "8ea08c363a94b29565d61762667f0d0ef6fd7a41"
+      },
+      {
+        "path": "src/engine/turn.lisp",
+        "sha": "720c0c7a9314eb76ee4f8c842f711dbc8838f377"
+      },
+      {
+        "path": "src/engine/working-context.lisp",
+        "sha": "932080ec032ed755f1f41e084746f072f91c5b53"
+      },
+      {
+        "path": "src/engine/working-context.md",
+        "sha": "6dcb2ec03f6be806bdc546ed23f86d91eaf6830a"
+      },
+      {
+        "path": "src/gateway/activity.lisp",
+        "sha": "ea98f04d8a4b2fb4f2b62e66468e21203d34430c"
+      },
+      {
+        "path": "src/gateway/background.lisp",
+        "sha": "05e519018d456781324b068865bc3bb774d8d14a"
+      },
+      {
+        "path": "src/gateway/control.lisp",
+        "sha": "51c9ed4c2341aecee38e4c965984a54f878166a4"
+      },
+      {
+        "path": "src/gateway/files.lisp",
+        "sha": "ef2e566be9d7a052916be5c6bf652ac23ba2fb9a"
+      },
+      {
+        "path": "src/gateway/gateway.lisp",
+        "sha": "054f104abc728b30b8c16bf2d58d06c824214dcc"
+      },
+      {
+        "path": "src/gateway/health.lisp",
+        "sha": "71ee9fa6f031fa6ad0a781cd071060a66cc8681d"
+      },
+      {
+        "path": "src/gateway/invocation.lisp",
+        "sha": "bca3b68352c8ca5c49fef94873f7c9680a28e6e5"
+      },
+      {
+        "path": "src/gateway/lanes.lisp",
+        "sha": "0e2f16226becc88816ee8c876720a32a6b25b479"
+      },
+      {
+        "path": "src/gateway/notify.lisp",
+        "sha": "603008609588429f2225444787ac4e8acb4aad7e"
+      },
+      {
+        "path": "src/gateway/observe.lisp",
+        "sha": "5613cd214b67469bc89ead909c4056ebecdb6a4c"
+      },
+      {
+        "path": "src/gateway/protocol.lisp",
+        "sha": "b0777647026d3ef7261bab8a92fc398af07b2aed"
+      },
+      {
+        "path": "src/gateway/protocol.schema.json",
+        "sha": "472a5a4e0f1f512d61f9ec008070928dc975eb10"
+      },
+      {
+        "path": "src/gateway/questions.lisp",
+        "sha": "2852a871fd6626ad5efdb45c175fc58c7a6f0ef7"
+      },
+      {
+        "path": "src/gateway/rows.lisp",
+        "sha": "9d43e7f055b53851baad8b12e30a60ea744f5e5a"
+      },
+      {
+        "path": "src/gateway/sandbox.lisp",
+        "sha": "8c8adc9b2ad9dc66f91c0c86dcd87676b90e9b93"
+      },
+      {
+        "path": "src/gateway/secrets.lisp",
+        "sha": "99c32880bc1e14df8e6c2f3c9d8e9ae37f6d59cc"
+      },
+      {
+        "path": "src/gateway/settings.lisp",
+        "sha": "64de1fbd85b614a0abfae079fab5fd8ec7cd5f98"
+      },
+      {
+        "path": "src/import/api.lisp",
+        "sha": "a8b2f5963fe524b4fc455e77ea08b15efa374828"
+      },
+      {
+        "path": "src/import/catalog.lisp",
+        "sha": "349a9b8a715f8c8e18aa999e5675d44102b927ac"
+      },
+      {
+        "path": "src/import/errors.lisp",
+        "sha": "5829b26ba57530d46b669edb86323c9b5167f1b9"
+      },
+      {
+        "path": "src/import/home.lisp",
+        "sha": "d61aa368dc87afd00d05fa8d572a569a9600df41"
+      },
+      {
+        "path": "src/import/plan.lisp",
+        "sha": "011c2a2497d694caa878675e297d8b71e0a141d3"
+      },
+      {
+        "path": "src/import/seams.lisp",
+        "sha": "6b77a73b5c509af48415452c7eec74ef28899500"
+      },
+      {
+        "path": "src/import/shape.lisp",
+        "sha": "e8bcd50a7efd53f6eff4213ea300f9e026ff68b8"
+      },
+      {
+        "path": "src/import/source.lisp",
+        "sha": "01d5b8091e3a4a8e0b7220eaa7a3ccf4321d7c20"
+      },
+      {
+        "path": "src/import/takeover.lisp",
+        "sha": "7a2f4264ff4c548046bace476312f9e52a10cb28"
+      },
+      {
+        "path": "src/import/tally.lisp",
+        "sha": "331f491a3758ea0f9c086b207984f3c12a90510d"
+      },
+      {
+        "path": "src/import/toml.lisp",
+        "sha": "1f5ff0fab83ce49cf7a52f26f79330457215a128"
+      },
+      {
+        "path": "src/import/transcripts.lisp",
+        "sha": "8e424463133cef0e8072d937a3cfe1bab8fc5e0f"
+      },
+      {
+        "path": "src/import/worlds.lisp",
+        "sha": "e8b239f4f0bea4e440e7f57f53cad63127b76aa5"
+      },
+      {
+        "path": "src/import/yaml.lisp",
+        "sha": "bd079e9f22e1eb94a7cc71df685232b73b4b5aa6"
+      },
+      {
+        "path": "src/lib/conditions.lisp",
+        "sha": "cc10206057d1cf0ef00e2553ea34a507da355f84"
+      },
+      {
+        "path": "src/lib/config.lisp",
+        "sha": "8a4545071c17f1bf2fa5f10fd939029248574e34"
+      },
+      {
+        "path": "src/lib/contract.lisp",
+        "sha": "11271ef3133fc9d5011f1f7ce985e07fb7cc51b4"
+      },
+      {
+        "path": "src/lib/dial.lisp",
+        "sha": "0e9dfdbb4927e65c6731eac255d9787ce81a5509"
+      },
+      {
+        "path": "src/lib/json.lisp",
+        "sha": "a8cce4d2604eafa3138ecadec77ea44ed8a7cec7"
+      },
+      {
+        "path": "src/lib/openssl.lisp",
+        "sha": "6d2a4f89218ddcfb26e68830b7b0f4ef164d0ca9"
+      },
+      {
+        "path": "src/lib/os.lisp",
+        "sha": "13dbd330b34f43664ed048ae5169a1cc19590c23"
+      },
+      {
+        "path": "src/lib/paths.lisp",
+        "sha": "807cb083c1e88f013dfea46d4bb56938c2a04d7c"
+      },
+      {
+        "path": "src/lib/text.lisp",
+        "sha": "3355f016de3ea8fd44f1d5889465a50536d1f3b9"
+      },
+      {
+        "path": "src/lib/textrules.lisp",
+        "sha": "c316d3f15b980ae8e231e882a6134a689ae7bb92"
+      },
+      {
+        "path": "src/lib/verbs.lisp",
+        "sha": "7e1eb6233fcf87a8c984bf5ddf4cd3a0930110b2"
+      },
+      {
+        "path": "src/organism/cell-drift.lisp",
+        "sha": "de190a274d4fe85c52c204dda40cd3d31828b765"
+      },
+      {
+        "path": "src/organism/cell-dsl.lisp",
+        "sha": "efbd709876a37c2b2efffe2c3bc8316fa7911c2e"
+      },
+      {
+        "path": "src/organism/cell-fold.lisp",
+        "sha": "154ae7b2949e6b8191773590b27809b5a1ff985d"
+      },
+      {
+        "path": "src/organism/cell-move.lisp",
+        "sha": "bdab9d66ed82916ffe423a6522b14fc791adf286"
+      },
+      {
+        "path": "src/organism/cells.lisp",
+        "sha": "017cc7d514927a0d6ba6a910677164c3a8efebc4"
+      },
+      {
+        "path": "src/organism/evolve.lisp",
+        "sha": "b83cdb2e95e528c1f580b37b7ef9466df7df2b11"
+      },
+      {
+        "path": "src/organism/fork.lisp",
+        "sha": "eb909ebf4ede1f932a856e097cad9f9758735429"
+      },
+      {
+        "path": "src/organism/gc.lisp",
+        "sha": "eebea839e82f5d56aef154016bbb85b02e3b6c3e"
+      },
+      {
+        "path": "src/organism/generation.lisp",
+        "sha": "efccfced01b7b614824098f3fdf15e6060269cbb"
+      },
+      {
+        "path": "src/organism/heap-image.lisp",
+        "sha": "cbf0ad6ba78158a35be5a1dfeae12f8b6c6445dc"
+      },
+      {
+        "path": "src/organism/hook.lisp",
+        "sha": "d4b111183c16dbb3e1448b3c1dc8a2051f39aff6"
+      },
+      {
+        "path": "src/organism/image-save.lisp",
+        "sha": "fbb1be9b9517eab586a31178a2b85137cc8e210b"
+      },
+      {
+        "path": "src/organism/images.lisp",
+        "sha": "4d8cc0580c9025414f2bec33d4e16384edf57e79"
+      },
+      {
+        "path": "src/organism/knowledge.lisp",
+        "sha": "22dcf74d0b1acf7b0e86fe0d70a5301a689d4b37"
+      },
+      {
+        "path": "src/organism/launch.lisp",
+        "sha": "64a4df8e98a91f1d641fea7e53bde9380e6424ef"
+      },
+      {
+        "path": "src/organism/made-cells.lisp",
+        "sha": "0dac95775e5f955c67927e6eeffc15d84070e3b9"
+      },
+      {
+        "path": "src/organism/profile.lisp",
+        "sha": "754034d0f375f598d79c3a442f314786d47add45"
+      },
+      {
+        "path": "src/organism/provisional.lisp",
+        "sha": "dd5e5a8029390b8b627703174ec858a1e4c6df1c"
+      },
+      {
+        "path": "src/organism/scribe.lisp",
+        "sha": "0fe509ee868c18f202d6a11d2f2c76da62ca9836"
+      },
+      {
+        "path": "src/organism/update.lisp",
+        "sha": "a24198e724d7d10ab31c2074a7dabcb7e6581c9b"
+      },
+      {
+        "path": "src/organism/upgrade.lisp",
+        "sha": "218b15e1a281d0698a6f71deea5f2f7206c1f22a"
+      },
+      {
+        "path": "src/organism/warm.lisp",
+        "sha": "b0a4353213a43c494223c5183be71329b2e0a624"
+      },
+      {
+        "path": "src/package.lisp",
+        "sha": "bafe3a83cbf6503193089cb7806bdd9d0065fe4b"
+      },
+      {
+        "path": "src/session/checkpoint.lisp",
+        "sha": "12bd64a3a03cc7460cb4a4982759940f8795be82"
+      },
+      {
+        "path": "src/session/identity.lisp",
+        "sha": "f2597adc47889a0718b3735b5781ca178b36f28f"
+      },
+      {
+        "path": "src/session/lifecycle.lisp",
+        "sha": "fc06d64b5d6760587cd4d96dbded005ce8331c5f"
+      },
+      {
+        "path": "src/session/recall.lisp",
+        "sha": "0f6aed75ad90172cba0456ec77f3fa6247f28131"
+      },
+      {
+        "path": "src/session/session.lisp",
+        "sha": "4f186e5b8f69a8ce7f0fbafe9eccbf10bf13ecba"
+      },
+      {
+        "path": "src/session/snapshot.lisp",
+        "sha": "1ce8abdcae750cfbc119bbff64c69fe2aa782414"
+      },
+      {
+        "path": "src/session/workspace-journal.lisp",
+        "sha": "7124f2eb95fb5e6cafe73b9d57716e159ba78a86"
+      },
+      {
+        "path": "src/store/backup.lisp",
+        "sha": "37d9af196dc0767bbdcdbf453e98c5be66bc3ce9"
+      },
+      {
+        "path": "src/store/bodies.lisp",
+        "sha": "1c6e1b5a834bce3e32715cef7524c8fd05033af8"
+      },
+      {
+        "path": "src/store/events.lisp",
+        "sha": "a473b81e4114c8c1fe40770f6df977db8bbc4644"
+      },
+      {
+        "path": "src/store/sessions.lisp",
+        "sha": "45a50094cb3a95808a684193f80a1b866d53755d"
+      },
+      {
+        "path": "src/store/standby.lisp",
+        "sha": "5433265f2c0cded76ad4a9dbb9fc1db9d1db1915"
+      },
+      {
+        "path": "src/store/state.lisp",
+        "sha": "eab2ab8a2623da2b6a512d7f5245577348bc4dc3"
+      },
+      {
+        "path": "src/store/store.lisp",
+        "sha": "21ca7095470e14b33e3640263063a59e7a52abef"
+      },
+      {
+        "path": "src/term/image.lisp",
+        "sha": "9f02b8f4672befa8196a72ceaa50f4740a14db18"
+      },
+      {
+        "path": "src/term/input.lisp",
+        "sha": "57cdde518eb3da48caf0a2438841f4606e4d1b0e"
+      },
+      {
+        "path": "src/term/message.lisp",
+        "sha": "e533f9c460de8dd6e7f0afa933dc08ed830c6227"
+      },
+      {
+        "path": "src/term/NOTICE",
+        "sha": "939ea83bba1601b866226b24b753d6c35da7c72f"
+      },
+      {
+        "path": "src/term/program.lisp",
+        "sha": "d3947f40d14254b8be9ef6afdb91e09733f57ffa"
+      },
+      {
+        "path": "src/term/raster.lisp",
+        "sha": "62c13167e910b62d211804c91bc90f31d51e78f2"
+      },
+      {
+        "path": "src/term/render.lisp",
+        "sha": "9567e6caeb47c230d6183af15b120a80afc0b22d"
+      },
+      {
+        "path": "src/term/screen.lisp",
+        "sha": "253ca1e5fe8350667f922ff1e03af376d766dfa1"
+      },
+      {
+        "path": "src/term/terminal.lisp",
+        "sha": "4708fb078822b0d432fb644b0aaa2a7e90ef974d"
+      },
+      {
+        "path": "src/term/width.lisp",
+        "sha": "10ee18ebc6d82ed1deda43f0807f96546d029833"
+      },
+      {
+        "path": "src/tui/account-login.lisp",
+        "sha": "9af956a1a6d08989cfd79824a67eadccfb45e850"
+      },
+      {
+        "path": "src/tui/cells-sheet.lisp",
+        "sha": "0f71da44c0d2e5ac3337d5a116f6b6216e9f3b1e"
+      },
+      {
+        "path": "src/tui/channel-setup.lisp",
+        "sha": "a3f145a908803ad448f38b0d55158514518ddd52"
+      },
+      {
+        "path": "src/tui/commands/accounts.lisp",
+        "sha": "afba8221d1c80209af9f19ed5bc894e0e11ccd85"
+      },
+      {
+        "path": "src/tui/commands/bare-sheets.lisp",
+        "sha": "1918058459339d240f6496f4323a8c3c9bb78ede"
+      },
+      {
+        "path": "src/tui/commands/bare.lisp",
+        "sha": "5a6208c8bc91dbe52b96d111a250a666207f2b31"
+      },
+      {
+        "path": "src/tui/commands/cell-control.lisp",
+        "sha": "5e600a6e96be1fb5deec97e2228643dbbedc7489"
+      },
+      {
+        "path": "src/tui/commands/context-view.lisp",
+        "sha": "075ab7f09a8e09e751c34be594a0a19074e4dc50"
+      },
+      {
+        "path": "src/tui/commands/dispatch.lisp",
+        "sha": "f6b2e71c40dfa37aea85aa811a78e65e2a83e10b"
+      },
+      {
+        "path": "src/tui/commands/headless.lisp",
+        "sha": "007aa0c123e72820db866bfd388ec92de0a28f51"
+      },
+      {
+        "path": "src/tui/commands/local-command.lisp",
+        "sha": "5d49be934bf8742a9b00ce5bc524f6154b7634f4"
+      },
+      {
+        "path": "src/tui/commands/models.lisp",
+        "sha": "668843925f6041003fca679e33e74f2c08ac9b6b"
+      },
+      {
+        "path": "src/tui/commands/open-effect.lisp",
+        "sha": "02acd69dca564237f998b054fa7ad6d3ec56e602"
+      },
+      {
+        "path": "src/tui/commands/snapshot.lisp",
+        "sha": "bad1fefc253e712c36acc80fc7d88f3dc46eb8dd"
+      },
+      {
+        "path": "src/tui/commands/tree.lisp",
+        "sha": "2fe979dc109579cb20ef55568476f511acf3d537"
+      },
+      {
+        "path": "src/tui/composer-lanes.lisp",
+        "sha": "b6c88cc4edeb2edea6ccae3ea918aea5c27e3ee2"
+      },
+      {
+        "path": "src/tui/composer.lisp",
+        "sha": "55a914bcbd4a2fbcd21cc30eea200b3739673e51"
+      },
+      {
+        "path": "src/tui/connection.lisp",
+        "sha": "4df27f4ed110d2ddf0b81f575ada45b3128b11d2"
+      },
+      {
+        "path": "src/tui/dialog.lisp",
+        "sha": "24db1dce02b9ef41d1f5d2aaa864838a9f797868"
+      },
+      {
+        "path": "src/tui/editor.lisp",
+        "sha": "578104b79cb23efbf2b536d73760eec57f9ddfb2"
+      },
+      {
+        "path": "src/tui/fact-block.lisp",
+        "sha": "034221a02327eda84ef1432cefd2134db836fc18"
+      },
+      {
+        "path": "src/tui/frame.lisp",
+        "sha": "82ac4281c707c61cc49b2094acf3e9d23b6e056a"
+      },
+      {
+        "path": "src/tui/generations.lisp",
+        "sha": "d44fbc0273410f0ef31a3b9307592c1cd8e5645d"
+      },
+      {
+        "path": "src/tui/history.lisp",
+        "sha": "aa82917f729e25fcb86a65d129aeacb3e55e355e"
+      },
+      {
+        "path": "src/tui/inline-colors.json",
+        "sha": "58bc5b7a1449d54ddb6f6c7840dab7d5a7154259"
+      },
+      {
+        "path": "src/tui/keys.lisp",
+        "sha": "66c99bb58c3ecbd56211baa9fc277ac67e178441"
+      },
+      {
+        "path": "src/tui/model.lisp",
+        "sha": "1dfd117dd7c8717c0b4a7670be875a567348353f"
+      },
+      {
+        "path": "src/tui/models-wizard.lisp",
+        "sha": "3da5118703b455f700dc97c9eacb1fc5ee549760"
+      },
+      {
+        "path": "src/tui/mouse.lisp",
+        "sha": "848e17e09aaaeccee83302fe7402071a124be1ee"
+      },
+      {
+        "path": "src/tui/paint.lisp",
+        "sha": "ad75e6bc0ae73364b1231282acfcea1106f9beb6"
+      },
+      {
+        "path": "src/tui/settings-sheet.lisp",
+        "sha": "545c6a68db7706a7dadf8944a9e352ea033e05e0"
+      },
+      {
+        "path": "src/tui/setup.lisp",
+        "sha": "9821eadfed85addceed0372c2750e09103e2c419"
+      },
+      {
+        "path": "src/tui/sheet.lisp",
+        "sha": "e18b833e60b77f96ecd80fe673ab16b113121f39"
+      },
+      {
+        "path": "src/tui/slash.lisp",
+        "sha": "c25138ca2d4d044d347018e82cec2b3613b977d2"
+      },
+      {
+        "path": "src/tui/status.lisp",
+        "sha": "9d09c05ebe1dc53221824d0309bbdc1cbfc1699c"
+      },
+      {
+        "path": "src/tui/theme.lisp",
+        "sha": "2c49bf6c3acb9a5419c13aeb45c6fa1ebbb604bb"
+      },
+      {
+        "path": "src/tui/timestamps.lisp",
+        "sha": "675b7eae102497276b7891c9395fd73dc742f12a"
+      },
+      {
+        "path": "src/tui/transcript/cards.lisp",
+        "sha": "8847d4b89c34f70c18af3a71a2a14e52fceddc61"
+      },
+      {
+        "path": "src/tui/transcript/display.lisp",
+        "sha": "5547c2a56cc945412aa2155c910695be5b33148b"
+      },
+      {
+        "path": "src/tui/transcript/groups.lisp",
+        "sha": "cac8bf9fd9a5bf62fc6674a5eae80bbeede5ff75"
+      },
+      {
+        "path": "src/tui/transcript/ingest.lisp",
+        "sha": "b2a50fef69afeebc7f1bbf02a1ce2de319c2f71f"
+      },
+      {
+        "path": "src/tui/transcript/layout.lisp",
+        "sha": "fd4687021bc0af3dab207cf8f19b7708282765a7"
+      },
+      {
+        "path": "src/tui/transcript/markdown.lisp",
+        "sha": "8982fd96b67d7143382cd32cbeacad85a3fb4c62"
+      },
+      {
+        "path": "src/tui/transcript/reduce.lisp",
+        "sha": "a94ad63d6dec2d42e4bf0d1a1a60e59914cba4bd"
+      },
+      {
+        "path": "src/tui/view.lisp",
+        "sha": "0af9580d7a33a8816fdd25ba32b639011542ea9e"
+      },
+      {
+        "path": "src/tui/worker.lisp",
+        "sha": "b69a399bd31a1c1dcf38dcc2621488c6fc3f9d9c"
+      }
+    ]
+  },
+  "cells": {
+    "repository": "nodecode-ai/cells",
+    "commit": "bbe46ac69bd010a2302272b450a87259d173b382",
+    "files": [
+      {
+        "path": "LICENSE",
+        "sha": "ea7d9702ac24db1eebf986b6d766b37d9668bf66"
+      },
+      {
+        "path": "tools/nodecode-context/README.md",
+        "sha": "8dc004973122ba88687f374eaf2b4417c82f0cdb"
+      },
+      {
+        "path": "tools/nodecode-context/cell.lisp",
+        "sha": "fba99783eb8a8b01fc2d24645a22ca48537ede46"
+      },
+      {
+        "path": "tools/nodecode-context/nodecode-context.asd",
+        "sha": "dc48eac5f11fd61bff22e490098f32a8dd799671"
+      }
+    ]
+  }
+}
