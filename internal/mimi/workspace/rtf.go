@@ -7,6 +7,8 @@ import (
 )
 
 // rtfState is the parser state of one open group.
+const maxRTFGroupDepth = 1024
+
 type rtfState struct {
 	ignored bool
 	uc      int
@@ -53,6 +55,9 @@ func extractRTF(content string) (string, bool) {
 	for i := 0; i < len(s); {
 		switch c := s[i]; c {
 		case '{':
+			if len(stack) >= maxRTFGroupDepth+1 {
+				return "", false
+			}
 			cur := stack[len(stack)-1]
 			cur.pending = 0
 			stack = append(stack, rtfState{ignored: cur.ignored, uc: cur.uc})
