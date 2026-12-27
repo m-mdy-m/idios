@@ -33,3 +33,15 @@ The output is a Nodecode distribution root suitable for the existing `nodecode.R
 ## Security boundary
 
 A successful source build does not make Nodecode safe to launch with host privileges. The executable must remain behind Mimi's production OS sandbox, broker and model proxy. The current `SandboxLauncher` contract intentionally fails closed when no real launcher is supplied; this build script does not weaken that rule.
+
+
+## Optional persistent-RPC integration test
+
+After building the distribution, run the real Nodecode RPC adapter against the local fake model used by IDIOS' integration test:
+
+```powershell
+$env:IDIOS_NODECODE_BIN = (Resolve-Path '.\dist\mimi-nodecode\nodecode.exe').Path
+go test ./internal/mimi/nodecode/ -run Real -v
+```
+
+The test sends two plain-text turns through one process and checks cursor resume after restart. Its fake model never requests tools, the broker is a local stub, and the unsandboxed launcher exists only in this test. It is not a production launch path.
