@@ -21,6 +21,7 @@ import (
 const (
 	mimiAgentTimeout     = 10 * time.Minute
 	mimiAgentStepSeconds = 120
+	mimiLocalStepSeconds = 600
 	mimiLearnSeconds     = 600
 	maxMimiQuestionRunes = 12000
 )
@@ -195,6 +196,11 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 	if input.AllowActions && !local {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "changes and commands work with local models only"})
 		return
+	}
+	// A local model can spend minutes reading a long prompt before it answers, so
+	// its steps get the longer limit. The whole run stays bounded.
+	if local {
+		request.TimeoutSeconds = mimiLocalStepSeconds
 	}
 	// Pin the checked route so later steps cannot move to another provider.
 	request.ProviderID, request.Model, request.NoFallback = providerID, model, true

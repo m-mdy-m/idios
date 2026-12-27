@@ -3,12 +3,14 @@ package learning
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"idios/internal/ai"
 	"idios/internal/mimi/agent"
 	"idios/internal/mimi/knowledge"
 	"idios/internal/mimi/project"
@@ -168,5 +170,88 @@ func TestForgetRemovesProjectMapWithoutKnowledgeNote(t *testing.T) {
 	}
 	if _, err := projects.Load(directory); !errors.Is(err, project.ErrNotFound) {
 		t.Fatalf("project map still exists: %v", err)
+	}
+}
+
+// slowModel times out on any request larger than limit, like a small local model.
+type slowModel struct {
+	limit    int
+	fail     string
+	requests []string
+}
+
+func (m *slowModel) Complete(_ context.Context, messages []agent.Message) (string, error) {
+	sent := messages[1].Content
+	m.requests = append(m.requests, sent)
+	if len(sent) > m.limit || (m.fail != "" && strings.Contains(sent, "Part: "+m.fail)) {
+		return "", &ai.Error{Code: "request_timed_out", Message: "The AI provider request timed out"}
+	}
+	return "- a fact", nil
+}
+
+func largeProject(t *testing.T) *workspace.Root {
+	t.Helper()
+	dir := t.TempDir()
+	for _, area := range []string{"core", "plugins", "ui"} {
+		if err := os.MkdirAll(filepath.Join(dir, area), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 30 {
+			path := filepath.Join(dir, area, fmt.Sprintf("file%02d.lua", i))
+			if err := os.WriteFile(path, []byte(strings.Repeat("local value = 1\n", 200)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("an editor"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := workspace.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	return root
+}
+
+func TestLearnSummarizesALargeProjectByArea(t *testing.T) {
+	root := largeProject(t)
+	model := &slowModel{limit: 6000}
+	result, err := Learner{Model: model, Store: knowledge.Store{Dir: t.TempDir()}}.Learn(t.Context(), root, root.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"## top level", "## core/", "## plugins/", "## ui/"} {
+		if !strings.Contains(result.Note.Body, want) {
+			t.Errorf("note lacks %q:\n%s", want, result.Note.Body)
+		}
+	}
+	if strings.Contains(result.Note.Body, notCovered) || len(result.Note.Changed(root)) != 0 {
+		t.Fatalf("note = %+v", result.Note)
+	}
+}
+
+func TestLearnKeepsTheAreasThatFinishedAndRetriesTheRest(t *testing.T) {
+	root := largeProject(t)
+	model := &slowModel{limit: 1 << 20, fail: "plugins/"}
+	learner := Learner{Model: model, Store: knowledge.Store{Dir: t.TempDir()}}
+	result, err := learner.Learn(t.Context(), root, root.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(result.Note.Body, notCovered+" plugins/") || !strings.Contains(result.Note.Body, "## ui/") {
+		t.Fatalf("note = %s", result.Note.Body)
+	}
+	model.fail = ""
+	if result, err = learner.Learn(t.Context(), root, root.Path()); err != nil || result.Reused {
+		t.Fatalf("a partial note must be learned again: reused=%v err=%v", result.Reused, err)
+	}
+}
+
+func TestLearnFailsWhenEveryRequestTimesOut(t *testing.T) {
+	root := largeProject(t)
+	_, err := Learner{Model: &slowModel{}, Store: knowledge.Store{Dir: t.TempDir()}}.Learn(t.Context(), root, root.Path())
+	if !tooLarge(err) {
+		t.Fatalf("err = %v", err)
 	}
 }

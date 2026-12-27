@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Mimi on large projects (#151)
+
+- Learning a project with more than 60 files summarizes it area by area in small requests, instead of one request that a local model could not finish.
+- A request that times out or exceeds the context is retried with less text. Areas that still fail are named in the note, the rest is kept, and the next **Learn** tries again.
+- On a local model each agent step may take up to ten minutes instead of two, which fixes "The AI provider request timed out" on slow machines.
+
 ### Mimi project intelligence (#130, M6)
 
 - `idios mimi map` and `status`, and a **Project map** panel: a source-grounded map of a folder in seven dimensions, built without a model.
