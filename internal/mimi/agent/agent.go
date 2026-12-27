@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"idios/internal/mimi/workspace"
 )
 
 const (
@@ -97,6 +99,9 @@ func (a *Agent) Run(ctx context.Context, task, reference string) (string, error)
 	}
 	used, dropped := false, false
 	listed, rejected := false, 0
+	// Calls that cannot succeed later in this run, so small models that repeat
+	// them are told to move on instead of spending their steps.
+	refused := map[string]error{}
 	for step := 1; step <= steps; step++ {
 		if err := ctx.Err(); err != nil {
 			return "", err
@@ -124,7 +129,16 @@ func (a *Agent) Run(ctx context.Context, task, reference string) (string, error)
 		switch {
 		case ok && parsed.Tool != "":
 			args := stringArgs(parsed.Args)
+			key := callKey(parsed.Tool, args)
+			if previous := refused[key]; previous != nil {
+				feedback = "Tool error: you already made this exact call and it failed: " + previous.Error() +
+					". It will fail again. Use a different tool or path, or answer and say what you could not read."
+				break
+			}
 			result, toolErr := a.call(ctx, parsed.Tool, args)
+			if permanent(toolErr) {
+				refused[key] = toolErr
+			}
 			if a.OnEvent != nil {
 				a.OnEvent(Event{Step: step, Tool: parsed.Tool, Args: args, Result: result, Err: toolErr})
 			}
@@ -172,6 +186,18 @@ func (a *Agent) call(ctx context.Context, name string, args map[string]string) (
 		}
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
+}
+
+// permanent reports failures that the same call would repeat: they follow from
+// the path or file type, not from anything an approved action can change.
+func permanent(err error) bool {
+	return errors.Is(err, workspace.ErrNotText) || errors.Is(err, workspace.ErrPathRejected)
+}
+
+func callKey(tool string, args map[string]string) string {
+	// Maps marshal with sorted keys, so equal calls give equal keys.
+	data, _ := json.Marshal(args)
+	return tool + " " + string(data)
 }
 
 func (a *Agent) guides(name string) bool {

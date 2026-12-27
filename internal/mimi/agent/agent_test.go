@@ -207,3 +207,19 @@ func (c *capture) Complete(_ context.Context, messages []Message) (string, error
 	c.replies = c.replies[1:]
 	return out, nil
 }
+
+func TestRunDoesNotRepeatARefusedCall(t *testing.T) {
+	read := `{"tool":"read","args":{"path":".env"}}`
+	model := &scripted{replies: []string{read, read, `{"answer":"I could not read it."}`}}
+	events := 0
+	a := &Agent{Model: model, Tools: WorkspaceTools(testRoot(t)), OnEvent: func(Event) { events++ }}
+	if _, err := a.Run(context.Background(), "read", ""); err != nil {
+		t.Fatal(err)
+	}
+	if events != 1 {
+		t.Fatalf("tool ran %d times, want 1", events)
+	}
+	if got := model.last(); !strings.Contains(got, "already made this exact call") {
+		t.Fatalf("model was not told to stop repeating: %q", got)
+	}
+}

@@ -256,8 +256,18 @@ func blockedName(name string) bool {
 
 func textFile(name string) bool {
 	base := strings.ToLower(filepath.Base(name))
+	// Build files often carry a variant suffix, such as Modelfile.architect or
+	// Dockerfile.dev.
+	if stem, variant, found := strings.Cut(base, "."); found && variant != "env" && !strings.HasSuffix(variant, ".env") {
+		switch stem {
+		case "dockerfile", "containerfile", "makefile", "modelfile":
+			return true
+		}
+	}
 	switch base {
 	case "dockerfile", "containerfile", "makefile", "justfile", "cmakelists.txt",
+		"modelfile", "license", "readme", "changelog", "notice", "procfile",
+		"jenkinsfile", "vagrantfile", "gemfile", "rakefile",
 		".gitignore", ".gitattributes", ".gitmodules", ".editorconfig", ".dockerignore", ".mailmap":
 		return true
 	}
@@ -269,7 +279,9 @@ func textFile(name string) bool {
 		".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".c", ".h", ".cc",
 		".cpp", ".hpp", ".java", ".kt", ".cs", ".swift", ".rb", ".php",
 		".vue", ".svelte", ".make", ".mk", ".ini", ".conf", ".cfg",
-		".properties", ".graphql", ".proto", ".tf", ".dockerfile":
+		".properties", ".graphql", ".proto", ".tf", ".dockerfile",
+		".lisp", ".asd", ".el", ".clj", ".lua", ".dart", ".scala", ".ex", ".exs",
+		".zig", ".nix", ".astro", ".gradle", ".cmake", ".work":
 		return true
 	default:
 		return false
