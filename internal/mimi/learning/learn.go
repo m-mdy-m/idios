@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -54,11 +55,18 @@ func Projects() project.Store {
 // Forget removes a folder's note and its project map.
 func Forget(store knowledge.Store, projects project.Store, ref string) (string, error) {
 	note, findErr := store.Find(ref)
-	id, err := store.Forget(ref)
-	if err == nil && findErr == nil {
-		err = projects.Remove(note.Directory)
+	directory := ref
+	if findErr == nil {
+		directory = note.Directory
 	}
-	return id, err
+	id, forgetErr := store.Forget(ref)
+	removeErr := projects.Remove(directory)
+	if errors.Is(forgetErr, knowledge.ErrNotFound) && removeErr == nil {
+		// A project map can exist without a learned note (for example after
+		// "mimi map"). Forget must still remove that cached project metadata.
+		return id, nil
+	}
+	return id, errors.Join(forgetErr, removeErr)
 }
 
 // Learner reads one directory and saves what it found.
@@ -376,10 +384,17 @@ func ProjectTools(projects project.Store, files agent.Files, directory string) [
 	if err != nil {
 		return nil
 	}
+	var savedMu sync.Mutex
 	current := func(ctx context.Context) (project.Map, error) {
-		m, err := project.Build(ctx, files, directory, saved)
+		savedMu.Lock()
+		previous := saved
+		savedMu.Unlock()
+
+		m, err := project.Build(ctx, files, directory, previous)
 		if err == nil {
+			savedMu.Lock()
 			saved = m
+			savedMu.Unlock()
 		}
 		return m, err
 	}
