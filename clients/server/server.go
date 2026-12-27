@@ -44,6 +44,8 @@ type Server struct {
 	schedulerOwnerID                  string
 	mu                                sync.RWMutex
 	mimiWorkspaceMu                   sync.RWMutex
+	mimiApprovals                     sync.Map // approval ID -> waiting run's channel
+	mimiBusySessions                  sync.Map // session ID -> run in progress
 	mimiWorkspaceRoot                 *workspace.Root
 	mimiBrokerMu                      sync.Mutex
 	mimiBrokerSessions                map[string]mimiWorkspaceBrokerSession
@@ -472,7 +474,13 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/mimi/workspace", s.getMimiWorkspace)
 	mux.HandleFunc("POST /api/mimi/workspace", s.configureMimiWorkspace)
 	mux.HandleFunc("DELETE /api/mimi/workspace", s.revokeMimiWorkspace)
+	mux.HandleFunc("POST /api/mimi/agent/approvals/{id}", s.decideMimiApproval)
+	mux.HandleFunc("GET /api/mimi/actions", s.listMimiChanges)
+	mux.HandleFunc("POST /api/mimi/actions/{id}/undo", s.undoMimiChange)
 	mux.HandleFunc("POST /api/mimi/agent/stream", s.streamMimiAgent)
+	mux.HandleFunc("GET /api/mimi/sessions/{id}", s.getMimiSession)
+	mux.HandleFunc("GET /api/mimi/sessions", s.listMimiSessions)
+	mux.HandleFunc("DELETE /api/mimi/sessions/{id}", s.deleteMimiSession)
 	mux.HandleFunc("GET /api/mimi/workspace/tree", s.listMimiWorkspaceDirectory)
 	mux.HandleFunc("GET /api/mimi/workspace/file", s.readMimiWorkspaceFile)
 	mux.HandleFunc("GET /api/mimi/workspace/search", s.searchMimiWorkspace)

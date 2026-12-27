@@ -4,7 +4,7 @@ import { Check, Maximize2, Minimize2, Minus, Paperclip, Search, Send, Settings2,
 import { api, type AIAgentConversation, type AIAgentMemory, type AIStatus } from '@/lib/api';
 import { listMimiContextSources, listMimiWorkspaceContextSources, type MimiContextSource } from './global-mimi-context';
 import { READING_SKILLS } from '@/features/reading-skills';
-import { MimiFolderBar, MimiToolActivity, useMimiFolder, type MimiToolStep } from '@/features/mimi-agent';
+import { MimiApproval, MimiFolderBar, MimiToolActivity, MimiTranscript, useMimiFolder, type MimiToolStep } from '@/features/mimi-agent';
 import { GlobalMimiMarkdown } from './GlobalMimiMarkdown';
 import './GlobalMimi.css';
 import './GlobalMimi.refresh.css';
@@ -213,13 +213,13 @@ async function resolveMimiModelRoute(
   // explicit Cloud-first mode; Local-first fallback remains blocked for this chat.
   const cloudAllowed = status.mode === 'cloud-first';
   const providers = status.providers.filter((provider) => provider.enabled
-    && ((cloudAllowed && !localOnly) || provider.local || provider.type === 'ollama'));
+    && ((cloudAllowed && !localOnly) || provider.local));
 
   if (preferences.provider_id) {
     const provider = status.providers.find((item) => item.id === preferences.provider_id);
     if (!provider) throw new Error('The selected Mimi provider is no longer configured. Choose another provider in Mimi settings.');
     if (!provider.enabled) throw new Error('The selected Mimi provider is disabled. Enable it in AI Runtime settings.');
-    const providerLocal = provider.local || provider.type === 'ollama';
+    const providerLocal = provider.local;
     if (!providerLocal && !cloudAllowed) {
       throw new Error(status.mode === 'offline-only'
         ? 'Offline-only mode blocks cloud models. Choose a local model or change the AI Runtime privacy policy.'
@@ -267,7 +267,7 @@ async function resolveMimiModelRoute(
       const refreshed = await api.refreshAIModels(providerID);
       refreshedModels.set(providerID, refreshed.models);
       const model = refreshed.models.find((item) => item.id === modelID && item.availability !== 'unavailable' && item.availability !== 'blocked');
-      if (model) return { provider_id: providerID, model: modelID, local: provider.local || provider.type === 'ollama' };
+      if (model) return { provider_id: providerID, model: modelID, local: provider.local };
     } catch (refreshError) {
       refreshedModels.set(providerID, []);
       refreshFailures.push(providerID);
@@ -303,7 +303,7 @@ async function resolveMimiModelRoute(
     const selected = models.find((item) => item.id === preferred && item.availability !== 'unavailable' && item.availability !== 'blocked')
       || models.find((item) => item.availability === 'available')
       || models.find((item) => item.availability !== 'unavailable' && item.availability !== 'blocked');
-    if (selected) return { provider_id: provider.id, model: selected.id, local: provider.local || provider.type === 'ollama' };
+    if (selected) return { provider_id: provider.id, model: selected.id, local: provider.local };
   }
 
   const refreshHint = refreshFailures.length
@@ -393,6 +393,7 @@ export function GlobalMimi() {
   const [activeRoute, setActiveRoute] = useState<{ provider_id: string; model: string; local: boolean } | null>(null);
   const folder = useMimiFolder();
   const [toolSteps, setToolSteps] = useState<Record<string, MimiToolStep[]>>({});
+  const [notesStatus, setNotesStatus] = useState<Record<string, 'current' | 'stale'>>({});
   const activeModule = useMemo(() => moduleLabel(location.pathname), [location.pathname]);
   const visibleContextSources = useMemo(() => {
     const query = contextQuery.trim().toLocaleLowerCase();
@@ -419,7 +420,7 @@ export function GlobalMimi() {
   const selectedMimiProvider = mimiProviders.find((provider) => provider.id === mimiSettings.provider_id);
   const selectedMimiModel = mimiModels.find((model) => model.provider_id === mimiSettings.provider_id && model.id === mimiSettings.model);
   const cloudBlockedForMimi = Boolean(runtimeStatus && runtimeStatus.mode !== 'cloud-first');
-  const selectedMimiProviderLocal = Boolean(selectedMimiProvider?.local || selectedMimiProvider?.type === 'ollama');
+  const selectedMimiProviderLocal = Boolean(selectedMimiProvider?.local);
   const isShelfReaderRoute = location.pathname.startsWith('/shelf/') && location.pathname.endsWith('/read') && location.pathname.split('/').filter(Boolean).length === 3;
 
   // Abort work on unmount and when the dedicated Shelf reader takes over this route.
@@ -596,14 +597,14 @@ export function GlobalMimi() {
 
   async function refreshMimiProvider() {
     const target = mimiSettings.provider_id
-      || mimiProviders.find((provider) => provider.enabled && (runtimeStatus?.mode === 'cloud-first' || provider.local || provider.type === 'ollama'))?.id
+      || mimiProviders.find((provider) => provider.enabled && (runtimeStatus?.mode === 'cloud-first' || provider.local))?.id
       || '';
     if (!target) {
       setRuntimeNotice('Choose an enabled provider in AI Runtime settings before refreshing models.');
       return;
     }
     const provider = mimiProviders.find((item) => item.id === target);
-    if (provider && !provider.local && provider.type !== 'ollama' && runtimeStatus?.mode !== 'cloud-first') {
+    if (provider && !provider.local && runtimeStatus?.mode !== 'cloud-first') {
       setRuntimeNotice('Mimi is privacy-sensitive. Cloud provider catalogues are available here only in Cloud-first mode.');
       return;
     }
@@ -622,14 +623,14 @@ export function GlobalMimi() {
 
   async function testMimiProvider() {
     const providerID = mimiSettings.provider_id
-      || mimiProviders.find((provider) => provider.enabled && (runtimeStatus?.mode === 'cloud-first' || provider.local || provider.type === 'ollama'))?.id
+      || mimiProviders.find((provider) => provider.enabled && (runtimeStatus?.mode === 'cloud-first' || provider.local))?.id
       || '';
     if (!providerID) {
       setRuntimeNotice('Choose an enabled provider before testing its connection.');
       return;
     }
     const provider = mimiProviders.find((item) => item.id === providerID);
-    if (provider && !(provider.local || provider.type === 'ollama') && runtimeStatus?.mode !== 'cloud-first') {
+    if (provider && !(provider.local) && runtimeStatus?.mode !== 'cloud-first') {
       setRuntimeNotice('Cloud connection tests are blocked for Mimi unless AI Runtime is explicitly set to Cloud-first.');
       return;
     }
@@ -745,10 +746,16 @@ export function GlobalMimi() {
         root: folderRoot,
         provider_id: route.provider_id,
         model: route.model,
+        allow_actions: folder.allowActions && !allowCloud,
         allow_cloud: allowCloud,
-        history: messages.slice(-6).map(({ role, content }) => ({ role, content })),
+        session_id: folder.sessionID,
       }, (streamEvent) => {
-        if (streamEvent.type === 'tool') {
+        if (streamEvent.type === 'start') {
+          folder.sessionStarted(streamEvent.session_id);
+          if (streamEvent.notes) setNotesStatus((current) => ({ ...current, [assistantMessage.id]: streamEvent.notes! }));
+        } else if (streamEvent.type === 'approval') {
+          folder.setApproval(streamEvent);
+        } else if (streamEvent.type === 'tool') {
           setToolSteps((current) => ({ ...current, [assistantMessage.id]: [...(current[assistantMessage.id] ?? []), streamEvent] }));
         } else if (streamEvent.type === 'answer') {
           streamedContent = streamEvent.text.slice(0, MAX_MESSAGE_LENGTH);
@@ -818,6 +825,7 @@ export function GlobalMimi() {
           && (wasCancelled || message.id !== userMessage.id)));
       }
     } finally {
+      folder.setApproval(null);
       if (streamAbortRef.current === controller) streamAbortRef.current = null;
       setBusy(false);
       setStreamingMessageID('');
@@ -862,6 +870,7 @@ export function GlobalMimi() {
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
     setMessages([]);
+    folder.newSession(); // the saved folder session stays until deleted
     setConversationCreatedAt(new Date().toISOString());
     setPersistenceNotice('');
     try {
@@ -918,7 +927,7 @@ export function GlobalMimi() {
             }} disabled={loadingRuntimeStatus || !runtimeStatus}>
               <option value="">Automatic · follow AI Runtime chat route</option>
               {mimiProviders.map((provider) => {
-                const local = provider.local || provider.type === 'ollama';
+                const local = provider.local;
                 const blocked = !local && cloudBlockedForMimi;
                 return <option key={provider.id} value={provider.id} disabled={!provider.enabled || blocked}>
                   {provider.name} · {local ? 'Local' : 'Cloud'}{!provider.enabled ? ' · disabled' : blocked ? ' · blocked by Mimi privacy policy' : ''}
@@ -951,10 +960,10 @@ export function GlobalMimi() {
         </div>}
 
         <div className="global-mimi__runtime-actions">
-          <button type="button" onClick={() => void refreshMimiProvider()} disabled={refreshingMimiProvider || loadingRuntimeStatus || !mimiProviders.some((provider) => provider.enabled && (runtimeStatus?.mode === 'cloud-first' || provider.local || provider.type === 'ollama'))}>
+          <button type="button" onClick={() => void refreshMimiProvider()} disabled={refreshingMimiProvider || loadingRuntimeStatus || !mimiProviders.some((provider) => provider.enabled && (runtimeStatus?.mode === 'cloud-first' || provider.local))}>
             {refreshingMimiProvider ? 'Refreshing models…' : 'Refresh models'}
           </button>
-          <button type="button" onClick={() => void testMimiProvider()} disabled={testingMimiProvider || loadingRuntimeStatus || !mimiProviders.some((provider) => provider.enabled && (runtimeStatus?.mode === 'cloud-first' || provider.local || provider.type === 'ollama'))}>
+          <button type="button" onClick={() => void testMimiProvider()} disabled={testingMimiProvider || loadingRuntimeStatus || !mimiProviders.some((provider) => provider.enabled && (runtimeStatus?.mode === 'cloud-first' || provider.local))}>
             {testingMimiProvider ? 'Testing connection…' : 'Test connection'}
           </button>
         </div>
@@ -1086,10 +1095,12 @@ export function GlobalMimi() {
             <button type="button" onClick={() => setDraft('Help me plan the next steps for my current task.')}>Plan my next steps</button>
             <button type="button" onClick={() => setDraft('I have an idea. Help me examine it critically.')}>Think through an idea</button>
           </div>
+        {folder.active && <MimiTranscript turns={folder.transcript} />}
         </div>}
         {messages.map((message) => <article key={message.id} className={`global-mimi__message global-mimi__message--${message.role}`} aria-label={message.role === 'assistant' ? 'Mimi message' : 'Your message'}>
           <span>{message.role === 'assistant' ? 'Mimi' : 'You'}</span>
           {message.role === 'assistant' && message.content && streamingMessageID !== message.id && <button type="button" className="global-mimi__copy" onClick={() => void navigator.clipboard?.writeText(message.content)} aria-label="Copy answer" title="Copy"><Copy size={13} /></button>}
+          {notesStatus[message.id] && <small>Using saved notes{notesStatus[message.id] === 'stale' ? ' (stale, reading files again)' : ''}</small>}
           {toolSteps[message.id] && <MimiToolActivity steps={toolSteps[message.id]!} running={streamingMessageID === message.id} />}
           {message.role === 'assistant' && streamingMessageID === message.id && !message.id.startsWith(FOLDER_ANSWER_PREFIX) && <details className="global-mimi__progress-summary" open>
             <summary><Sparkles size={12} /> Progress summary</summary>
@@ -1100,6 +1111,7 @@ export function GlobalMimi() {
         {busy && <div className="global-mimi__thinking" role="status" aria-live="polite" aria-label="Mimi is generating a response"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /> Mimi is generating…</div>}
         <div ref={messagesEndRef} />
       </div>
+      {folder.approval && <MimiApproval key={folder.approval.approval_id} request={folder.approval} onDone={folder.approvalAnswered} />}
 
       {error && <div className="global-mimi__error" role="alert">{error}</div>}
       {folder.active && <MimiFolderBar folder={folder} busy={busy} />}

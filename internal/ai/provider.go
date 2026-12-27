@@ -737,7 +737,7 @@ func (p *openAIProvider) Health(ctx context.Context) HealthStatus {
 
 func (p *ollamaProvider) ID() string         { return p.cfg.ID }
 func (p *ollamaProvider) Kind() ProviderKind { return ProviderOllama }
-func (p *ollamaProvider) Local() bool        { return true }
+func (p *ollamaProvider) Local() bool        { return isConfigLocal(p.cfg) }
 
 func (p *ollamaProvider) ListModels(ctx context.Context) ([]Model, error) {
 	_, data, err := requestJSON(ctx, p.client, http.MethodGet, endpoint(p.cfg.BaseURL, "api/tags"), "", nil)
@@ -1071,6 +1071,9 @@ func (p *ollamaProvider) Generate(ctx context.Context, input GenerateRequest) (G
 	if input.MaxTokens > 0 {
 		options["num_predict"] = input.MaxTokens
 	}
+	if input.ContextTokens > 0 {
+		options["num_ctx"] = input.ContextTokens
+	}
 	if len(options) > 0 {
 		payload["options"] = options
 	}
@@ -1113,6 +1116,9 @@ func (p *ollamaProvider) StreamEvents(ctx context.Context, input GenerateRequest
 	}
 	if input.MaxTokens > 0 {
 		options["num_predict"] = input.MaxTokens
+	}
+	if input.ContextTokens > 0 {
+		options["num_ctx"] = input.ContextTokens
 	}
 	payload := ollamaPayload(input, true)
 	if len(options) > 0 {
@@ -1209,19 +1215,23 @@ func (p *ollamaProvider) Health(ctx context.Context) HealthStatus {
 }
 
 func isConfigLocal(cfg ProviderConfig) bool {
-	if cfg.Type == ProviderOllama {
-		return true
-	}
 	u, err := url.Parse(cfg.BaseURL)
 	if err != nil {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
-	if host == "localhost" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".lan") || strings.HasSuffix(host, ".internal") {
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	loopback := host == "localhost" || (ip != nil && ip.IsLoopback())
+	if loopback {
 		return true
 	}
-	ip := net.ParseIP(strings.Trim(host, "[]"))
-	if ip != nil && ip.IsLoopback() {
+	// Ollama is often exposed on another machine or a remote host. The provider
+	// implementation alone does not make that endpoint local to this computer.
+	// Only loopback Ollama endpoints are safe for Mimi's local-only file access.
+	if cfg.Type == ProviderOllama {
+		return false
+	}
+	if strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".lan") || strings.HasSuffix(host, ".internal") {
 		return true
 	}
 	if cfg.TrustedLocal {

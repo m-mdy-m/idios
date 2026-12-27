@@ -422,7 +422,7 @@ func (s *Store) ListAIAgentCapabilityAuditFiltered(ctx context.Context, agentID,
 		query += ` AND decision=?`
 		args = append(args, decision)
 	}
-	query += ` ORDER BY created_at DESC,id DESC LIMIT ?`
+	query += ` ORDER BY created_at DESC,rowid DESC LIMIT ?`
 	args = append(args, limit)
 	rows, err := s.p().all(ctx, query, args...)
 	if err != nil {

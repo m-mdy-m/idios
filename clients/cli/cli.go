@@ -96,7 +96,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, factory A
 		fmt.Fprintln(stdout, Version)
 		return 0
 	case "mimi":
-		return runMimi(ctx, args[1:], stdout, stderr)
+		return runMimi(ctx, args[1:], stdout, stderr, mimiStoreOpener(factory, cfg.dbPath))
 	case "protocol":
 		render.Value(stdout, map[string]any{
 			"protocol_version":       1,

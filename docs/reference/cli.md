@@ -34,14 +34,28 @@ idios project add-issue --project "Learning project" --issue Example#1
 ## Mimi
 
 ```sh
-idios mimi ask [--provider ID] [--model NAME] [--allow-cloud] DIR QUESTION...
+idios mimi ask [--provider ID] [--model NAME] [--allow-cloud] [--session new|last|ID] [--act] DIR QUESTION...
+idios mimi actions [DIR]
+idios mimi undo ID
+idios mimi sessions [DIR]
+idios mimi sessions show|delete ID
+idios mimi learn [--provider ID] [--model NAME] [--allow-cloud] DIR
+idios mimi knowledge [DIR|ID]
+idios mimi forget DIR|ID
 ```
 
-Mimi lists, searches and reads files inside `DIR`, then answers. It cannot write files or run commands. Hidden files, common credential files, binary files and files over 1 MiB are refused.
+Mimi lists, searches and reads files inside `DIR`, then answers. Without `--act` it cannot write files or run commands. Hidden files, common credential files, binary files and files over 1 MiB are refused.
 
 Options must come before `DIR`. The command uses the providers configured in Settings and does not change that configuration. A local provider is required unless `--allow-cloud` is given, which sends the question and the file contents Mimi reads to the selected provider. The request stays on that provider and does not fall back to another one. The policy chosen in Settings still applies.
 
-Every Ollama provider counts as local, including one on a remote host.
+An Ollama endpoint is local only when it is on loopback (`localhost`, `127.0.0.1` or `::1`). A remote Ollama host is treated as remote and needs explicit cloud consent for folder contents.
+With `--act` Mimi may also propose file changes and commands. Each is shown to you as a diff or command line and happens only if you type `y`. It needs an interactive terminal and a local model. `actions` lists the changed files and `undo` restores one, unless it changed again since. Commands run with your own authority, without a sandbox, and cannot be undone.
+
+With `--session` the question, the tool calls with their results, and the answer are saved in the IDIOS database, the same log the chat uses. `new` starts a session, `last` continues the newest one for `DIR`, and an ID continues that one. Recent turns are given to the model; older ones are read back with the `recall` tool. A non-local model gets neither.
+
+`learn` reads the directory and saves one Markdown note to `mimi/knowledge/` in the IDIOS configuration directory, with the date and a hash of every source. Learning the same directory again replaces the note. `ask` on that exact directory adds the note to the request, so with `--allow-cloud` the note is sent too. If a source changed, `ask` says so and reads the files again. `knowledge` lists notes and their state, and `forget` deletes one.
+
+Change detection covers the files Mimi was shown and the entry names of directories it listed. It does not notice changes elsewhere. Notes are model output and can be wrong; you can read and edit them.
 
 ## Reference syntax
 
