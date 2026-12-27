@@ -27,6 +27,8 @@ After a folder is mapped, Mimi can query facts, symbols and Go references while 
 
 `status` reports added, modified, removed and renamed files and how many facts came from changed sources. Refresh analyzes only changed content again. **Learn** keeps the existing notes, without asking the model, while every file they came from and every listed directory is unchanged. Use `idios mimi learn --rebuild` to write them again.
 
+A project with more than 60 files is learned one top-level folder at a time, for at most eight folders, the most important first. When the model cannot finish a folder, the note names it and the next **Learn** tries again. To get more detail about one folder, learn it by its path.
+
 ## What is left out
 
 The map lists what it did not learn. RTF files are read as plain text; basic formatting and embedded objects are stripped, and RTF cannot be edited through Mimi actions. PDF and office documents are not extracted: convert them to text or Markdown. Binary files and files over 1 MiB are reported. Git history is not read.

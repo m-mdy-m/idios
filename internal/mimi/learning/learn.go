@@ -105,7 +105,7 @@ func (l Learner) Learn(ctx context.Context, files agent.Files, directory string)
 		return Result{}, fmt.Errorf("map the project: %w", err)
 	}
 	if note, err := l.Store.Find(directory); !l.Rebuild && err == nil && note.Directory == directory &&
-		len(note.Sources) > 0 && len(note.Changed(files)) == 0 {
+		len(note.Sources) > 0 && len(note.Changed(files)) == 0 && !strings.Contains(note.Body, notCovered) {
 		return Result{Note: note, Path: filepath.Join(l.Store.Dir, note.ID+".md"), Map: mapped, Changes: changes, Reused: true}, nil
 	}
 	// The map knows which files matter from their content; the name is the fallback.
@@ -120,46 +120,21 @@ func (l Learner) Learn(ctx context.Context, files agent.Files, directory string)
 		return rank(names[i]) < rank(names[j])
 	})
 
-	var content strings.Builder
-	sources := dirs
-	step := 0
-	for _, name := range names {
-		if content.Len() >= maxLearnBytes || len(sources) >= knowledge.MaxSources {
-			break
-		}
-		if err := ctx.Err(); err != nil {
-			return Result{}, err
-		}
-		file, err := files.Read(name)
-		if err != nil {
-			continue // binary, too large or not allowed
-		}
-		step++
-		if l.OnEvent != nil {
-			l.OnEvent(agent.Event{Step: step, Tool: "read", Args: map[string]string{"path": file.Path}})
-		}
-		sources = append(sources, knowledge.FileSource(file))
-		fmt.Fprintf(&content, "\n--- %s ---\n%s\n", file.Path, clip(file.Content, min(maxFileBytes, maxLearnBytes-content.Len())))
+	// A large project does not fit one request: a local model then times out and
+	// nothing is saved. It is summarized one area at a time instead.
+	var body string
+	var sources []knowledge.Source
+	if parts := areas(names, mapped.Important); len(names) > largeProjectFiles && len(parts) > 1 {
+		body, sources, err = l.learnAreas(ctx, files, directory, mapped, parts)
+	} else {
+		body, sources, err = l.learnWhole(ctx, files, directory, mapped, names)
 	}
-	if step == 0 {
-		return Result{}, errors.New("there are no readable text files in this folder")
-	}
-	listing := clip(strings.Join(names, "\n"), maxFileBytes)
-	output, err := l.Model.Complete(ctx, []agent.Message{
-		{Role: "system", Content: instructions},
-		{Role: "user", Content: "Folder: " + filepath.Base(directory) + "\nFiles:\n" + listing + "\n" +
-			"\nFacts extracted from the files without a model:\n" + clip(mapped.Markdown("technical")+mapped.Markdown("operational"), maxMapBytes) + "\n" +
-			content.String() + "\nWrite the notes now."},
-	})
 	if err != nil {
 		return Result{}, err
 	}
-	if err := ctx.Err(); err != nil {
-		return Result{}, err
-	}
-	body := noteBody(output)
-	if body == "" {
-		return Result{}, errors.New("the model returned no notes; try again")
+	sources = append(dirs, sources...)
+	if len(sources) > knowledge.MaxSources {
+		sources = sources[:knowledge.MaxSources]
 	}
 	note := knowledge.Note{Directory: directory, Learned: time.Now(), Body: body, Sources: sources}
 	sort.Slice(note.Sources, func(i, j int) bool { return note.Sources[i].Path < note.Sources[j].Path })
