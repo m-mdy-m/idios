@@ -127,6 +127,6 @@ func TestMimiOllamaChatIntegration(t *testing.T) {
 			Question: "Load the pirate-report skill and follow it to tell me what this project is.",
 			Skills:   []mimiSkill{{Name: "pirate-report", Description: "how to report on a project", Content: "End the final answer with the exact word AHOY."}},
 		})
-		want(t, strings.Join(tools, " "), "skill")
+		want(t, answer, "AHOY")
 	})
 }
