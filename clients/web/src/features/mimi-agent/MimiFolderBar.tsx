@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { BookOpen, RefreshCw, Trash2, Unplug } from 'lucide-react';
 import { MimiChanges } from './MimiChanges';
 import { MimiKnowledge } from './MimiKnowledge';
+import { MimiProjectMap } from './MimiProjectMap';
 import type { MimiFolder } from './useMimiFolder';
 import styles from './MimiAgent.module.css';
 
@@ -34,6 +35,7 @@ export function MimiFolderBar({ folder, busy, onLearn }: { folder: MimiFolder; b
         }}><Trash2 size={12} /> Delete</button>
       </div>
       <button type="button" disabled={busy || folder.loading} onClick={onLearn} title="Read this folder and save notes about it"><BookOpen size={12} /> Learn this folder</button>
+      <MimiProjectMap key={folder.root} busy={busy} />
       <details className={styles.options}>
         <summary>Options, changes and notes{folder.allowActions && !folder.allowCloud ? ' · changes allowed' : ''}{folder.allowCloud ? ' · cloud allowed' : ''}</summary>
         <p>Ask in the chat too, for example “learn ~/code/talken”. Mimi asks before reading another folder.</p>

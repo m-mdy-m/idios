@@ -49,6 +49,7 @@ type remoteRequest struct {
 	SessionID    string `json:"session_id,omitempty"`
 	NoSave       bool   `json:"no_save,omitempty"`
 	Learn        bool   `json:"learn,omitempty"`
+	Rebuild      bool   `json:"rebuild,omitempty"`
 }
 
 type remoteEvent struct {

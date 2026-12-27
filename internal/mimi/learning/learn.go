@@ -9,21 +9,25 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"idios/internal/config"
 	"idios/internal/mimi/agent"
 	"idios/internal/mimi/knowledge"
+	"idios/internal/mimi/project"
 )
 
 const (
 	maxIndexed = 40
 	// The files are chosen here and summarized in one request: small local
 	// models stop after a listing when left to explore by themselves.
-	maxLearnBytes   = 16000
+	maxLearnBytes   = 14000
+	maxMapBytes     = 2500
 	maxFileBytes    = 4000
 	maxListedDirs   = 40
 	maxListedFiles  = 300
@@ -43,10 +47,35 @@ func Store() knowledge.Store {
 	return knowledge.Store{Dir: filepath.Join(config.ConfigDir(), "mimi", "knowledge")}
 }
 
+// Projects is where project maps live, beside the notes.
+func Projects() project.Store {
+	return project.Store{Dir: filepath.Join(config.ConfigDir(), "mimi", "projects")}
+}
+
+// Forget removes a folder's note and its project map.
+func Forget(store knowledge.Store, projects project.Store, ref string) (string, error) {
+	note, findErr := store.Find(ref)
+	directory := ref
+	if findErr == nil {
+		directory = note.Directory
+	}
+	id, forgetErr := store.Forget(ref)
+	removeErr := projects.Remove(directory)
+	if errors.Is(forgetErr, knowledge.ErrNotFound) && removeErr == nil {
+		// A project map can exist without a learned note (for example after
+		// "mimi map"). Forget must still remove that cached project metadata.
+		return id, nil
+	}
+	return id, errors.Join(forgetErr, removeErr)
+}
+
 // Learner reads one directory and saves what it found.
 type Learner struct {
-	Model   agent.Model
-	Store   knowledge.Store
+	Model    agent.Model
+	Store    knowledge.Store
+	Projects project.Store
+	// Rebuild regenerates the note and map even when no source changed.
+	Rebuild bool
 	OnEvent func(agent.Event)
 }
 
@@ -54,6 +83,11 @@ type Learner struct {
 type Result struct {
 	Note knowledge.Note
 	Path string
+	// Map is the refreshed project map and Changes what differs since the last one.
+	Map     project.Map
+	Changes project.Changes
+	// Reused means no source changed, so the model was not asked again.
+	Reused bool
 }
 
 // Learn reads directory through files, which must be confined to it.
@@ -62,7 +96,29 @@ func (l Learner) Learn(ctx context.Context, files agent.Files, directory string)
 	if err != nil {
 		return Result{}, err
 	}
-	sort.SliceStable(names, func(i, j int) bool { return rank(names[i]) < rank(names[j]) })
+	projects := l.Projects
+	if projects.Dir == "" {
+		projects = project.Store{Dir: filepath.Join(filepath.Dir(l.Store.Dir), "projects")}
+	}
+	mapped, changes, err := projects.Refresh(ctx, files, directory, l.Rebuild)
+	if err != nil {
+		return Result{}, fmt.Errorf("map the project: %w", err)
+	}
+	if note, err := l.Store.Find(directory); !l.Rebuild && err == nil && note.Directory == directory &&
+		len(note.Sources) > 0 && len(note.Changed(files)) == 0 {
+		return Result{Note: note, Path: filepath.Join(l.Store.Dir, note.ID+".md"), Map: mapped, Changes: changes, Reused: true}, nil
+	}
+	// The map knows which files matter from their content; the name is the fallback.
+	score := map[string]int{}
+	for _, item := range mapped.Important {
+		score[item.Path] = item.Score
+	}
+	sort.SliceStable(names, func(i, j int) bool {
+		if score[names[i]] != score[names[j]] {
+			return score[names[i]] > score[names[j]]
+		}
+		return rank(names[i]) < rank(names[j])
+	})
 
 	var content strings.Builder
 	sources := dirs
@@ -91,7 +147,9 @@ func (l Learner) Learn(ctx context.Context, files agent.Files, directory string)
 	listing := clip(strings.Join(names, "\n"), maxFileBytes)
 	output, err := l.Model.Complete(ctx, []agent.Message{
 		{Role: "system", Content: instructions},
-		{Role: "user", Content: "Folder: " + filepath.Base(directory) + "\nFiles:\n" + listing + "\n" + content.String() + "\nWrite the notes now."},
+		{Role: "user", Content: "Folder: " + filepath.Base(directory) + "\nFiles:\n" + listing + "\n" +
+			"\nFacts extracted from the files without a model:\n" + clip(mapped.Markdown("technical")+mapped.Markdown("operational"), maxMapBytes) + "\n" +
+			content.String() + "\nWrite the notes now."},
 	})
 	if err != nil {
 		return Result{}, err
@@ -110,7 +168,7 @@ func (l Learner) Learn(ctx context.Context, files agent.Files, directory string)
 		return Result{}, fmt.Errorf("save knowledge: %w", err)
 	}
 	note.ID = knowledge.ID(directory)
-	return Result{Note: note, Path: path}, nil
+	return Result{Note: note, Path: path, Map: mapped, Changes: changes}, nil
 }
 
 // noteBody accepts plain Markdown, or the {"answer": "..."} form that models
@@ -317,4 +375,70 @@ func find(store knowledge.Store, ref string) (knowledge.Note, error) {
 		err = knowledge.ErrNotFound
 	}
 	return knowledge.Note{}, err
+}
+
+// ProjectTools answer from the folder's project map, brought up to date on every
+// call so nothing stale is reported. There are none until the folder is mapped.
+func ProjectTools(projects project.Store, files agent.Files, directory string) []agent.Tool {
+	saved, err := projects.Load(directory)
+	if err != nil {
+		return nil
+	}
+	var savedMu sync.Mutex
+	current := func(ctx context.Context) (project.Map, error) {
+		savedMu.Lock()
+		previous := saved
+		savedMu.Unlock()
+
+		m, err := project.Build(ctx, files, directory, previous)
+		if err == nil {
+			savedMu.Lock()
+			saved = m
+			savedMu.Unlock()
+		}
+		return m, err
+	}
+	return []agent.Tool{
+		{Name: "project", Description: `facts about this project with their sources. args: {"section": "` + strings.Join(project.Dimensions, "|") + `, or empty for all"}`,
+			Run: func(ctx context.Context, args map[string]string) (string, error) {
+				section := strings.ToLower(strings.TrimSpace(args["section"]))
+				if section != "" && !slices.Contains(project.Dimensions, section) {
+					return "", fmt.Errorf("unknown section %q", section)
+				}
+				m, err := current(ctx)
+				if err != nil {
+					return "", err
+				}
+				return m.Markdown(section), nil
+			}},
+		{Name: "symbols", Description: `find where a function or type is declared. args: {"name": "text"}`,
+			Run: func(ctx context.Context, args map[string]string) (string, error) {
+				m, err := current(ctx)
+				if err != nil {
+					return "", err
+				}
+				found := m.Find(args["name"], 30)
+				if len(found) == 0 {
+					return "no declaration matches; use search for other text", nil
+				}
+				var b strings.Builder
+				for _, f := range found {
+					fmt.Fprintf(&b, "%s:%d: %s %s (%s)\n", f.Path, f.Line, f.Kind, f.Name, f.Method)
+				}
+				return b.String(), nil
+			}},
+	}
+}
+
+// Summary tells the person what learning did.
+func Summary(result Result) string {
+	c := result.Map.Coverage
+	text := fmt.Sprintf("Indexed %d files (%d unsupported, %d excluded).", c.Indexed, c.Unsupported, c.Excluded)
+	for _, limit := range c.Limits {
+		text += " Incomplete: " + limit + "."
+	}
+	if result.Reused {
+		return fmt.Sprintf("Nothing Mimi's notes came from has changed in %s, so they were kept. %s\n\n%s", result.Note.Directory, text, result.Note.Body)
+	}
+	return fmt.Sprintf("Learned %s from %d sources and saved these notes. %s\n\n%s", result.Note.Directory, len(result.Note.Sources), text, result.Note.Body)
 }

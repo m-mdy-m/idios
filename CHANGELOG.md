@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Mimi project intelligence (#130, M6)
+
+- `idios mimi map` and `status`, and a **Project map** panel: a source-grounded map of a folder in seven dimensions, built without a model.
+- Unsupported and excluded files and any limit that cut the map short are reported. An optional `mimi.json` sets include and exclude rules.
+- **Learn** keeps existing notes while their sources are unchanged; `--rebuild` writes them again.
+- Mimi can look up project facts and symbol declarations while answering.
+
 ### Mimi in the chat (#140)
 
 - Ask Mimi in Folder mode to learn a folder ("learn ~/code/talken"), or press **Learn this folder**. Reading a folder other than the connected one needs your approval.
