@@ -17,10 +17,10 @@ import (
 
 const (
 	defaultTimeout = 2 * time.Minute
-	maxTimeout = 10 * time.Minute
-	maxCommand = 4000
-	outputHead = 2000
-	outputTail = 4800
+	maxTimeout     = 10 * time.Minute
+	maxCommand     = 4000
+	outputHead     = 2000
+	outputTail     = 4800
 )
 
 // splitCommand parses one command line into argv. It never invokes a shell.
@@ -125,9 +125,9 @@ func environment() []string {
 }
 
 type bounded struct {
-	mu sync.Mutex
+	mu         sync.Mutex
 	head, tail []byte
-	dropped int
+	dropped    int
 }
 
 func (b *bounded) Write(p []byte) (int, error) {

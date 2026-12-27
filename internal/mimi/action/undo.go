@@ -22,7 +22,7 @@ func Undo(ctx context.Context, access Access, store ports.MimiStore, id string) 
 		return domain.MimiChange{}, err
 	}
 	if change.Status != domain.MimiChangeApplied && change.Status != domain.MimiChangePending {
-		return domain.MimiChange{}, errors.New("only an applied change can be undone")
+		return domain.MimiChange{}, fmt.Errorf("%w: only an applied change can be undone", ErrCannotUndo)
 	}
 
 	resource := change.Directory + "/" + change.Path
@@ -33,6 +33,9 @@ func Undo(ctx context.Context, access Access, store ports.MimiStore, id string) 
 	}
 
 	err = access(func(root *workspace.Root) error {
+		if root.Path() != change.Directory {
+			return fmt.Errorf("%w: it belongs to another folder", ErrCannotUndo)
+		}
 		if change.Existed {
 			return root.Replace(change.Path, change.AfterHash, change.Before)
 		}

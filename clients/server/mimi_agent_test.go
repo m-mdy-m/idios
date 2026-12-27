@@ -2,8 +2,8 @@ package server
 
 import (
 	"bufio"
-	"fmt"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -220,6 +220,7 @@ func TestMimiAgentSessionIsBoundToItsFolder(t *testing.T) {
 	if len(*sent) != 0 {
 		t.Fatal("a rejected request reached the model")
 	}
+}
 
 func TestMimiSessionCanBeReadBackAndRefusesAParallelRun(t *testing.T) {
 	var sessionID string
