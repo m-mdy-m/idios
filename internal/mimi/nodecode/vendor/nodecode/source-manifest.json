@@ -4,6 +4,10 @@
     "commit": "4512b74b29585f9d1260edfc60c444ddaa99037e",
     "files": [
       {
+        "path": "cells/bundle.json",
+        "sha": "16c2a2ffe401e5d2afef8dae2c38cfa2745cdcc2"
+      },
+      {
         "path": "LICENSE",
         "sha": "ea7d9702ac24db1eebf986b6d766b37d9668bf66"
       },

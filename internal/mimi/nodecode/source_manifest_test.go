@@ -49,6 +49,12 @@ func TestVendoredNodecodeSourcesMatchPinnedUpstream(t *testing.T) {
 	}
 
 	release := PinnedRelease()
+	if len(manifest.Engine.Files) != 166 {
+		t.Fatalf("vendored Nodecode file count = %d, want 166", len(manifest.Engine.Files))
+	}
+	if len(manifest.Cells.Files) != 4 {
+		t.Fatalf("vendored context Cell file count = %d, want 4", len(manifest.Cells.Files))
+	}
 	if manifest.Engine.Repository != "nodecode-ai/nodecode" {
 		t.Fatalf("Nodecode source repository = %q", manifest.Engine.Repository)
 	}

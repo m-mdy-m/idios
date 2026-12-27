@@ -67,6 +67,14 @@ if (-not (Test-Path $quicklispSetup)) {
 
 $stage = Join-Path $env:TEMP ('idios-nodecode-' + [guid]::NewGuid().ToString('N'))
 $out = [IO.Path]::GetFullPath($OutputDirectory)
+$buildMarker = Join-Path $out '.idios-nodecode-source-build'
+if (Test-Path $out) {
+  if (Test-Path $buildMarker) {
+    Remove-Item -LiteralPath $out -Recurse -Force
+  } elseif (@(Get-ChildItem -LiteralPath $out -Force).Count -gt 0) {
+    throw "Output directory is not empty and is not an IDIOS Nodecode build: $out"
+  }
+}
 try {
   New-Item -ItemType Directory -Path $stage | Out-Null
   $stageSrc = Join-Path $stage 'src'
@@ -132,6 +140,7 @@ try {
   }
 
   New-Item -ItemType Directory -Path $out -Force | Out-Null
+  Set-Content -Path $buildMarker -Value ($releaseCommit + ' ' + $cellsCommit) -Encoding ascii
   $runtimeSrc = Join-Path $out 'src'
   New-Item -ItemType Directory -Path (Join-Path $runtimeSrc 'src') -Force | Out-Null
   New-Item -ItemType Directory -Path (Join-Path $runtimeSrc 'cells\context') -Force | Out-Null
