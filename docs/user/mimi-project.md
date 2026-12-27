@@ -18,8 +18,9 @@ In the chat, connect a folder and open **Project map**.
 - **Kind:** `observed` was read from a file, `inferred` was concluded from what was read (module dependencies), `unknown` is missing.
 - **Files to read first,** each with its reasons.
 - **Symbols:** Go files are parsed. Other supported languages use line patterns, which can miss declarations; the method is shown.
+- **References:** Go package-level function and type uses are indexed from the syntax tree, resolving same-package identifiers and imports within indexed modules. This is syntactic, not type-checked, and capped at 20 uses per declaration and 2,000 entries; other languages have no reference index yet.
 
-After a folder is mapped, Mimi can query facts and symbols while answering. It reads the folder again on each query.
+After a folder is mapped, Mimi can query facts, symbols and Go references while answering. It reads the folder again on each query.
 
 ## Freshness
 
