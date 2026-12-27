@@ -8,6 +8,11 @@
 - The expanded chat fills the window, with a conversation list and a centred reading column.
 - Persian and Arabic text takes its own direction per paragraph; code stays left to right.
 - A failed or stopped answer can be retried, and new text no longer pulls you down while you read earlier messages.
+### Mimi Nodecode runtime (#151)
+
+- Saving the resume cursor is bounded, so a stalled store cannot block shutdown.
+- A session replay up to Nodecode's own 16 MiB frame limit is accepted (was 2 MiB).
+- An opt-in test runs the pinned release: two turns in one process and a resume from the cursor. Model-driven execution stays disabled; there is no sandbox yet.
 
 ### Mimi project intelligence (#130, M6)
 

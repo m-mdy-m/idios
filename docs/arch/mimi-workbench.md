@@ -71,6 +71,14 @@ Therefore IDIOS must not start a model-driven Nodecode turn directly on the host
 
 A wrapper that merely scans prompt text or refuses a few command spellings is not sufficient. The security boundary must be enforced by the host OS or by an engine architecture that cannot bypass the broker.
 
+### Verified against the pinned release (Linux x64)
+
+`internal/mimi/nodecode/real_test.go` drives the real `v0.1.23` executable when `IDIOS_NODECODE_BIN` is set: two turns in one RPC process, then a restart that resumes past the last cursor without replaying consumed frames. The model is a local fake and the test launcher is **not** a sandbox. Findings for the remaining work:
+
+- `NODECODE_ENDPOINT` is the full endpoint URL. The adapter passes an origin, so Nodecode posts to `/`; the model proxy must serve completions there.
+- The durable event type is at `payload.frame.event.type`; streamed text is an `item_delta` payload without a cursor.
+- The Linux archive has no top-level `LICENSE` or `NOTICE` (only per-component files under `src/`). A distribution must add the upstream files from the pinned commit.
+
 ### Adapter acceptance tests
 
 - Pin the upstream commit and preserve MIT/NOTICE/third-party license material.
