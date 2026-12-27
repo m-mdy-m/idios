@@ -124,6 +124,17 @@ func (e *testEngine) snapshot() ([]engine.SessionSpec, []*testSession) {
 	return append([]engine.SessionSpec(nil), e.opens...), append([]*testSession(nil), e.sessions...)
 }
 
+type blockingCursorStore struct{}
+
+func (blockingCursorStore) LoadCursor(context.Context, string) (int64, error) {
+	return 0, nil
+}
+
+func (blockingCursorStore) SaveCursor(ctx context.Context, _ string, _ int64) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 type memoryCursors struct {
 	mu      sync.Mutex
 	values  map[string]int64
@@ -520,5 +531,24 @@ func TestManagerReportsCursorSaveFailure(t *testing.T) {
 	}
 	if err := manager.CloseSession(spec.ID); err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("CloseSession with cursor save failure = %v", err)
+	}
+}
+
+
+func TestManagedSessionCloseBoundsCursorPersistence(t *testing.T) {
+	inner := newTestSession("mimi-session-timeout")
+	spec := engine.SessionSpec{ID: inner.ID()}
+	managed := newManagedSession(spec, inner, blockingCursorStore{})
+	managed.cursor.Store(1)
+	go managed.pump()
+
+	started := time.Now()
+	err := managed.Close()
+	elapsed := time.Since(started)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Close error = %v, want a bounded cursor persistence deadline", err)
+	}
+	if elapsed > 3*time.Second {
+		t.Fatalf("Close took %s; cursor persistence must not hang shutdown", elapsed)
 	}
 }
