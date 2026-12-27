@@ -1249,13 +1249,10 @@ say so on stdout — the builder's log is the story, its exit is always 0."
     (when (and (uiop:string-prefix-p "tmp-" (or (pathname-type path) ""))
                (> (- (get-universal-time) (or (ignore-errors (file-write-date path)) 0)) 3600))
       (ignore-errors (delete-file path))))
-  (flet ((fail (reason &optional said)
-           ;; The dump goes first: on a disk it filled, neither the marker nor
-           ;; the log has room until it is gone. The log comes last, and one
-           ;; that takes no line stops nothing. SAID is what the child said last.
-           (ignore-errors (delete-file tmp))
+  (flet ((fail (reason)
+           (format t "~&warm: ~a~%" reason)
            (mark-warm-failed key reason)
-           (ignore-errors (format t "~&~{~a~%~}warm: ~a~%" said reason))
+           (ignore-errors (delete-file tmp))
            (return-from build-warm-image nil)))
     (bind (((_ errors status)
             (with-handlers ((error (condition)
@@ -1264,20 +1261,17 @@ say so on stdout — the builder's log is the story, its exit is always 0."
       (when (eq status :timeout) (fail "the dump child ran over its deadline"))
       (unless (eql status 0)
         ;; what the child said last names what an exit status cannot: the log's
-        (fail (format nil "the dump child exited ~a" status) (last (lines errors) 12))))
+        (dolist (line (last (lines errors) 12)) (format t "~&~a~%" line))
+        (fail (format nil "the dump child exited ~a" status))))
     (unless (and (probe-file tmp) (image-complete-p tmp))
       (fail "the dump child left no whole image"))
     ;; The strongest gate: boot the image itself and ask it for its own
     ;; key. A wrong answer, a crash, or a hang is a scoreless outcome, and
-    ;; nothing scoreless publishes. An image that cannot start signals, as on
-    ;; a noexec mount: unanswered, it would leave its dump and no marker, and
-    ;; the keeper would ask for another.
+    ;; nothing scoreless publishes.
     (multiple-value-bind (score detail)
-        (with-handlers ((error (condition)
-                          (fail (format nil "verify: ~a" condition))))
-          (ask-child (list (namestring tmp) "trial")
-                     (format nil "(if (equal nodecode.kernel::*image-folder-key* ~s) 1 0)" key)
-                     30.0))
+        (ask-child (list (namestring tmp) "trial")
+                   (format nil "(if (equal nodecode.kernel::*image-folder-key* ~s) 1 0)" key)
+                   30.0)
       (unless (eql 1 score)
         (fail (format nil "verify: ~a" detail))))
     (with-open-file (in tmp :element-type '(unsigned-byte 8))

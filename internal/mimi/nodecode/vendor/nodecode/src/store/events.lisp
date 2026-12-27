@@ -1507,9 +1507,9 @@ handle is WITHIN, when given (an import lands a whole file as one)."
 
 (defun session-replay-coverage (session-id &optional watermark)
   "(values EVENT-COUNT MAX-LOG-POSITION) for SESSION-ID, bounded to WATERMARK
-when given - the one-aggregate-query covered-prefix recheck a hydration cache
-pins itself to: both numbers must match what the cache recorded or the cache
-is wrong."
+when given — the one-aggregate-query covered-prefix recheck (the
+event_log.zig sessionReplayCoverage shape) a hydration cache pins itself to:
+both numbers must match what the cache recorded or the cache is wrong."
   (check-type session-id session-id)
   (values-list (events :session-id session-id
                        :where (and watermark (list "log_position <= ?" watermark))
@@ -1858,8 +1858,8 @@ NIL for a provider's failure.")
    (retained-turn-count :integer "retained-turn-count" :default 0)
    (message-count :integer "evicted-message-count" :default 0)
    (retained-message-count :integer "retained-message-count" :default 0)
-   ;; Operator-eviction percent contract and realized token split; zero on
-   ;; budget_fill facts, which
+   ;; Operator-eviction percent contract and realized token split (the Zig
+   ;; SessionContextEvictionEvent fields); zero on budget_fill facts, which
    ;; have no percent contract.
    (requested-percent :integer "requested-percent" :default 0)
    (realized-percent :integer "realized-percent" :default 0)
@@ -1976,8 +1976,8 @@ deleted and the drop committed."))
 ;;; (SHELL-COMMAND-PREVIEW-FROM-ARGS) can never disagree about which keys count.
 (defparameter +tool-command-keys+ '("command" "cmd" "code" "form")
   "The argument keys whose string value is the executable text of a tool
-call, in the order both readers try them (plus form, the key eval's schema
-names its snippet by).")
+call, in the order both readers try them: the Zig shellCommandString fields
+(tool_render.zig) plus form, the key eval's schema names its snippet by.")
 
 ;;; --- literal references at display time ------------------------------------
 ;;; ($ "name") is how an eval call carries dense text beside its form: the
@@ -2060,8 +2060,8 @@ will run."
   ;; closing text, a background exit) leave it false.
   ;;
   ;; METADATA, when given, is a JSON-object hash table stored verbatim under
-  ;; the payload's "metadata" key - the envelope the turn stream reads tool
-  ;; display facts from: "image"
+  ;; the payload's "metadata" key — the same envelope the Zig turn stream
+  ;; reads tool display facts from: "image"
   ;; ({"payload_kind","source","provider_executed", "preliminary"}) for image
   ;; results. The durable fact is the single stream projection for
   ;; both live publication and replay, so metadata written here reaches both
@@ -2071,36 +2071,35 @@ will run."
 ;;; --- provider evidence events ---------------------------------------------
 ;;; Round-scoped provider facts. Token slots default NIL, never zero: a
 ;;; provider that did not report a number left it unknown, and the fold must
-;;; not invent a zero (the disjoint-usage rule).
+;;; not invent a zero (the Zig disjoint-usage rule, src/ai/core.zig Usage).
 
-(defmacro define-usage-event (name kind description before &optional after recorder-description)
-  "Declare usage evidence sharing the same counter and model field definitions."
-  `(define-event ,name ,kind ,description
-     (,@before ,@'(
-        (input-tokens :integer "input-tokens")
-        (output-tokens :integer "output-tokens")
-        (cached-input-tokens :integer "cached-input-tokens")
-        (total-tokens :integer "total-tokens")
-        (reasoning-tokens :integer "reasoning-tokens")
-        (cache-write-tokens :integer "cache-write-tokens")
-        (cache-write-5m-tokens :integer "cache-write-5m-tokens")
-        (cache-write-1h-tokens :integer "cache-write-1h-tokens")
-        (cost-known :boolean "cost_known" :default nil)
-        (cost-usd :number "cost_usd" :default 0.0)
-        (finish-reason :string "finish-reason")
-        (model :string "model" :default "")
-        (provider :string "provider" :default "")
-        (response-model :string "response-model")
-        (reasoning-effort :string "reasoning-effort"))
-      ,@after)
-     ,recorder-description))
-
-(define-usage-event (turn-usage-event :record record-turn-usage) +kind-turn-usage+
+(define-event (turn-usage-event :record record-turn-usage) +kind-turn-usage+
   "One provider round's usage and finish reason."
   ;; INPUT-TOKENS is non-cached input only; absent numbers stay NIL (the
-  ;; 8-slot disjoint usage contract: context use is input + cached-input).
-  ()
-  (
+  ;; 8-slot disjoint contract of core.zig Usage: context use is input +
+  ;; cached-input).
+  ((input-tokens :integer "input-tokens")
+   (output-tokens :integer "output-tokens")
+   (cached-input-tokens :integer "cached-input-tokens")
+   (total-tokens :integer "total-tokens")
+   (reasoning-tokens :integer "reasoning-tokens")
+   (cache-write-tokens :integer "cache-write-tokens")
+   (cache-write-5m-tokens :integer "cache-write-5m-tokens")
+   (cache-write-1h-tokens :integer "cache-write-1h-tokens")
+   (cost-known :boolean "cost_known" :default nil)
+   (cost-usd :number "cost_usd" :default 0.0)
+   (finish-reason :string "finish-reason")
+   (model :string "model" :default "")
+   ;; The lane the round actually bound and the effort it ran under —
+   ;; identity facts, not counters: the finish divider renders
+   ;; `provider/model (effort)` from them rather than from live globals a
+   ;; later /models or /think would have already moved. RESPONSE-MODEL is
+   ;; the id the provider's own stream named; it stays NIL when the stream
+   ;; did not say, and the divider surfaces it only when it disagrees with
+   ;; the requested MODEL.
+   (provider :string "provider" :default "")
+   (response-model :string "response-model")
+   (reasoning-effort :string "reasoning-effort")
    ;; True for an attempt whose message was discarded (a context-edge length
    ;; cut fed back into recovery): billed spend, not a durable round.
    (voided :boolean "voided" :default nil)
@@ -2116,11 +2115,26 @@ will run."
   ;; estimated because a cancel cut the stream before the provider reported.
   "Durably record one provider round's usage evidence against TURN.")
 
-(define-usage-event side-call-usage-event +kind-side-call-usage+
+(define-event side-call-usage-event +kind-side-call-usage+
   "One side call's usage: a call on the side-work model that no turn's round
 made -- a session's title, the organism's note, a (complete ...) of the
 model's own. PURPOSE says which."
-  ((purpose :string "purpose" :default "")))
+  ((purpose :string "purpose" :default "")
+   (input-tokens :integer "input-tokens")
+   (output-tokens :integer "output-tokens")
+   (cached-input-tokens :integer "cached-input-tokens")
+   (total-tokens :integer "total-tokens")
+   (reasoning-tokens :integer "reasoning-tokens")
+   (cache-write-tokens :integer "cache-write-tokens")
+   (cache-write-5m-tokens :integer "cache-write-5m-tokens")
+   (cache-write-1h-tokens :integer "cache-write-1h-tokens")
+   (cost-known :boolean "cost_known" :default nil)
+   (cost-usd :number "cost_usd" :default 0.0)
+   (finish-reason :string "finish-reason")
+   (model :string "model" :default "")
+   (provider :string "provider" :default "")
+   (response-model :string "response-model")
+   (reasoning-effort :string "reasoning-effort")))
 
 (defun record-side-call-usage (session-id purpose &rest usage
                                &key input-tokens output-tokens cached-input-tokens total-tokens
@@ -2227,7 +2241,8 @@ TO-PROVIDER/TO-MODEL.")
 (define-event (provider-request-event :record record-turn-provider-request) +kind-provider-request+
   "One provider round's request evidence: which exact request went out
 (BODY-SHA256 is sha256: over the serialized wire body) and what the live-only
-part stream looked like, rolled up."
+part stream looked like, rolled up (the turn_engine.zig provider_request
+fact)."
   ;; Usage is NOT here — the turn.usage fact is the one usage authority.
   ;; TTFT-MS and STREAM-DURATION-MS stay NIL on a round with no observer,
   ;; where no parts flow. PREFIX-SHARED-BYTES is how many leading bytes this

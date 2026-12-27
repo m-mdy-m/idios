@@ -656,11 +656,7 @@ session the shell ended on, or NIL when it never attached."
     (seat-launch model sid launch)
     (let ((prog (nlt:make-program model)))
       (nlk:note-boot-phase "shell-program")
-      ;; Accept posts before either the boot or the reconnector can see the
-      ;; program. An attach can beat RUN to the terminal: dropping its link
-      ;; but folding the replay leaves a connected shell that cannot send.
-      ;; RUN still drains the mailbox only after INIT and the first paint.
-      (setf prog.running t model.program prog program prog)
+      (setf model.program prog program prog)
       (spawn "gateway-client-reconnector"
         (loop with delay = *sync-backoff-base-seconds*
               with failures = 0
@@ -691,10 +687,12 @@ session the shell ended on, or NIL when it never attached."
               do (block lap
                    ;; The organism this shell fronts died at boot before the
                    ;; shell ever attached: it ends on the boot's line
-                   ;; (CALL-ORGANISM-BOOT). The quit can wait in the mailbox.
+                   ;; (CALL-ORGANISM-BOOT). SEND drops the quit until the loop
+                   ;; runs, so it goes again each lap until one lands.
                    (when (and boot *organism-boot-failure* (null model.ws))
                      (nlt:send program (nlt:make-quit-msg))
-                     (return))
+                     (sleep 0.025)
+                     (return-from lap))
                    ;; Paint-first: the endpoint resolves HERE. The shell is
                    ;; already on screen; the owner booting behind it (or a
                    ;; sibling process) publishes the sidecar a beat later,
@@ -1106,8 +1104,7 @@ nodecode manually"
        ;; out here: after the program loop gave the terminal back and after
        ;; the teardown below let go of the organism this shell started.
        (lambda (&aux (quit nil))
-         ;; Close the mailbox even if opening the tty failed before RUN's cleanup.
-         (with-cleanup ((setf stop t prog.running nil) (bt2:signal-semaphore ingress-slots :count 256)
+         (with-cleanup ((setf stop t) (bt2:signal-semaphore ingress-slots :count 256)
                         (gateway-link-close model.ws)
                         ;; The organism this shell started goes with it, as it did
                         ;; when it ran inside it: join the boot (bounded -- it may

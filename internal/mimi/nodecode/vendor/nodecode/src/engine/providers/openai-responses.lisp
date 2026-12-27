@@ -10,11 +10,16 @@
 (in-package #:nodecode.evolved)
 
 ;;; --- the OpenAI Responses lane ----------------------------------------------
-;;; HTTP SSE only (no websocket beta transport): the ChatGPT backend accepts
-;;; the same SSE POST, and one transport keeps the walk identical to the other
-;;; lanes. STORE IS ALWAYS FALSE: this organism's history authority is its own
-;;; durable log, so every request is stateless and reasoning replays by value
-;;; with its encrypted content rather than via server-side item_reference stubs.
+;;; The openai/responses.zig distillation, HTTP SSE only: the Zig lane's
+;;; websocket beta transport (codex default, single-reconnect rule, frame
+;;; envelopes) is deliberately out of scope — the ChatGPT backend accepts the
+;;; same SSE POST, and one transport keeps the walk identical to the other
+;;; lanes. The second deliberate divergence: STORE IS ALWAYS FALSE. Zig
+;;; leaves store unset (server default true) and replays history as
+;;; item_reference stubs against server-side state; this organism's history
+;;; authority is its own durable log, so every request is stateless and
+;;; reasoning replays by value with its encrypted content — the path Zig's
+;;; own model_controls comment names as required for stateless multi-turn.
 
 (defun responses-input-text-part (text)
   (json-object "type" "input_text" "text" text))
@@ -44,8 +49,8 @@ tool result as function_call_output. Under THINKING-P an assistant message
 with no item to replay carries a reasoning item of its own text; under
 CONTINUED-P (CONTINUED-ANSWERS) a replayed item carries its text as a
 reasoning_text part in place of the summary."
-  ;; Reasoning without an OpenAI item id cannot replay and is dropped -
-  ;; except under THINKING-P, where DeepSeek's endpoint refuses an
+  ;; Reasoning without an OpenAI item id cannot replay and is dropped (the Zig
+  ;; rule) — except under THINKING-P, where DeepSeek's endpoint refuses an
   ;; assistant item with no reasoning_text before it (400 "The
   ;; `reasoning_text` in the thinking mode must be passed back"): the exit
   ;; wake's call (EXIT-WAKE-MESSAGE) and a round another lane answered carry
@@ -207,7 +212,7 @@ prompt is not among them: it rides as instructions (RESPONSES-REQUEST-BODY)."
                              config.tool-choice))))
 
 (define-provider-lane call-responses-streaming
-    ;; the Responses API endpoint
+    ;; the Responses API endpoint (responses.zig default_base_url + path)
     (:name "openai-responses" :family :openai :reasoning-carry :text :path "/responses"
      :default-endpoint "https://api.openai.com/v1/responses" :npm "@ai-sdk/openai")
   "POST to the Responses API with stream:true, walk the typed event stream,
@@ -239,20 +244,20 @@ wire shape."
                  (reasoning-items '())
                  (finish-reason nil)
                  (error-frame nil))
-         ;; Finish order: close text, close reasoning,
+         ;; The responses.zig finish order: close text, close reasoning,
          ;; drain tools, then finish; then a terminal error signals.
          :close-order (:text :reasoning :tools)
          :message (:when reasoning-items
                    "reasoning_items" (responses-reasoning-items reasoning-items))
          :after-finish
          ((when error-frame
-            ;; Overflow keeps its code for eviction; the fatal table is 400.
+            ;; responses.zig:1117: overflow keeps its code for eviction; the fatal table is 400.
             (let* ((code (json-first error-frame :string '("code") '("error" "code")))
-                   ;; the context does not fit
+                   ;; the context does not fit (responses.zig:1131)
                    (overflow (member code '("context_length_exceeded"
                                             "model_context_window_exceeded")
                                      :test #'string-equal))
-                   ;; no retry can clear
+                   ;; no retry can clear (responses.zig:1121)
                    (fatal (member code '("insufficient_quota" "usage_not_included"
                                          "invalid_prompt" "cyber_policy")
                                   :test #'string-equal)))
@@ -272,15 +277,15 @@ wire shape."
   ;; wire, nothing about who the caller is.
   ()
   (labels ((reasoning-item (id)
-             ;; One mutable item per ID, opened on first sight.
-             (or (find id reasoning-items :key (lambda (item) (getf item :id)) :test #'equal)
-                 (first (push (list :id id :encrypted nil :parts '()) reasoning-items))))
-           (note-reasoning-text (id index delta &aux (item (reasoning-item id))
-                                                     (part (assoc index (getf item :parts))))
+             ;; The cell whose car is the plist of item ID, opened on first sight.
+             (or (member id reasoning-items :key (lambda (item) (getf item :id)) :test #'equal)
+                 (push (list :id id :encrypted nil :parts '()) reasoning-items)))
+           (note-reasoning-text (id index delta &aux (cell (reasoning-item id))
+                                                     (part (assoc index (getf (car cell) :parts))))
              ;; DELTA appended to part INDEX of item ID: the item's own text.
              (if part
                  (setf (cdr part) (concatenate 'string (cdr part) delta))
-                 (push (cons index delta) (getf item :parts))))
+                 (push (cons index delta) (getf (car cell) :parts))))
            (open-reasoning-part (item-id index)
              ;; The item id a frame carries is authority for the part it opens.
              (setf reasoning-item-id (or item-id reasoning-item-id))
@@ -290,67 +295,109 @@ wire shape."
                  (when reasoning-span-id
                    (lifecycle-close-reasoning asm))
                  (lifecycle-open-reasoning asm span-id)
-                 (when (and reasoning-span-id asm.reasoning-seen-p)
+                 (when (and reasoning-span-id (lane-assembly-reasoning-seen-p asm))
                    (assembly-reasoning-delta asm span-id (format nil "~%~%")))
                  (setf reasoning-span-id span-id)))))
     (let ((type (json-value frame :string "type")))
       (cond
         ((equal type "response.created")
-         ;; A relay may resolve an unset effort to a default: retain the response's own value.
-         (let ((response (json-value frame :object "response")))
-           (assembly-response-metadata asm response (json-value response :string "reasoning" "effort"))))
+         (assembly-response-metadata
+          asm (json-value frame :object "response")
+          ;; The effort the provider says it is running
+          ;; under — the answer to the request's ask, which
+          ;; a relay resolving an unset effort to its own
+          ;; default is free to make differ.
+          (json-value frame :string "response" "reasoning" "effort")))
         ((equal type "response.output_text.delta")
-         (with-json ((delta :text "delta") (item-id :string "item_id")) frame
+         (with-json ((delta :text "delta")
+                     (item-id :string "item_id"))
+             frame
            (when (and delta item-id)
              (assembly-text-delta asm item-id delta :close-reasoning t))))
-        ((member type '("response.output_item.added" "response.output_item.done") :test #'equal)
-         (let* ((item (json-value frame :object "item"))
-                (added (equal type "response.output_item.added")))
-           (nlk:dispatch (json-value item :string "type") equal
-             ("reasoning"
-              ;; An item starts even without encrypted content. The final frame
-              ;; overrides that content on its own item, or the current one if unnamed.
-              (with-json ((id :string "id") (ec :string "encrypted_content")) item
-                (when-let (key (if added id (and ec (or id reasoning-item-id))))
-                  (let ((record (reasoning-item key)))
-                    (when ec (setf (getf record :encrypted) ec))))
-                (if added (open-reasoning-part id 0) (lifecycle-close-reasoning asm))))
-             ("function_call"
-              (when added
-                (open-tool-buffer asm (or (json-value frame :integer "output_index") 0)
-                                  :id (json-value item :string "call_id")
-                                  :name (json-value item :string "name"))))
-             ("message" (unless added (lifecycle-close-text asm))))))
+        ((equal type "response.output_item.added")
+         (with-json ((item :object "item")
+                     (item-type :string "item" "type")
+                     (id :string "item" "id")
+                     (ec :string "item" "encrypted_content"))
+             frame
+           (cond
+             ((equal item-type "reasoning")
+              (when-let (cell (and id (reasoning-item id)))
+                (when ec (setf (getf (car cell) :encrypted) ec)))
+              (open-reasoning-part id 0))
+             ;; Tool buffers keyed by output_index; the ids are
+             ;; call_ids.
+             ((equal item-type "function_call")
+              (open-tool-buffer asm (or (json-value frame :integer "output_index") 0)
+                                :id (wire-call-id (json-value item :string "call_id"))
+                                :name (or (json-value item :string "name") ""))))))
         ((equal type "response.function_call_arguments.delta")
-         (advance-tool-buffer asm (or (json-value frame :integer "output_index") 0)
-                              :fragment (json-value frame :string "delta")))
+         (assembly-tool-fragment asm (or (json-value frame :integer "output_index") 0)
+                                 (gethash "delta" frame)))
         ((equal type "response.reasoning_summary_part.added")
-         (open-reasoning-part (json-value frame :string "item_id")
-                              (or (json-value frame :integer "summary_index") 0)))
-        ((member type '("response.reasoning_summary_text.delta" "response.reasoning_text.delta")
+         ;; A new summary part under the same reasoning item.
+         ;; The parts are separate paragraphs of one thinking
+         ;; trace, so their boundary has to survive into the
+         ;; text; the delta handler below only ever appends.
+         (with-json ((item-id :string "item_id")
+                     (index :integer "summary_index" :default 0))
+             frame
+           (open-reasoning-part item-id index)))
+        ((member type '("response.reasoning_summary_text.delta"
+                        "response.reasoning_text.delta")
                  :test #'equal)
-         ;; Deltas can introduce the part themselves: a summary or a raw
-         ;; reasoning paragraph. Live text and replay must use the same index.
-         (when-let (delta (json-value frame :text "delta"))
-           (let ((index (or (json-value frame :integer "summary_index")
-                            (json-value frame :integer "content_index") 0)))
-             (open-reasoning-part (json-value frame :string "item_id") index)
+         ;; A summary part (summary_index) or the reasoning itself as a
+         ;; content part (content_index, the shape DeepSeek streams):
+         ;; paragraphs of one thinking trace, folded the same way.
+         (with-json ((delta :text "delta")
+                     (item-id :string "item_id")
+                     (summary-index :integer "summary_index")
+                     (content-index :integer "content_index"))
+             frame
+           (when delta
+             ;; A provider that streams deltas without ever
+             ;; announcing the part still gets the boundary:
+             ;; the index the delta carries is authority.
+             (open-reasoning-part item-id (or summary-index content-index 0))
              (assembly-reasoning-delta asm reasoning-span-id delta)
-             (when reasoning-item-id (note-reasoning-text reasoning-item-id index delta)))))
-        ((member type '("response.completed" "response.incomplete" "response.failed" "error")
+             (when reasoning-item-id
+               (note-reasoning-text reasoning-item-id (or summary-index content-index 0)
+                                    delta)))))
+        ((equal type "response.output_item.done")
+         (with-json ((ec :string "item" "encrypted_content")
+                     (id :string "item" "id")
+                     (item-type :string "item" "type"))
+             frame
+           (cond
+             ((equal item-type "reasoning")
+              ;; The done event's encrypted content overrides
+              ;; the start value (responses.zig:2485), for its own item.
+              (when-let (item-id (and ec (or id reasoning-item-id)))
+                (setf (getf (car (reasoning-item item-id)) :encrypted) ec))
+              (lifecycle-close-reasoning asm))
+             ((equal item-type "message")
+              (lifecycle-close-text asm)))))
+        ((member type '("response.completed" "response.incomplete" "response.failed")
                  :test #'equal)
-         ;; Both terminal failures emit :error before :finish, then signal.
-         ;; Only the response events can carry usage, including a failed response.
-         (let ((response (unless (equal type "error") (json-value frame :object "response"))))
+         ;; A failed response may have streamed half a tool call. Its
+         ;; error is the attempt's verdict, never a message to dispatch.
+         ;; Share the error event's classifier and the turn's retry path.
+         (when (equal type "response.failed")
            (setf error-frame
-                 (nlk:dispatch type equal
-                   ("error" frame)
-                   ("response.failed" (or (json-value response :object "error")
-                                          (json-object "message" "response.failed without an error object")))))
-           (when error-frame (emit-stream-part on-part :error :payload error-frame))
-           (apply-chat-usage asm.usage (json-value response :any "usage"))
-           (setf finish-reason (cond (error-frame "error")
-                                     ((equal type "response.incomplete") "length")
-                                     (asm.tool-buffers "tool_calls")
-                                     (t "stop")))
-           (finish-stream)))))))
+                 (or (json-value frame :object "response" "error")
+                     (json-object "message" "response.failed without an error object")))
+           (emit-stream-part on-part :error :payload error-frame))
+         (apply-chat-usage (lane-assembly-usage asm) (json-value frame :any "response" "usage"))
+         (setf finish-reason
+               (cond ((equal type "response.incomplete") "length")
+                     ((equal type "response.failed") "error")
+                     ((lane-assembly-tool-buffers asm) "tool_calls")
+                     (t "stop")))
+         (finish-stream))
+        ((equal type "error")
+         ;; Terminal by contract: the part and :finish still
+         ;; land, then the classified error signals below.
+         (emit-stream-part on-part :error :payload frame)
+         (setf finish-reason "error"
+               error-frame frame)
+         (finish-stream))))))

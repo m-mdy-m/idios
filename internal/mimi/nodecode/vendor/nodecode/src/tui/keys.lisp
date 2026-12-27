@@ -3,16 +3,23 @@
 ;;;;
 ;;;; SPDX-License-Identifier: MIT
 ;;;;
-;;;; Pure material the shells consume:
+;;;; Pure material the shells consume, ported from the Zig TUI — except the
+;;;; dialog search, which outgrew its port:
 ;;;;   - dialog search   the tokenized, tiered fuzzy matcher every dialog
-;;;;                     filters AND ranks through (matches scattered
-;;;;                     subsequences and scores how well they matched)
-;;;;   - keybinds        declarative default keymap resolved through user
-;;;;                     config overrides
-;;;;   - file catalog    the @-mention workspace walk (fixed skip list, no
-;;;;                     .gitignore parsing)
-;;;;   - frontmatter     the SKILL.md parser the import cell reads
-;;;;   - paste collapse  normalization plus 10-line / 1000-char collapse bounds
+;;;;                     filters AND ranks through. Zig's dialog_search.zig
+;;;;                     carried the fuzzy name over a substring-only test:
+;;;;                     `gtw' did not answer `gateway' and nothing ordered
+;;;;                     the survivors. This one matches a scattered
+;;;;                     subsequence and scores how well it matched.
+;;;;   - keybinds        src/tui/model/keybinds.zig (declarative default
+;;;;                     keymap resolved through user config overrides)
+;;;;   - file catalog    src/tui/file_catalog.zig (the @-mention workspace
+;;;;                     walk: fixed skip list, no gitignore parse in Zig
+;;;;                     either)
+;;;;   - frontmatter     tools/skill_catalog.zig (the SKILL.md parser
+;;;;                     the import cell reads)
+;;;;   - paste collapse  src/tui/model/composer.zig (normalize + the 10-line /
+;;;;                     1000-char collapse bounds)
 
 (in-package #:nodecode.evolved)
 
@@ -100,7 +107,7 @@ field, and one unmatched token rejects the row."
         unless scores return nil
         sum (reduce #'max scores)))
 
-;;; --- keybinds -------------------------------------------------------------
+;;; --- keybinds (keybinds.zig) ----------------------------------------------
 
 (defstruct (key-chord (:constructor key-chord (code &key ctrl alt shift)))
   "One configured key: CODE is a character (letters stored lowercase) or a
@@ -120,15 +127,16 @@ key keyword (:enter :tab :escape :backspace :delete :up :down :left
     (:home "Home") (:end "End")
     (:f1 "F1") (:f2 "F2") (:f3 "F3") (:f4 "F4") (:f5 "F5") (:f6 "F6") (:f7 "F7") (:f8 "F8")
     (:f9 "F9") (:f10 "F10") (:f11 "F11") (:f12 "F12"))
-  "The named keys: (CODE LABEL . CONFIG-SPELLINGS), including paging/home/end
-names that actions
+  "The named keys: (CODE LABEL . CONFIG-SPELLINGS) — the Zig
+keyCodepointFromConfigPart table plus the paging/home/end names lisp actions
 bind, with the label writeKeySpecLabel prints for each.")
 
 (defun parse-key-chord (text &aux (trimmed (nlk:trimmed (or text ""))) ctrl alt shift code)
-  "Parse a `+`-joined key chord: modifier parts (ctrl/alt/shift; mod = ctrl)
-around one key part."
+  "The Zig KeySpec.parseConfigString grammar: `+`-joined modifier parts
+(ctrl/alt/shift; mod = ctrl) around one key part."
   ;; "none" disables the action (returns :none); malformed input returns NIL.
-  ;; Supports named keys including pgup/pgdn/home/end.
+  ;; Key names extend the Zig table with pgup/pgdn/home/end, which lisp
+  ;; actions genuinely bind.
   (cond
     ((string-equal trimmed "none") :none)
     (t
@@ -185,12 +193,15 @@ names too (PAINT-KEYS)."
     (or (equal word "type")
         (every #'key-p (uiop:split-string (or word "") :separator "/")))))
 
-;;; One row per action the shells dispatch.
+;;; One row per action the lisp shells actually dispatch; the Zig action enum
+;;; carries surfaces (tabs, dashboards) with no lisp backend, which stay
+;;; absent rather than dead.
 (defparameter *keybind-actions*
   '((:quit "Quit" ("ctrl+q" "ctrl+d"))
     (:submit "Submit message" ("enter"))
-    ;; Tab is deliberately double-booked: submit-turn-queue wins only while
-    ;; a turn runs - the gateway shell checks it ahead of accept-suggestion.
+    ;; Tab is deliberately double-booked (the Zig keybinds.zig default):
+    ;; submit-turn-queue wins only while a turn runs — the gateway shell
+    ;; checks it ahead of accept-suggestion, the Zig evaluation order.
     (:submit-turn-queue "Submit turn-queue message" ("tab"))
     (:insert-newline "Insert newline" ("shift+enter" "alt+enter" "ctrl+j"))
     (:accept-suggestion "Accept suggestion" ("tab"))
@@ -201,7 +212,9 @@ names too (PAINT-KEYS)."
     ;; tool cards, Ctrl+F the dialog height) and is the history chord an
     ;; operator already has in their fingers.
     (:history-dialog "Browse every past prompt" ("ctrl+r"))
-    ;; Opens or closes the /sessions picker. Ctrl+S is unowned in both
+    ;; The Zig open_session_launcher chord — keySpec('s', .{ .ctrl = true })
+    ;; (keybinds.zig) — whose lisp surface is the /sessions picker; the port
+    ;; kept the surface and dropped the key. Ctrl+S is unowned in both
     ;; dispatch ladders (the base update and the gateway shell's), and raw mode
     ;; clears IXON (term/terminal.lisp), so the terminal never eats it as the XOFF
     ;; flow-control character.
@@ -211,17 +224,19 @@ names too (PAINT-KEYS)."
     (:rename "Rename the highlighted session in the sessions picker" ("f2"))
     (:toggle-viewport "Switch Developer / Standard viewport" ("ctrl+o"))
     ;; Ctrl+F while a dialog is open: the docked panel takes every row the
-    ;; window can give it (TOGGLE-DIALOG-FULLSCREEN).
+    ;; window can give it (TOGGLE-DIALOG-FULLSCREEN). Zig binds the chord to
+    ;; the session tree's fork, a surface with no lisp backend, so it is free.
     (:toggle-dialog-fullscreen "Expand dialog to full height" ("ctrl+f"))
     (:page-up "Scroll transcript up" ("pgup"))
     (:page-down "Scroll transcript down" ("pgdn"))
     (:scroll-home "Jump to transcript top" ("home"))
     (:scroll-end "Jump to transcript bottom" ("end"))
     (:help "Open keyboard help" ("?"))
-    ;; Ctrl+P on an empty composer inserts "/" - the command palette IS the
-    ;; slash dropdown under another binding.
+    ;; Ctrl+P on an empty composer inserts "/" — the command palette IS the
+    ;; slash dropdown under another binding (Zig openComposerCommandPalette).
     (:open-command-palette "Open command palette" ("ctrl+p"))
-    ;; Image paste is a regular bound action so it needs no separate fixed row.
+    ;; Zig's fixed_image_paste_shortcut_label row folds in here: its keys are
+    ;; a real action for the lisp shells, so it needs no separate fixed row.
     (:paste-image "Paste image from clipboard" ("ctrl+v" "ctrl+alt+v"))
     (:copy-selection "Copy selection" ("ctrl+shift+c"))
     ;; Ctrl+Y marks the transcript from the keyboard (TRANSCRIPT-SELECT-KEY):
@@ -234,8 +249,8 @@ names too (PAINT-KEYS)."
 (define-startup-parameter *keybinds-path*
   (home "keybinds.json")
   "Where user keybind overrides live: a JSON object of action name (snake
-case, e.g. \"toggle_viewport\") to one config chord string.
-NIL disables overrides; tests bind.")
+case, e.g. \"toggle_viewport\") to one config chord string (the Zig
+keybinds config shape). NIL disables overrides; tests bind.")
 
 (defun load-keybind-overrides ()
   "The persisted override document as an alist (ACTION . CHORD-STRING),
@@ -303,7 +318,7 @@ it.")
 bindings under +KEYBIND-SLASH-KEY+."
   ;; An override replaces every default chord for its action with the one
   ;; configured spec; "none" unbinds the action; a malformed spec keeps the
-  ;; defaults (skip-on-parse-failure). The
+  ;; defaults (the Zig fromConfigEntries skip-on-parse-failure rule). The
   ;; table it was built from rides along under +KEYBIND-SOURCE-KEY+.
   (let ((keymap (make-hash-table :test #'eq)))
     (loop for (action nil defaults) in *keybind-actions*
@@ -331,8 +346,9 @@ bindings under +KEYBIND-SLASH-KEY+."
     (setf (gethash +keybind-source-key+ keymap) *keybind-actions*)
     keymap))
 
-;;; Input decoder conventions for the chord table above: 0x09 arrives as Tab
-;;; and 0x0D as Enter with no modifiers (a legacy
+;;; The chord table above is written against the decoder the Zig TUI reads
+;;; through (vaxis Parser.parseGround) and the core's decoder agrees with
+;;; it: 0x09 arrives as Tab and 0x0D as Enter with no modifiers (a legacy
 ;;; terminal cannot say Ctrl+Enter, so the ctrl bit on those bytes would be
 ;;; an encoding artifact), 0x08 keeps its ctrl bit (a real gesture, distinct
 ;;; from DEL), and 0x0A is Ctrl+J — Enter sends CR in raw mode, so an LF can
@@ -347,7 +363,7 @@ bindings under +KEYBIND-SLASH-KEY+."
     (let ((shifted (agrees nlt:+mod-shift+ chord.shift)))
       (and (agrees nlt:+mod-ctrl+ chord.ctrl)
            (agrees nlt:+mod-alt+ chord.alt)
-           ;; A letter's case stands in for shift either way.
+           ;; Zig KeySpec.matches: a letter's case stands in for shift either way.
            (if (characterp spec-code)
                (and (characterp code) (char-equal spec-code code)
                     (or (not (alpha-char-p code)) (upper-case-p code) shifted))
@@ -365,7 +381,7 @@ bindings under +KEYBIND-SLASH-KEY+."
 
 (defun key-chord-label (chord &aux (code chord.code)
                                    (row (assoc code +key-names+)))
-  "Display label for a key chord: Ctrl+Alt+Shift prefixes then
+  "The display label (Zig writeKeySpecLabel): Ctrl+Alt+Shift prefixes then
 the base key name."
   (format nil "~:[~;Ctrl+~]~:[~;Alt+~]~:[~;Shift+~]~a"
           chord.ctrl chord.alt chord.shift
@@ -391,11 +407,11 @@ column."
     (format nil "~{~a~^ / ~}" (mapcar #'key-chord-label chords))
     unbound))
 
-;;; --- workspace file catalog ------------------------------------------------
+;;; --- workspace file catalog (file_catalog.zig) -----------------------------
 
 (defun file-catalog-skip-name-p (name)
-  "Hidden entries and fixed build/vendor directories skipped by the workspace
-walk (no .gitignore parsing - the skip list is the filter)."
+  "The Zig shouldSkipName set: hidden entries and the fixed build/vendor
+directories. Zig walks no .gitignore either — the skip list is the filter."
   (or (zerop (length name))
       (char= (char name 0) #\.)
       (member name '("bazel-bin" "bazel-out" "bazel-testlogs" "node_modules"
@@ -454,7 +470,7 @@ are kept, since the typed name decides whether they show. Bounded by
     (take (ignore-errors (uiop:directory-files folder)) nil))
   (sort entries #'string-lessp :key #'car))
 
-;;; --- SKILL.md frontmatter --------------------------------------------------
+;;; --- SKILL.md frontmatter (skill_catalog.zig) ------------------------------
 ;;; The import cell reads another harness's SKILL.md name and description
 ;;; through this one parser.
 
@@ -484,7 +500,7 @@ when TEXT opens with no such block."
 (defun frontmatter-field (lines dotted-key)
   "The raw value of DOTTED-KEY (\"name\" or \"metadata.short-description\")
 across LINES, with `#` comments stripped and one level of section nesting
-tracked; a block scalar value reads as its joined
+tracked (Zig frontmatterField); a block scalar value reads as its joined
 lines."
   (let* ((dot (position #\. dotted-key))
          (want-section (and dot (subseq dotted-key 0 dot)))
@@ -517,7 +533,7 @@ lines."
 
 (defun parse-skill-frontmatter (text)
   "=> (values NAME DESCRIPTION) from SKILL.md frontmatter, or NIL."
-  ;; The description resolves through the frontmatter fallback chain.
+  ;; The description resolves through the Zig fallback chain.
   (when-let (lines (car (frontmatter-block text)))
     (let ((name (one-line (frontmatter-field lines "name")))
           (description
@@ -528,13 +544,13 @@ lines."
       (when (and (<= 1 (length name) 64) (<= 1 (length description) 1024))
         (values name description)))))
 
-;;; --- paste normalization ---------------------------------------------------
+;;; --- paste normalization (composer.zig) ------------------------------------
 
 (defparameter *paste-collapse-max-lines* 10
-  "Maximum pasted lines before collapsing to a [Paste #N] marker.")
+  "Zig composer_paste_collapse_max_lines.")
 
 (defparameter *paste-collapse-max-chars* 1000
-  "Maximum pasted characters before collapsing to a [Paste #N] marker.")
+  "Zig composer_paste_collapse_max_chars.")
 
 (defun pictured-text (text)
   "TEXT as the composer takes it in: CR and CRLF collapse to LF, and every
@@ -548,8 +564,9 @@ other control codepoint becomes its Control Picture; its blanks stay."
        (ppcre:regex-replace-all "\\r\\n?" text (string #\Newline))))
 
 (defun normalize-pasted-text (text)
-  "CR and CRLF collapse to LF; outer blanks trim; every other control
-codepoint becomes its Control Picture."
+  "CR and CRLF collapse to LF; outer blanks trim (Zig normalizePastedText);
+every other control codepoint becomes its Control Picture (a recorded
+delta from Zig)."
   ;; The paste is one composer ingress that can carry a control; a status
   ;; row's draft (frame.lisp TAKE-STATUS-ROW) is the other, and keeps its
   ;; blanks.

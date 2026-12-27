@@ -32,8 +32,9 @@
      ;; Streamed-but-unrecorded assistant text at the moment the cancel
      ;; unwound the provider lane. CALL-PROVIDER's part observer fills this
      ;; via HANDLER-BIND as the signal passes, so RUN's cancel handler can
-     ;; durably close the round with what streamed - the text was billed
-     ;; whether recorded or not.
+     ;; durably close the round with what streamed — the text was billed
+     ;; whether recorded or not (the Zig
+     ;; appendOpenAssistantMessageCompletionsLocked backstop).
      (partial-text :initarg nil :initform nil :writable t)
      ;; Streamed-but-unrecorded thinking text and in-flight tool-call fragments
      ;; at the same moment, filled the same way: the cancel must not destroy
@@ -79,8 +80,7 @@
   ;; bodies now instead of at the next stream chunk or the body's
   ;; return (the gateway wakeSession-on-cancel posture applied to the
   ;; provider wait).
-  (waiting-threads '())
-  (wakers '()))
+  (waiting-threads '()))
 
 (access (signal cancellation-signal))
 
@@ -153,42 +153,6 @@ elsewhere.")
   (when (and *cancellable-wait-turn* (turn-cancellation-requested-p *cancellable-wait-turn*))
     (throw *cancellable-wait-turn* t)))
 
-(defstruct (waker-entry (:constructor make-waker-entry (function)))
-  (function nil :read-only t)
-  (lock (bt2:make-lock :name "cancel-waker") :read-only t)
-  (live t))
-
-(defun run-waker-entry (entry)
-  "Call ENTRY's waker under its lock if its wait still holds it."
-  (bt2:with-lock-held ((waker-entry-lock entry))
-    (when (waker-entry-live entry)
-      (ignore-errors (funcall (waker-entry-function entry))))))
-
-(defun call-with-cancellation-waker (turn waker thunk)
-  "Register WAKER on TURN while THUNK runs. A cancel already pending calls
-WAKER before THUNK. REQUEST-CANCEL-TURN calls each registered waker once,
-outside the signal lock, after the flag is set, and never after THUNK's
-extent has ended."
-  (if (or (null turn) (not (functionp waker)))
-      (funcall thunk)
-      (let ((signal (turn-signal turn))
-            (entry (make-waker-entry waker))
-            (run nil))
-        (sb-ext:with-locked-hash-table (*turn-cancellation-signals*)
-          (if (cancellation-signal-requested-p signal)
-              (setf run t)
-              (push entry signal.wakers)))
-        (when run (run-waker-entry entry))
-        (unwind-protect (funcall thunk)
-          (sb-ext:with-locked-hash-table (*turn-cancellation-signals*)
-            (setf signal.wakers (remove entry signal.wakers :count 1)))
-          (bt2:with-lock-held ((waker-entry-lock entry))
-            (setf (waker-entry-live entry) nil))))))
-
-(defmacro with-cancellation-waker ((turn-form waker-form) &body body)
-  "Register WAKER-FORM on TURN-FORM for the dynamic extent of BODY."
-  `(call-with-cancellation-waker ,turn-form ,waker-form (lambda () ,@body)))
-
 (defun call-with-cancellable-wait (turn thunk &aux (signal (and turn (turn-signal turn))))
   "Run THUNK as TURN's interruptible waiter, or plain when TURN is nil."
   ;; A cancel that arrived before the region opened signals on entry, before
@@ -203,13 +167,7 @@ extent has ended."
             (sb-ext:with-locked-hash-table (*turn-cancellation-signals*)
               (ensure-turn-not-cancelled turn)
               (pushnew (bt2:current-thread) signal.waiting-threads))
-            (install-cancel-socket-hooks)
-            (let* ((*cancellable-wait-turn* turn)
-                   (region (make-cancel-fd-region :parent *cancel-wake-fds*))
-                   (*cancel-wake-fds* region))
-              (return-from done
-                (call-with-cancellation-waker
-                 turn (lambda () (shutdown-owned-fds region)) thunk)))))
+            (return-from done (let ((*cancellable-wait-turn* turn)) (funcall thunk)))))
         ;; Reached only via the interruption's throw: the cancel is pending.
         (ensure-turn-not-cancelled turn))))
 
@@ -293,19 +251,16 @@ for the operator's own stop from a surface (TURN-CANCEL-CAUSE)."
   (when-let (turn (find-active-turn session-id turn-id))
     (let* ((signal (turn-signal turn))
            (operator (eq reason :operator))
-           (wakers nil)
            (waiting
              (sb-ext:with-locked-hash-table (*turn-cancellation-signals*)
                (setf signal.requested-p t
                      signal.reason (if operator "stopped by the operator" (princ-to-string reason))
                      signal.operator-p (or signal.operator-p operator)
-                     signal.retract-p (or signal.retract-p (and retract t))
-                     wakers (shiftf signal.wakers nil))
+                     signal.retract-p (or signal.retract-p (and retract t)))
                (copy-list signal.waiting-threads))))
-      ;; Run cooperative wakers outside the signal lock first, then interrupt
-      ;; waiting threads so both cooperative and fallback paths stay intact.
-      (dolist (entry wakers)
-        (run-waker-entry entry))
+      ;; Interrupt outside the lock: the interruption's own unwind re-takes it
+      ;; in WITH-CANCELLABLE-WAIT's cleanup. A stale delivery is harmless — the
+      ;; interruption function is a guarded no-op once the region is gone.
       (dolist (thread waiting)
         (ignore-errors (interrupt-thread-safely thread #'cancel-wait-interruption))))
     turn))
@@ -484,8 +439,8 @@ pending prompt vector: the newest queue snapshot's, whichever turn wrote it."
   (and (hash-table-p prompt) (equal "steer" (gethash "disposition" prompt))))
 
 (defun follow-up-count (prompts)
-  "How many of PROMPTS wait for promotion - the queue depth a client is told,
-which never counts a steer."
+  "How many of PROMPTS wait for promotion — the queue depth a client is told,
+which never counts a steer (Zig pendingFollowUpCount)."
   (count-if-not #'steer-prompt-p prompts))
 
 (defun queue-snapshot-payload (session-id turn-id prompts)
@@ -966,8 +921,8 @@ writer's transaction the floor as that transaction sees it."
   ;; stood at when eviction was decided (a renderer dims rows against it), and
   ;; turn/message counts on both sides of the boundary so a divider renders
   ;; without re-folding the log. Operator evictions additionally record the
-  ;; requested/realized percent and the token split the forced planner realized;
-  ;; the automatic policy omits
+  ;; requested/realized percent and the token split the forced planner realized
+  ;; (the Zig SessionContextEvictionEvent fields); the automatic policy omits
   ;; them — a budget fill has no percent contract.
   ;;
   ;; Returns (VALUES FLOOR EVENT-ID SOURCE-WATERMARK) when the floor advanced,
@@ -1428,7 +1383,8 @@ one shape for both. EXIT-CODE is the evaluation's, SHELL-EXIT its last (sh
 ...)'s status, TAIL the last lines it wrote and TAIL-CUT whether it wrote
 more before them, ERROR the report of the condition it failed on, STOPPED
 who stopped it when someone did (the engine's stop document); an unknown
-one is omitted, never invented."
+one is omitted, never invented (the Zig shellMetadataJson null-omission
+shape)."
   (json-object "shell_session_id" shell-session-id
                "status" "exited"
                "command" command
@@ -1444,7 +1400,9 @@ one is omitted, never invented."
                                      &key shell-exit tail tail-cut error stopped workspace-diff)
   "Durable close of one backgrounded shell lifecycle: a TURN.TOOL_RESULT fact
 on the owning turn, keyed by the run call's CALL-ID and carrying the exited
-background_shell metadata (result text \"\", tool name \"snippet\")."
+background_shell metadata (the Zig recordBackgroundShellExitFact contract:
+result text \"\", tool name \"snippet\" — protocol/background_exec.zig
+exit_fact_tool_name)."
   ;; Retention: persisted-history — replay rebuilds the transcript row's final
   ;; state from this fact; without it the durable snapshot would report
   ;; running forever.

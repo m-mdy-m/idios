@@ -1,4 +1,4 @@
-;;;; client-update.lisp --- the update methods, checkpoint prefetch, gateway resurrection. Evolved package.
+;;;; client-update.lisp --- the update method, checkpoint prefetch, gateway resurrection. Evolved package.
 ;;;;
 ;;;; SPDX-License-Identifier: MIT
 
@@ -35,7 +35,7 @@ thread reads it and clears this place.")
 (defparameter *checkpoint-listing-prefetch-window-seconds* 2
   "How long a prefetched checkpoint listing may be served.")
 
-;;; --- update methods for gateway-chat-model -------------------------------
+;;; --- update method for gateway-chat-model -------------------------------
 
 (defun transport-error-status-text (text)
   "Format TEXT from GW-TRANSPORT-ERROR-MSG for the status bar without
@@ -51,40 +51,6 @@ repeating `Gateway` when TEXT already starts with the gateway."
                  (not (alphanumericp (char body 7)))))
         (concatenate 'string "Gateway" (subseq body 7))
         (format nil "Gateway error: ~a" trimmed))))
-
-(defmethod nlt:update ((model gateway-chat-model) (msg gw-transport-error-msg))
-  (let* ((verdict (gw-transport-error-msg-verdict msg))
-         (permanent-p (eq verdict :permanent))
-         ;; A snapshot is an outage the shell asked for, not a fault.
-         (expected (unless permanent-p (expected-outage-text))))
-    (show-status model (or expected (transport-error-status-text (gw-transport-error-msg-text msg)))
-                 :error-p (not expected))
-    (setf model.sync-lifecycle (if permanent-p :failed (or verdict :reconnecting)))
-    (refresh-status-dialog model)
-    ;; :FAILED still retries. Only :PERMANENT settles the bar, and even
-    ;; then we keep the turn id for the link that comes back.
-    (when permanent-p
-      (setf model.turn-in-flight nil model.turn-started-at nil model.turn-activity nil)))
-  (render-state model)
-  (values model nil))
-
-(nlt:defmessage gw-connection-msg
-    ((ws :initarg :ws :reader gw-connection-msg-ws))
-  :documentation "A fresh connected websocket installed by the UI thread.")
-
-(defmethod nlt:update ((model gateway-chat-model) (msg gw-connection-msg))
-  (setf model.ws (gw-connection-msg-ws msg) model.sync-lifecycle :connected)
-  (refresh-status-dialog model)
-  (refresh-account-meter model)
-  ;; Retire the transport error, not a non-error status such as a snapshot.
-  (when (and model.composer-status (composer-status-error-p model.composer-status))
-    (show-status model nil))
-  ;; The gateway may have changed targets while we were away. Refresh off
-  ;; the loop without blanking the last confirmed identity on every attach.
-  (refresh-gateway-model-facts model)
-  ;; On a paint-first boot INIT's catalog read may have run before there
-  ;; was an endpoint. Let the worker read it again now that we have one.
-  (values model (read-command-catalog-cmd model)))
 
 (defun key-msg-matches-p (model action msg)
   "Whether the key press MSG dispatches ACTION under MODEL's keymap."
@@ -452,13 +418,11 @@ repeating `Gateway` when TEXT already starts with the gateway."
                    (note-turn-flight-settled model :handoff handoff)
                    ;; A turn may have spent the account's requests or credit.
                    (unless handoff (refresh-account-meter model)))))
-              ;; Stream frames feed the live-bar activity stamp: the verb and
-              ;; the mark's pulse/sway both
+              ;; Stream frames feed the live-bar activity stamp (the Zig
+              ;; active_turn_phase): the verb and the mark's pulse/sway both
               ;; read it, so silence between frames decays into "waiting".
               (let ((verb (getf verdict :activity)))
                 (when (and verb model.turn-in-flight)
-                  (when (and (getf verdict :tool-call) model.active-turn-id)
-                    (note-viewport-hint model :turn model.active-turn-id))
                   (note-turn-activity model verb (getf verdict :kind)))))
             ;; Coalesce live-stream renders onto the frame clock: while
             ;; chrome animates (turn in flight or band rows live) the next
@@ -471,6 +435,47 @@ repeating `Gateway` when TEXT already starts with the gateway."
                 (render-state model)))))))
      (when (gw-projection-msg-release msg)
        (funcall (gw-projection-msg-release msg))))
+    ((typep msg 'gw-connection-msg)
+     (setf model.ws (gw-connection-msg-ws msg) model.sync-lifecycle :connected)
+     (refresh-status-dialog model)
+     (refresh-account-meter model)
+     ;; A fresh connection is also this client's only cue that the gateway
+     ;; may have moved its model config while we were away — and, on the
+     ;; first one, the point at which the control surface is known reachable
+     ;; at all. Queue the worker read rather than render a stale identity;
+     ;; the frame path itself never dials. The read is a RE-read, not a
+     ;; blanking: what the gateway already confirmed for this session stays
+     ;; on screen until the new answer replaces it, and the footer reads
+     ;; `setting up…' only while nothing has ever answered. (An invalidation
+     ;; here repainted the placeholder for the length of one loopback round
+     ;; trip on every attach.)
+     ;; A fresh connection retires any "[gateway error: ...]" transport banner;
+     ;; genuinely in-flight stream text is rebuilt by the replay that follows
+     ;; the resubscribe, so clearing the live-only notice loses nothing durable.
+     ;; the link's failure, said while it was down, is over
+     (let ((status (chat-model-composer-status model)))
+       (when (and status (composer-status-error-p status))
+         (show-status model nil)))
+     (refresh-gateway-model-facts model)
+     ;; The gateway's cell commands ride the same moment: on a paint-first
+     ;; boot INIT's read ran before any endpoint existed and refused
+     ;; structurally; a fresh connection is when the control surface is
+     ;; provably answering, so read it again (idempotent install).
+     (return-from update (values model (read-command-catalog-cmd model))))
+    ((typep msg 'gw-transport-error-msg)
+     (let ((verdict (gw-transport-error-msg-verdict msg)))
+       ;; An outage this shell asked for -- a heap save -- is said as what it
+       ;; waits on, not as a fault (EXPECTED-OUTAGE-TEXT, /image).
+       (let ((expected (and (not (eq verdict :permanent)) (expected-outage-text))))
+         (show-status model (or expected (transport-error-status-text (gw-transport-error-msg-text msg)))
+                      :error-p (not expected)))
+       (setf model.sync-lifecycle
+             (case verdict ((:permanent) :failed) ((nil) :reconnecting) (t verdict)))
+       (refresh-status-dialog model)
+       ;; The bar settles; the turn id stays armed for the link that comes back.
+       (when (eq verdict :permanent)
+         (setf model.turn-in-flight nil model.turn-started-at nil model.turn-activity nil))
+       (render-state model)))
     ;; An open modal picker owns its keys — the base update routes them. So
     ;; does every other message; the arms below are all key presses. So does
     ;; the keyboard selection over the transcript (TRANSCRIPT-SELECT-KEY):
@@ -490,11 +495,13 @@ repeating `Gateway` when TEXT already starts with the gateway."
     ;; holds one, so a stray Up can never stack a second peel.
     ((and (key-msg-matches-p model :history-previous msg) (peel-queued-steer model)))
 
-    ;; Tab while a turn runs queue-submits: an ordinary start_turn the gateway
-    ;; parks behind the active turn - no dedicated queue command exists on
-    ;; the wire. This branch outranks the dropdown (mid-turn Tab always queues,
-    ;; even with a suggestion open); an empty composer is a consumed no-op.
-    ;; Idle Tab falls through to the base
+    ;; Tab while a turn runs queue-submits (the Zig submit_turn_queue
+    ;; gesture, isSubmitTurnQueueKey): an ordinary start_turn the gateway
+    ;; parks behind the active turn — no dedicated queue command exists on
+    ;; the wire. This branch outranks the dropdown, mirroring the Zig
+    ;; handleComposerKey order (mid-turn Tab always queues, even with a
+    ;; suggestion open); an empty composer is a consumed no-op (the Zig
+    ;; trim-and-return-null rule). Idle Tab falls through to the base
     ;; update, where accept-suggestion keeps its meaning.
     ((and model.turn-in-flight (key-msg-matches-p model :submit-turn-queue msg)
           ;; except on an empty composer under a status row that offers
@@ -546,8 +553,8 @@ repeating `Gateway` when TEXT already starts with the gateway."
              (composer-empty-p model))
         (close-toast model (first (chat-model-toasts model))))
        (t
-        ;; Esc-Esc on an idle shell opens the checkpoint tree; a lone Esc arms
-        ;; the gesture.
+        ;; Esc-Esc on an idle shell opens the checkpoint tree (the Zig
+        ;; checkpoint-focus gesture); a lone Esc arms the gesture.
         (let ((now (get-internal-real-time))
               (last model.last-escape-at))
           (cond
@@ -710,8 +717,8 @@ caller. Both return headers. Refusals use the same closed, structured error lane
                            (if (stringp response)
                                response
                                (and response (sb-ext:octets-to-string response :external-format :utf-8))))))
-      ;; Object or array: list routes (/sessions) answer a bare JSON array.
-      ;; A decoded string is a
+      ;; Object or array: list routes (/sessions)
+      ;; answer a bare JSON array in the Zig lexicon. A decoded string is a
       ;; lisp vector too — exclude it, it is not a JSON collection.
       (unless (or (json-value parsed :object) (json-value parsed :array))
         (error 'gateway-http-error :status status :code "invalid_response"
@@ -800,7 +807,13 @@ named, or a `:EFFORT' suffix that names a rung with no effort named."
                   (let ((colon (position #\: model :from-end t)))
                     (and colon (effort-rank (subseq model (1+ colon))))))))))
 
-;;; The sync self-heal ladder: quiet retries first, an escalated
+
+(nlt:defmessage gw-connection-msg
+    ((ws :initarg :ws :reader gw-connection-msg-ws))
+  :documentation "A fresh connected websocket installed by the UI thread.")
+
+;;; The sync self-heal ladder (the src/tui/sync_client.zig SyncSelfHealPolicy
+;;; + SyncReconnectConfig port): quiet retries first, an escalated
 ;;; :reconnecting verdict with the attempt count next, endpoint rediscovery
 ;;; through the store's holder sidecar after that, and a user-owed :failed
 ;;; verdict once the outage outlives the deadline — while the loop keeps

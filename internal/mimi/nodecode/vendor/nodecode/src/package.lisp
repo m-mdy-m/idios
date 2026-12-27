@@ -208,7 +208,7 @@ renderer, the program loop.")
    #:validate-invocation #:invocation-json-object #:invocation-error
    ;; --- store lifecycle (A3) ---
    ;; History lives in the event log. The image holds the active turn only.
-   #:open-store #:open-store-readonly #:close-store #:store-path #:store-open-p #:store-read-only-p #:after-commit
+   #:open-store #:close-store #:store-path #:store-open-p #:after-commit
    ;; --- durable session-state KV + harness sections (C1) ---
    #:session-state-put #:session-state-get
    #:session-state-delete #:prune-session-state-events #:reclaim-store-pages
@@ -397,7 +397,7 @@ renderer, the program loop.")
    #:*system-prompt* #:help #:set-help-topic #:*tools* #:register-tool
    #:define-memory #:define-skill #:index
    #:unregister-tool #:eval-string
-   #:sh #:*sh-default-timeout-seconds* #:*eval-cpu-runaway-seconds* #:$ #:edit #:write-file #:look
+   #:sh #:$ #:edit #:write-file #:look
    ;; --- the agent's own prompt, rules and soul: each verb answers its
    ;; file's path, a handle for edit and write-file (turn.lisp) ---
    #:system-prompt #:agents-md #:soul-md
@@ -467,7 +467,7 @@ renderer, the program loop.")
    #:keep-running
    ;; --- the shared operator config (provider.lisp): the one reader, the
    ;; one writer, and the model-facing pair over them ---
-   #:read-shared-config #:config-get #:config-set #:retry-read
+   #:read-shared-config #:config-get #:config-set
    ;; --- a failure below HTTP in words (provider.lisp): the one reading of
    ;; a refused port, a name not found, a TLS refusal, for any dialer ---
    #:transport-failure-label
@@ -523,7 +523,7 @@ renderer, the program loop.")
    ;; --- theme catalog (theme.lisp, Tungstene overlay parity) ---
    #:default-palette #:theme-catalog #:theme-colors-for-name
    #:palette-from-theme-colors #:configured-theme-name #:engage-theme
-   ;; --- syntax highlighting (theme.lisp) ---
+   ;; --- syntax highlighting (theme.lisp, syntax_highlight.zig port) ---
    #:tokenize-line #:tokenize-shell #:token-tone
    ;; --- live TUI (C2) ---
    #:chat-model

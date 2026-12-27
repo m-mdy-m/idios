@@ -35,7 +35,7 @@ that kind, or open one."
   ;; Adjacency is strict — only the newest tail row may accept an id-less
   ;; delta — so a tool round between two text rounds, or a content round
   ;; between two thinking spans, starts a new row rather than merging across
-  ;; it (adjacent-row coalescing).
+  ;; it (the Zig adjacent-row coalescing rule).
   (let ((tail (last-tail-row st)))
     ;; Stream progress retires any retry countdown.
     (remhash "retry_status" st)
@@ -401,8 +401,8 @@ is, else a copy -- the fact's own object is never modified."
 the fact's own \"failed\", read by the live stream and replay alike —
 stopped when its METADATA says who stopped it (STOP-DOCUMENT), and in the
 background when it handed its job off (until the exit's reducer closes it)."
-  ;; The result REPLACES any streamed output rather than appending, so the
-  ;; final output never concatenates onto the
+  ;; The result REPLACES any streamed output rather than appending (the Zig
+  ;; setTailRowText rule), so the final output never concatenates onto the
   ;; argument preview. METADATA is the fact's optional display envelope
   ;; (image cards), a JSON-object hash — carried identically by
   ;; the live stream and replay.
@@ -411,27 +411,32 @@ background when it handed its job off (until the exit's reducer closes it)."
   ;; matches on call id first, falling back to the tool name only when no row
   ;; carries the id -- a later call of the round still streaming has none yet,
   ;; and it is not this one.
-  (let ((by-id nil) (by-name nil))
-    ;; One pass, retaining the newest match of each kind. Any exact ID
-    ;; outranks even a newer anonymous call with the same tool name.
-    (dolist (row (gethash "tail_rows" st))
-      (when (and (eq :tool-call row.kind) (row-turn-matches-p row turn-id))
-        (cond ((and call-id (equal call-id row.tool-call-id)) (setf by-id row))
-              ((and (null row.tool-call-id) (equal (or name "") row.tool-name))
-               (setf by-name row)))))
-    (let ((row (or by-id by-name
-                   (tail-row st :kind :tool-call :role "assistant" :turn-id turn-id :tool-name (or name "")))))
-      (setf row.tool-call-id (or row.tool-call-id call-id)
-            row.text (or result "")
-            row.tool-status (cond ((json-value metadata :object "stopped") "stopped")
-                                  (error-p "error")
-                                  ((equal "running" (json-value metadata :string "background_shell" "status"))
-                                   "background")
-                                  (t "complete"))
-            row.error-p (and error-p t)
-            row.metadata (and (hash-table-p metadata) (bounded-result-metadata metadata))
-            row.retention :persisted-history
-            row.hydrated t))))
+  (let ((row (flet ((newest (predicate)
+                      (find-if (lambda (row)
+                                 (and (eq :tool-call (transcript-row-kind row))
+                                      (row-turn-matches-p row turn-id)
+                                      (funcall predicate row)))
+                               (gethash "tail_rows" st '()) :from-end t)))
+               (or (and call-id
+                        (newest (lambda (row) (equal call-id (transcript-row-tool-call-id row)))))
+                   (newest (lambda (row)
+                             (and (null (transcript-row-tool-call-id row))
+                                  (equal (or name "") (transcript-row-tool-name row)))))
+                   (tail-row st :kind :tool-call :role "assistant"
+                             :turn-id turn-id :tool-name (or name ""))))))
+    (setf (transcript-row-tool-call-id row) (or (transcript-row-tool-call-id row) call-id)
+          (transcript-row-text row) (or result "")
+          (transcript-row-tool-status row) (cond ((json-value metadata :object "stopped") "stopped")
+                                                 (error-p "error")
+                                                 ;; handed off: the job runs on, its box below
+                                                 ((equal "running" (json-value metadata :string
+                                                                               "background_shell" "status"))
+                                                  "background")
+                                                 (t "complete"))
+          (transcript-row-error-p row) (and error-p t)
+          (transcript-row-metadata row) (and (hash-table-p metadata) (bounded-result-metadata metadata))
+          (transcript-row-retention row) :persisted-history
+          (transcript-row-hydrated row) t)))
 
 (define-ingest ingest-system-notice (st text &key turn-id error-p outcome metadata
                                                 (retention :persisted-history))
@@ -488,8 +493,8 @@ MONTH DATE) and as `Wed 14 Oct'."
 (defun format-turn-elapsed (elapsed-ms &aux (total-seconds (floor elapsed-ms 1000)))
   "An elapse in units: `N.Ns` under a minute, `Nm SSs` under an hour, `Nh MMm`
 beyond."
-  ;; Plain `MM:SS' like `11:05' would read as a time of day beside the
-  ;; transcript's `[10:40 AM]'.
+  ;; `11:05' is the Zig MM:SS, and beside the transcript's `[10:40 AM]' it
+  ;; would read as a time of day.
   (cond
     ((< total-seconds 60)
      (format nil "~d.~ds" total-seconds (floor (mod elapsed-ms 1000) 100)))
@@ -531,8 +536,8 @@ the second is the news)."
                                               (effort (getf usage :effort))
                                               (response-model (getf usage :response-model))
                                               (finish-reason (getf usage :finish-reason)))
-  "Format the turn-finish divider text from the facts a resting turn is read
-for - the lane it ran on, how long it took, how it ended, and the
+  "The Zig writeTurnFinishDividerText contract, scoped to the facts a resting
+turn is read for — the lane it ran on, how long it took, how it ended, and the
 wall clock it ended at — each read off USAGE unless given:
 `• provider/model→served (high) · 24.8s completed (11:29 AM) (length)`."
   ;;
@@ -634,9 +639,9 @@ confirmed."
                         (ingest-system-notice
                          st (format nil "turn failed: ~a" (or detail "provider error"))
                          :turn-id turn-id :error-p t :outcome kind)
-                        ;; A failed turn persists no finish divider (only completed
-                        ;; and cancelled rest into divider rows). Its resting summary
-                        ;; is the live bar
+                        ;; A failed turn persists no finish divider (the Zig
+                        ;; transcriptStatusSummary rule: only completed and cancelled
+                        ;; rest into divider rows). Its resting summary is the live bar
                         ;; in the interrupted shape — `× model · 45.2s failed (18:21)` —
                         ;; which stays until the next turn starts.
                         (setf (gethash "turn_resting_status" st)
@@ -669,7 +674,7 @@ confirmed."
                          (if (member kind '("cancelled" "steered") :test #'equal) kind "completed")
                          :usage (gethash "usage" st)
                          :elapsed-ms elapsed :ended-at-ms ended-at-ms)))))
-    ;; The persisted resting row a finished turn leaves behind (finish divider).
+    ;; The persisted resting row a finished turn leaves behind — the Zig finish_divider.
     (when divider
       (tail-row st :kind :finish-divider :role "system" :turn-id turn-id
                 :hydrated t :outcome kind :text divider))
@@ -687,11 +692,11 @@ confirmed."
                                            turn-count message-count
                                            retained-message-count)
   "Fold one session.context.evicted fact: dim every row from the evicted
-range (log positions at or below BOUNDARY-POSITION), rest the fold-seam
-divider at the boundary - between the evicted rows and the retained tail,
-never at the fact's own arrival position - and append the fact's own counts
-divider row (one line per eviction fact, resting at the fact's arrival
-position) from TURN-COUNT /
+range (log positions at or below BOUNDARY-POSITION), rest the Zig fold-seam
+divider at the boundary — between the evicted rows and the retained tail,
+never at the fact's own arrival position — and append the fact's own counts
+divider row (the Zig writeContextEvictionDividerText copy, one line per
+eviction fact, resting at the fact's arrival position) from TURN-COUNT /
 MESSAGE-COUNT / RETAINED-MESSAGE-COUNT."
   (let ((divider (make-transcript-row
                   :kind :eviction-divider :role "system" :hydrated t
@@ -718,7 +723,7 @@ MESSAGE-COUNT / RETAINED-MESSAGE-COUNT."
             ;; No folded row precedes the boundary (a fresh attach): the
             ;; divider still records that older context exists above.
             (push divider (gethash "history_rows" st)))))
-    ;; The durable per-fact counts divider:
+    ;; The durable per-fact counts divider (Zig appendContextEvictionDividerRow):
     ;; one system line per eviction fact at its arrival position, kept across
     ;; later evictions — only the fold-seam divider above is retired and
     ;; re-rested when the monotone floor advances.
@@ -782,7 +787,7 @@ INGEST, called with ARGUMENTS positionally and FIELDS as keyword pairs."
 
 (defun context-occupancy-tokens (usage)
   "Prompt tokens the newest provider round placed in the context window:
-input + cache reads + cache creation."
+input + cache reads + cache creation (the Zig contextUsedTokens rule)."
   ;; Cache-creation tokens are prompt tokens too — providers report them
   ;; disjoint from input, but they occupy the window all the same.
   (+ (or (getf usage :input) 0)
@@ -816,7 +821,7 @@ read from."
   ;;                    ↑/↓ lane. Nothing inside a session resets it.
   ;;   "context_usage"  the newest round alone — what actually sits in the
   ;;                    context window, which the summed prompt would overstate
-  ;;                    once per round.
+  ;;                    once per round (the Zig final_round_* rule).
   ;;
   ;; Identity facts (PROVIDER, MODEL, EFFORT, and what the stream itself
   ;; reported in RESPONSE-MODEL / FINISH-REASON) are last-fact-wins on the
@@ -954,8 +959,8 @@ admitted it, or a round's answer."
   "Stamp the durable start time OCCURRED-AT: the finish divider's elapsed
 segment is the difference between two logged facts, never a client clock.
 A turn no one typed opens on a notice naming WAKE, the exits that woke it."
-  ;; A new turn also retires the previous turn's resting failed summary (the
-  ;; live bar reflects one lifecycle at a time) and its usage
+  ;; A new turn also retires the previous turn's resting failed summary — the
+  ;; Zig live bar reflects one lifecycle at a time — and its usage
   ;; accumulator, so this turn's divider bills this turn's rounds.
   (remhash "turn_resting_status" st)
   (begin-turn-usage st)
@@ -1061,8 +1066,8 @@ block, so the default structure print never ends."
     (format stream "~s ~d line~:p" object.kind (length object.lines))))
 
 (defun trim-block-text (text)
-  "TEXT with outer whitespace stripped, applied to every block kind: body
-content that
+  "TEXT with outer whitespace stripped — the Zig transcriptMessageBody outer
+trim (render_plan.zig), widened here to every block kind: body content that
 arrives wrapped in blank lines or padding spaces must not out-pad the block
 padding policy that owns the transcript's vertical rhythm."
   (nlk:trimmed (or text "")))

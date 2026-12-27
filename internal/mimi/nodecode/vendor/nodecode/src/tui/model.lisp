@@ -22,7 +22,8 @@ for the many bars and rows that paint one run of text in one tone."
    ;; Where the terminal's hardware cursor parks this frame: (col . row),
    ;; zero-based frame cells, or NIL to hide it. COMPOSE-FRAME writes it
    ;; while stacking rows (the composer caret cell); SHELL-VIEW reads it
-   ;; into the view-state so the renderer emits the real cursor.
+   ;; into the view-state so the renderer emits the real cursor — the Zig
+   ;; composer.zig cursor_visible/cursor contract on vaxis.
    (parked-cursor :initform nil :accessor chat-model-parked-cursor)
    (term-width :initform 80 :accessor chat-model-term-width)
    (term-height :initform 24 :accessor chat-model-term-height)
@@ -42,8 +43,8 @@ for the many bars and rows that paint one run of text in one tone."
    ;; along because the projected rows are SGR-baked strings, so they are
    ;; stale the moment either moves (PROJECTION-CACHE-LIVE-P). TRANSCRIPT-DIRTY marks state mutated by a
    ;; stream reducer without an immediate render: the next frame-clock tick
-   ;; folds it into one full render, bounding re-projection to the frame
-   ;; cadence instead of the
+   ;; folds it into one full render — the Zig stream_framerate coalescing
+   ;; rule, which bounds re-projection to the frame cadence instead of the
    ;; stream's arrival rate. Both live-only.
    (projection-cache :initform nil :accessor chat-model-projection-cache)
    ;; The live chrome as STATUS-CHROME-KEY read it at the last compose; a
@@ -77,7 +78,7 @@ for the many bars and rows that paint one run of text in one tone."
    ;; active exactly while SLASH-SUGGESTIONS of the live composer text is
    ;; non-empty, so only the selection needs storing (clamped at read).
    (slash-selection :initform 0 :accessor chat-model-slash-selection)
-   ;; Prompt history: newest-first entries,
+   ;; Prompt history (Zig ComposerState history): newest-first entries,
    ;; the index while navigating (NIL when editing), and the stashed draft
    ;; the walk started from — restored when Down passes the newest match.
    (prompt-history :initform nil :accessor chat-model-prompt-history)
@@ -91,7 +92,7 @@ for the many bars and rows that paint one run of text in one tone."
    (follow-bottom :initform t :accessor chat-model-follow-bottom)
    ;; The open modal picker (PICKER-DIALOG), or NIL. While open it owns
    ;; every key; the frame overlays it above the composer like the slash
-   ;; dropdown (/tree, /sessions, pickers).
+   ;; dropdown (the Zig dialog family: /tree, /sessions, pickers).
    (dialog :initform nil :accessor chat-model-dialog)
    ;; `nodecode setup' asked for the setup wizard on the first frame -- or
    ;; `nodecode gateway setup' for a channel's setup sheet, (:channel-setup
@@ -108,34 +109,32 @@ for the many bars and rows that paint one run of text in one tone."
    ;; screen and kept for the shell's life. Live-only.
    (home-tip :initform nil :accessor chat-model-home-tip)
    ;; Ctrl+F over an open dialog (TOGGLE-DIALOG-FULLSCREEN): T sizes the
-   ;; docked panel to every row under the frame head, over the docked
+   ;; docked panel to every row under the frame head, over the Zig docked
    ;; height and over a dialog's own BODY-ROWS. One preference for every
    ;; dialog, kept for the shell's life and never persisted (live-only): a
    ;; picker closed and reopened comes back at the size the operator chose.
    (dialog-fullscreen :initform nil :accessor chat-model-dialog-fullscreen)
-   ;; The open dialog's transcript substitution: (SESSION-ID . STATE) while a
-   ;; picker
+   ;; The open dialog's transcript substitution (the Zig
+   ;; sessions_dialog_preview lane): (SESSION-ID . STATE) while a picker
    ;; previews another session's folded history, NIL otherwise. Live-only
    ;; and detached — the live state stays resident underneath, so closing
    ;; the dialog is the restore, by construction.
    (transcript-preview :initform nil :accessor chat-model-transcript-preview)
    ;; Ctrl+O: Developer or Standard viewport. Live-only, shell-local.
    (tool-detail :initform :standard :accessor chat-model-tool-detail)
-   ;; Turn showing the viewport shortcut, NIL before the first tool, or
-   ;; :DONE once learned or out of hints. Painting never consults the disk.
-   (viewport-hint-turn :initform nil :accessor chat-model-viewport-hint-turn)
-   ;; The one clicked-open card, group or thought's expand key, or NIL.
+   ;; The one clicked-open card, group or thought's expand key (the Zig
+   ;; expandedToolCallId accordion), or NIL.
    (expanded-tool-call :initform nil :accessor chat-model-expanded-tool-call)
    ;; The resolved keymap: action keyword -> KEY-CHORD list, defaults
    ;; overlaid with the ~/.nodecode/keybinds.json overrides once at
    ;; model creation (keys.lisp RESOLVE-KEYBINDS).
    (keymap :initform (resolve-keybinds) :accessor chat-model-keymap)
    ;; Collapsed pastes: (id . text) newest-last, expanded into the outgoing
-   ;; prompt at submit.
+   ;; prompt at submit (the Zig ComposerState.pastes).
    (pastes :initform nil :accessor chat-model-pastes)
    (paste-counter :initform 0 :accessor chat-model-paste-counter)
    ;; Images staged for the next prompt: (media-type . base64) — drained at
-   ;; submit.
+   ;; submit (the Zig ComposerState.images pending-attachment slot).
    (pending-images :initform nil :accessor chat-model-pending-images)
    ;; The composer's @ catalog, walked on a thread of its own and never on a
    ;; trigger's keystroke (START-COMPOSER-CATALOG-WALK); the -LOADED flag
@@ -215,7 +214,7 @@ for the many bars and rows that paint one run of text in one tone."
    ;; Kitty graphics: T once the terminal answered the capability query
    ;; (init sends NLT:REQUEST-KITTY-GRAPHICS; absence of a reply leaves the
    ;; fallback rendering), plus the transmitted-image cache — payload text
-   ;; -> NLT:TERMINAL-IMAGE (or :FAILED), bounded in size.
+   ;; -> NLT:TERMINAL-IMAGE (or :FAILED), bounded like the Zig AssetCache.
    (kitty-graphics :initform nil :accessor chat-model-kitty-graphics)
    ;; The terminal's DA1 answer: NIL until it came, then whether it listed
    ;; sixel with no multiplexer between (:SIXEL) or not (:NONE). With the
@@ -243,14 +242,15 @@ for the many bars and rows that paint one run of text in one tone."
   "Columns transcript rows wrap at: the frame width minus the 2-column left
 inset and the 2 the scroll gutter keeps at the right edge, a blank and the
 rail, so the margins match (the one width authority for transcript content)."
-  ;; Keeping 2 columns (blank + rail) instead of a 5-column gutter avoids an
-  ;; empty-looking pane along the right edge.
+  ;; The Zig gutter kept 5 (2 blank, the bar, 2 blank): the text stopped five
+  ;; columns short of the edge and the strip read as an empty pane beside it.
   (max 1 (- width 4)))
 
 (defun composer-box-width (width)
   "Columns the composer box spans: the transcript's own, so the box ends where
 the message boxes do and the scroll gutter's columns stay clear beside it."
-  ;; Keeps the composer aligned with the message boxes above it.
+  ;; Without this, the Zig box would span WIDTH - 4 and stick out three
+  ;; columns past every message box above it.
   (transcript-text-width width))
 
 (defun composer-text-inset ()
@@ -288,13 +288,14 @@ where they happen to agree."
   (max 1 (- (composer-box-width width) (composer-text-inset) 2)))
 
 (defun shell-footer-p (height)
-  "Whether the shell carries the footer band and the boxed composer; windows
-below 12 rows drop both and fall back to single-line composer mode."
+  "Whether the shell carries the footer band and the boxed composer; short
+windows drop both (Zig shellFooterRow returns null below 12 rows and the
+composer falls back to its single-line mode)."
   (>= height 12))
 
 (defun shell-overhead (height &optional (composer-rows 1))
-  "Rows the shell chrome owns around the transcript: blank row 0, the header
-row, the chat top-padding row (3), the
+  "Rows the shell chrome owns around the transcript, the Zig ChatShell
+stack: blank row 0, the header row, the chat top-padding row (3), the
 transcript/composer gap (1), then either the composer box — COMPOSER-ROWS
 text rows between two pad rows — the composer/footer gap, the footer, and
 the final blank, or, below 12 rows, the single-line composer and two
@@ -305,10 +306,12 @@ band yields exactly the extra text rows."
       7))
 
 (defun composer-max-rows (height)
-  "The composer growth cap (pi-mono editor parity): 30% of the window, at
-least 5 rows, never past HEIGHT - 10 - the nine chrome rows SHELL-OVERHEAD
-stacks around the box plus the one transcript row the band keeps at minimum.
-The short shell mode stays single-line."
+  "The composer growth cap (Zig composerMaxVisibleTextRows, pi-mono editor
+parity): 30% of the window, at least 5 rows, never past HEIGHT - 10 — the
+nine chrome rows SHELL-OVERHEAD stacks around the box plus the one
+transcript row the band keeps at minimum (Zig's HEIGHT - 8 assumes its own
+stack; here it let a 12-row window compose 14). The short shell mode stays
+single-line."
   (if (shell-footer-p height)
       (max 1 (min (max 5 (floor (* height 3) 10)) (- height 10)))
       1))
@@ -716,7 +719,8 @@ status's under it or in its place (COMPOSER-STATUS-LINES), to the growth cap."
   "Fit the transcript viewport under the composer's current height and under
 an open dialog's docked panel."
   ;; The composer grows and shrinks as the operator edits and the panel docks
-  ;; over the composer; the transcript band yields the rows.
+  ;; over the composer; the transcript band yields the rows (the Zig ChatShell
+  ;; reflow plus reserveTranscriptAboveDialog).
   (setf (band-window-height (chat-model-band model))
         (max 1 (- height (shell-overhead height rows)
                   (multiple-value-bind (panel above) (docked-dialog-frame-rows model)
@@ -726,7 +730,8 @@ an open dialog's docked panel."
                           (max 0 (- (max 1 (- height (shell-overhead height rows)))
                                     (nth-value 2 (docked-dialog-above-bands above)))))))
                   ;; The dropdown panel's rows below the composer (the
-                  ;; band yields them so the frame keeps its height).
+                  ;; Zig composer lift: the band yields them so the
+                  ;; frame keeps its height).
                   (or (composer-dropdown-geometry model) 0)))))
 
 (defun initialize-chat-model-ui (model)
@@ -734,13 +739,13 @@ an open dialog's docked panel."
   ;; Read real terminal dimensions so the alt-screen layout fills the window.
   (multiple-value-bind (term-w term-h) (nlt:terminal-size)
     (setf (chat-model-term-width model) term-w (chat-model-term-height model) term-h)
-    ;; The composer draws text rows inside a filled rectangle,
+    ;; The composer is the Zig box: text rows inside a filled rectangle,
     ;; no prompt glyph and no placeholder -- empty, it is the blinking
     ;; caret alone (COMPOSER-ROWS). The box grows with its content to the
     ;; pi-mono cap and then scrolls internally. The editor owns editing and
     ;; scrolling; COMPOSER-ROWS owns the paint; no painted caret — the
-    ;; shell parks the terminal's hardware cursor at the caret cell (which
-    ;; COMPOSE-FRAME keeps).
+    ;; shell parks the terminal's hardware cursor at the caret cell (the
+    ;; Zig composer cursor contract, which COMPOSE-FRAME keeps).
     ;;
     ;; The editor wraps at the composer's own width, unlike the transcript
     ;; viewport below: it holds live, unstyled text whose caret must map to
@@ -759,8 +764,8 @@ an open dialog's docked panel."
   (render-state model))
 
 ;;; --- frame clock ---------------------------------------------------------
-;;; The one animation pacing authority, rendering every animating frame
-;;; regardless of stream traffic. Pacing must NOT
+;;; The one animation pacing authority (the Zig frame loop, which renders
+;;; every animating frame regardless of stream traffic). Pacing must NOT
 ;;; ride the program's worker: it is one thread (the single-writer
 ;;; discipline) and a local turn occupies it for its whole duration, so a
 ;;; tick queued as a command would wait behind the turn and the spinner
@@ -775,8 +780,8 @@ an open dialog's docked panel."
 
 (defun live-chrome-animating-p (model &key (dialog-ticks t))
   "Whether chrome needs frames between input and stream events: a running
-turn (spinner, elapsed clock, waiting sway), live background rows, or a
-transient
+turn (spinner, elapsed clock, waiting sway — the Zig
+transcriptStatusAnimating predicate), live background rows, or a transient
 hint still on screen (its five-second decay only lands if something
 repaints after it expires)."
   ;; With DIALOG-TICKS, an open dialog carrying a tick handler counts too:
@@ -991,71 +996,65 @@ listings @ path tokens asked for land with them (LAND-PATH-LISTINGS)."
 ;;; whichever folder the token named last, so typing through a long path
 ;;; never queues a listing per keystroke.
 
-(defstruct (completion-queue (:constructor make-completion-queue (name &key key-test)))
-  "One completion source. Per model, retain the newest ask, one running
-worker, and answered rows for the next tick. KEY-TEST replaces pending
-answers with the same key; NIL collects every answer."
-  name key-test
-  (lock (bt2:make-lock :name "composer-completion"))
-  (asks (make-hash-table :test #'eq))
-  (workers (make-hash-table :test #'eq))
-  (results (make-hash-table :test #'eq)))
+(defvar *path-listing-asks* (make-hash-table :test #'eq)
+  "MODEL -> (HEAD . FOLDER): the folder an @ path token asked for last, not
+yet taken by MODEL's lister.")
 
-(defun queue-completion (queue model ask fetch &aux (program (chat-model-program model))
-                                                    (lock (completion-queue-lock queue))
-                                                    (asks (completion-queue-asks queue))
-                                                    (workers (completion-queue-workers queue)))
-  "Queue ASK for FETCH (MODEL ASK PROGRAM), returning a thread only when one
-starts. A running worker takes the latest ask, never one per keystroke."
-  (when (and program
-             (bt2:with-lock-held (lock)
-               (setf (gethash model asks) ask)
-               (unless (gethash model workers) (setf (gethash model workers) t))))
-    (spawn (completion-queue-name queue)
-      (let ((stopped nil))
-        (with-cleanup ((unless stopped (bt2:with-lock-held (lock) (remhash model workers))))
-          ;; Finding no ask and releasing ownership are atomic. Cleanup must
-          ;; not clear the marker of a worker the next ask already started.
-          (loop for next = (bt2:with-lock-held (lock)
-                            (or (prog1 (gethash model asks) (remhash model asks))
-                                (progn (remhash model workers) (setf stopped t) nil)))
-                while next do (funcall fetch model next program)))))))
+(defvar *path-listers* (make-hash-table :test #'eq)
+  "The models whose path lister is running.")
 
-(defun publish-completion (queue model key rows)
-  "Hand an answer to the loop thread; always retain an empty answer."
-  (bt2:with-lock-held ((completion-queue-lock queue))
-    (let* ((results (completion-queue-results queue))
-           (older (gethash model results))
-           (test (completion-queue-key-test queue)))
-      (setf (gethash model results)
-            (acons key rows (if test (remove key older :key #'car :test test) older))))))
+(defvar *path-listing-results* (make-hash-table :test #'eq)
+  "MODEL -> the listings its lister finished and the loop has not landed yet,
+newest first, each (HEAD . ENTRIES).")
 
-(defun drain-completions (queue model)
-  "Take MODEL's answers, newest first."
-  (bt2:with-lock-held ((completion-queue-lock queue))
-    (let ((results (completion-queue-results queue)))
-      (prog1 (gethash model results) (remhash model results)))))
-
-(defvar *path-completions* (make-completion-queue "nodecode-composer-paths")
-  "Folders answered by the local @ path lane.")
+(defvar *path-listings-lock* (bt2:make-lock :name "composer-path-listings")
+  "One lock for the three tables: an ask, a lister's start and its stop are
+read and written together.")
 
 (defparameter *path-listings-kept* 8
   "How many folders' listings a model keeps, so stepping back up a path
 paints at once.")
 
-(defun ask-path-listing (model head &aux (queue *path-completions*))
-  "List HEAD's folder off-loop, then tick even if its answer is empty."
-  (when (chat-model-program model)
-    (queue-completion queue model (cons head (ignore-errors (path-token-folder head)))
-                      (lambda (model ask program)
-                        (publish-completion queue model (car ask)
-                                            (and (cdr ask) (path-listing (cdr ask))))
-                        (nlt:send program (nlt:make-tick-msg))))
-    t))
+(defun ask-path-listing (model head &aux (program (chat-model-program model)))
+  "List the folder HEAD, an @ path token's head, names on MODEL's lister
+thread, starting it when none runs, and tick the loop as each listing lands.
+NIL without a program: no loop means no frame to paint."
+  (when program
+    (let ((ask (cons head (ignore-errors (path-token-folder head)))) (start nil))
+      (bt2:with-lock-held (*path-listings-lock*)
+        (setf (gethash model *path-listing-asks*) ask)
+        (unless (gethash model *path-listers*)
+          (setf (gethash model *path-listers*) t start t)))
+      (when start
+        (spawn "nodecode-composer-paths"
+          ;; Taking the last ask and, finding none, marking the lister stopped
+          ;; is one step under the lock, so an ask made as it stops starts a
+          ;; lister of its own instead of waiting on this one.
+          (let ((stopped nil))
+            (with-cleanup ((unless stopped
+                             (bt2:with-lock-held (*path-listings-lock*)
+                               (remhash model *path-listers*))))
+              (loop for ask = (bt2:with-lock-held (*path-listings-lock*)
+                                (let ((ask (gethash model *path-listing-asks*)))
+                                  (if ask
+                                      (remhash model *path-listing-asks*)
+                                      (setf stopped (remhash model *path-listers*)))
+                                  ask))
+                    while ask
+                    do (let ((entries (and (cdr ask) (path-listing (cdr ask)))))
+                         (bt2:with-lock-held (*path-listings-lock*)
+                           (push (cons (car ask) entries)
+                                 (gethash model *path-listing-results*)))
+                         (nlt:send program (nlt:make-tick-msg))))))))
+      t)))
 
 (defun land-path-listings (model)
-  "Install answered folder listings newest first, bounded by *PATH-LISTINGS-KEPT*."
-  (when-let (landed (drain-completions *path-completions* model))
+  "Install the folder listings MODEL's lister finished since the last frame,
+on the loop thread, newest first and bounded by *PATH-LISTINGS-KEPT*.
+=> whether any landed."
+  (when-let (landed (bt2:with-lock-held (*path-listings-lock*)
+                      (prog1 (gethash model *path-listing-results*)
+                        (remhash model *path-listing-results*))))
     (dolist (listing (reverse landed) t)
       (let ((kept (cons listing (remove (car listing) (chat-model-path-listings model)
                                         :key #'car :test #'string=))))

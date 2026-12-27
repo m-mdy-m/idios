@@ -121,7 +121,8 @@
 ;;; --- typed content parts ---------------------------------------------------
 ;;; Wire content is a string OR a vector of typed part objects (the chat wire's
 ;;; own multi-part shape: {\"type\": \"text\"|\"image_url\"|\"file\", ...}).
-;;; One owner of the typed content shape, so lanes
+;;; This is the lisp analogue of the Zig typed PromptMessage content
+;;; (core.zig UserPart/DataContent): one owner of the content shape, so lanes
 ;;; and projections never re-derive what \"content\" may hold. Stored history
 ;;; carries whichever shape the wire carried; these helpers are total over both.
 

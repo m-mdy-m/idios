@@ -2,15 +2,15 @@
 ;;;;
 ;;;; SPDX-License-Identifier: MIT
 ;;;;
-;;;; Background execution for the one tool this image registers: eval
-;;;; (registered here, over turn.lisp's
+;;;; The lisp port of tools/background_exec.zig, folded onto the one
+;;;; tool this image registers: eval (registered here, over turn.lisp's
 ;;;; eval snippet) parks still-evaluating forms in the registry and keeps them
 ;;;; evaluating on an image thread under the run tool's yield-and-background
 ;;;; lifecycle. One authority for every piece of work that outlives its tool
 ;;;; call: the parked awaits, the gateway watcher's live-only output frames,
 ;;;; and the band rows all read the same state.
 ;;;;
-;;;; Retention horizons:
+;;;; Retention horizons (src/protocol/background_exec.zig authority table):
 ;;;;   - Durable: the turn.tool_result facts — the backgrounding handoff
 ;;;;     written by the tool call and the watcher-appended exit fact
 ;;;;     (lifecycle.lisp RECORD-BACKGROUND-SHELL-EXIT).
@@ -60,7 +60,7 @@ character in whatever the cut produces."
         do (incf index (if back -1 1))
         finally (return index)))
 
-;;; --- streaming text sanitizer -----------------------------------------
+;;; --- streaming text sanitizer (port of tools/pty.zig TextSanitizer) ---
 ;;; Raw terminal bytes -> plain text: printable ASCII, '\n' and '\t' pass, a
 ;;; lone '\r' becomes '\n' (CRLF collapses), CSI/OSC/DCS/PM/APC sequences,
 ;;; two-byte ESC sequences, other C0 controls, and invalid UTF-8 drop. It is
@@ -96,7 +96,8 @@ fresh plain-text octets and how many terminal control sequences this call
 removed — every ESC-led sequence and every bare C0/DEL byte."
   ;; State persists across calls for torn sequences. The count is what lets a
   ;; consumer say the controls existed: the reducer's one lossy step,
-  ;; otherwise invisible since no separate raw lane is kept beside it.
+  ;; otherwise invisible, since the Zig original kept a raw lane beside it and
+  ;; this port has none.
   (symbol-macrolet ((state sanitizer.state)
                     (len sanitizer.utf8-len)
                     (need sanitizer.utf8-need)
@@ -179,7 +180,7 @@ sanitizer — a printed eval value, the inline eval's captured output."
                         text :external-format '(:utf-8 :replacement #\?)))
     (note-removed-controls (octets-to-text clean) dropped)))
 
-;;; --- band preview material ----------------------------------------------
+;;; --- band preview material (port of src/tui/model/background.zig) ---------
 ;;; Pure functions shared by the client reducer (client/client.lisp) and, later, the
 ;;; band renderer. Previews are bounded on both ends so a chatty process
 ;;; cannot grow the model without bound.
@@ -244,8 +245,9 @@ run every redraw into one line."
   out)
 
 ;;; --- band row (the client reducer's state element) --------------------------
-;;; :PREPARING is UI-only - the wire only ever reports running/exited.
-;;; STREAM-INDEX lets pre-call-id item_delta tool_call frames
+;;; Mirror of src/tui/model/background.zig BackgroundProcessRow. :PREPARING
+;;; is UI-only — the wire only ever reports running/exited. STREAM-INDEX is a
+;;; lisp-dialect addition: the lisp gateway's item_delta tool_call frames
 ;;; carry a provider index but no call id, so pre-call-id stream fragments
 ;;; key by index until the durable tool_call_started fact adopts the row.
 
@@ -281,7 +283,7 @@ the first."
           (max 0 (1- (count-if (lambda (line) (ppcre:scan "[^\\x00-\\x20\\x7f]" line))
                                (uiop:split-string raw :separator '(#\Newline)))))))
 
-;;; --- partial-JSON command extraction -------------------------------------
+;;; --- partial-JSON command extraction (tool_render.zig port) ----------------
 ;;; The preparing band row's command preview grows in place while argument
 ;;; fragments stream: the probe tolerates a truncated tail, returning the
 ;;; still-open string value of "command"/"cmd"/"code".
@@ -355,15 +357,17 @@ value opens."
        (partial-json-string arguments name :pick :scanning)))))
 
 
-;;; --- tool family ---------------------------------------------------------
+;;; --- tool family (src/protocol/cell_effects.zig) ---------------------------
 
 (defun seeds-background-band-p (name)
   "Streamed calls of these tool names seed a preparing background-band row."
   ;; An exec call lives under the transcript status bar for its whole
   ;; in-flight life — argument streaming AND execution (the wire cannot tell
   ;; them apart: the durable result is the first fact after dispatch) — and
-  ;; its tool panel joins the transcript when the result retires the row.
-  ;; Includes shell tool families plus "eval", the organism's own exec.
+  ;; its tool panel joins the transcript when the result retires the row. The
+  ;; zig set is the shell families; "eval" is the lisp-dialect addition with
+  ;; no cell_effects.zig counterpart — the organism's own exec, which takes
+  ;; the same in-flight surface treatment.
   ;; EQUALP compares two strings as STRING-EQUAL does, and a name that is no
   ;; string equals none of them.
   (and (member name '("snippet" "run" "bash" "shell" "sh" "exec_command"
@@ -450,9 +454,7 @@ and every EXEC-UPDATE of it carries."
   ;; Who stopped it, once someone did (EXEC-STOP-PROCESS): (:BY BY :REASON
   ;; WHY :AT WHEN :END OFFSET), END how far its output ran then. The first
   ;; stop is the one a card names.
-  (stopped nil)
-  (wakers-lock (bt2:make-lock :name "exec-wakers"))
-  (wakers nil))
+  (stopped nil))
 
 (nlk:access (process exec-process))
 
@@ -463,7 +465,7 @@ and every EXEC-UPDATE of it carries."
   ;; The change broadcast: parked waits sleep on this instead of a fixed
   ;; tick, so an exit or fresh output is observed immediately.
   (change (bt2:make-condition-variable :name "exec-change") :read-only t)
-  ;; Spawn order (append order): LIST-EVALS reads it
+  ;; Spawn order, matching the Zig append order: LIST-EVALS reads it
   ;; forward, the newest-running selection walks it from the end.
   (processes '() :type list)
   (next-id 1000 :type integer))
@@ -527,54 +529,6 @@ envelope and the harness will wake the session with the result."
 
 ;;; --- append / stop / reclaim ------------------------------------------------
 
-(defun call-with-exec-stop-waker (process waker thunk)
-  "Register WAKER on background eval PROCESS while THUNK runs. A stop already
-pending calls WAKER before THUNK. EXEC-STOP-PROCESS calls each registered
-waker outside the waker lock, after PROCESS.STOPPED is set, and never after
-THUNK's extent has ended."
-  (if (or (null process) (not (functionp waker)))
-      (funcall thunk)
-      (let ((entry (nlk::make-waker-entry waker))
-            (run nil))
-        (bt2:with-lock-held ((exec-process-wakers-lock process))
-          (if (exec-process-stopped process)
-              (setf run t)
-              (push entry (exec-process-wakers process))))
-        (when run (nlk::run-waker-entry entry))
-        (unwind-protect (funcall thunk)
-          (bt2:with-lock-held ((exec-process-wakers-lock process))
-            (setf (exec-process-wakers process)
-                  (remove entry (exec-process-wakers process) :count 1)))
-          (bt2:with-lock-held ((nlk::waker-entry-lock entry))
-            (setf (nlk::waker-entry-live entry) nil))))))
-
-(defun exec-record-stop (process &key hard message by reason)
-  "EXEC-STOP-PROCESS without the abort: record BY's stop of PROCESS, for
-REASON and ending in MESSAGE, when PROCESS still runs and nobody stopped it
-first, then call its stop wakers (CALL-WITH-EXEC-STOP-WAKER) -- for a stop
-whose own path ends the evaluation, as SH's waker on its turn's cancel does."
-  ;; Never under the registry lock (a shutdown holds it here): the stop is
-  ;; one slot, set once, so whichever of two stops lands first is the one
-  ;; the card and the model read.
-  (let ((wakers nil))
-    (bt2:with-lock-held ((exec-process-wakers-lock process))
-      (when (and by (null process.stopped) (eq :running process.status))
-        (setf process.stopped (list :by by :reason reason :message message
-                                    :at (get-internal-real-time)
-                                    :end (exec-total-len process))))
-      (when (or process.stopped hard)
-        (setf wakers (shiftf (exec-process-wakers process) nil))))
-    (dolist (entry wakers)
-      (nlk::run-waker-entry entry))))
-
-(defun turn-cancel-stop (turn)
-  "TURN's cancel as the stop of an evaluation it cuts, in EXEC-STOP-PROCESS's
-keys: by the operator or by the turn, for the cancel's reason, ending in
-`interrupted by user'."
-  (multiple-value-bind (reason operator-p) (nlk:turn-cancel-cause turn)
-    (list :by (if operator-p :operator :turn) :reason reason
-          :message "interrupted by user")))
-
 (defun exec-stop-process (process &key hard message by reason &aux (thread process.wait-thread))
   "Abort a background evaluation: by default the BACKGROUND-EVAL-INTERRUPT
 condition injected into its thread; with HARD, thread termination
@@ -583,8 +537,11 @@ swallows the soft interrupt condition forces). BY names who stopped it --
 :OPERATOR from a surface, :TURN when its turn was cancelled for REASON,
 :SHUTDOWN, :MODEL through (eval-interrupt) -- for the card that closes it."
   ;; MESSAGE, when given, is the value the soft abort exits with in place of
-  ;; the verb's own text.
-  (exec-record-stop process :hard hard :message message :by by :reason reason)
+  ;; the verb's own text. Never under the registry lock (a shutdown holds it
+  ;; here): the stop is one slot, set once.
+  (when (and by (null process.stopped) (eq :running process.status))
+    (setf process.stopped (list :by by :reason reason :at (get-internal-real-time)
+                                :end (exec-total-len process))))
   (if hard
       (when (and thread (bt2:thread-alive-p thread))
         (nlk:terminate-thread-safely thread))
@@ -637,37 +594,6 @@ past *EVAL-HEAP-SOFT-FRACTION* of the heap."))
   "The share of the dynamic space past which the guard unwinds the running
 evaluation: heap exhaustion inside a collection is fatal, and the evaluation
 holding the data is the one that can let go.")
-
-(defparameter *eval-cpu-runaway-seconds* 300
-  "On-CPU thread seconds past which eval-guard unwinds a single evaluation as
-a runaway loop. Waiting on sleep, I/O or a shell child consumes near-zero
-thread CPU, so sleeping watchers and long shell builds are unaffected;
-NIL disables the CPU bound.")
-
-(defvar *eval-cpu-start* nil
-  "Thread CPU seconds when the current guarded evaluation began, or NIL.")
-
-(defvar *eval-cpu-tripped* nil
-  "Inside a guarded evaluation, a one-element list whose car is true once a
-CPU runaway verdict has been signalled on this thread (avoids double-firing
-during unwind cleanups unless it crosses 1.5x the limit).")
-
-#+linux
-(sb-alien:define-alien-type eval-timespec
-  (sb-alien:struct eval-timespec (sec sb-alien:long) (nsec sb-alien:long)))
-
-#+linux
-(sb-alien:define-alien-routine ("clock_gettime" %eval-clock-gettime) sb-alien:int
-  (clk sb-alien:int) (ts (* eval-timespec)))
-
-(defun eval-thread-cpu-seconds ()
-  "CPU seconds consumed by the current thread (CLOCK_THREAD_CPUTIME_ID), or NIL."
-  #+linux
-  (sb-alien:with-alien ((ts eval-timespec))
-    (when (zerop (%eval-clock-gettime 3 (sb-alien:addr ts)))
-      (+ (float (sb-alien:slot ts 'sec) 1d0)
-         (* 1d-9 (sb-alien:slot ts 'nsec)))))
-  #-linux nil)
 
 (defun runaway-frame-name ()
   "The function most present among this thread's top frames, or NIL when
@@ -789,18 +715,7 @@ verdict when there is one."
                                          (floor used 1024) (floor span 1024) name))
                                 ((> heap (* *eval-heap-soft-fraction* cap))
                                  (format nil "heap runaway: ~:d MB of ~:d MB in use during this evaluation — unwound before heap exhaustion, which is fatal inside a collection. Hold less at once."
-                                         (floor heap 1048576) (floor cap 1048576)))
-                                ((and *eval-cpu-runaway-seconds*
-                                      (plusp *eval-cpu-runaway-seconds*)
-                                      *eval-cpu-start*
-                                      (let* ((now (eval-thread-cpu-seconds))
-                                             (elapsed (and now (- now *eval-cpu-start*)))
-                                             (tripped (and *eval-cpu-tripped* (car *eval-cpu-tripped*)))
-                                             (bound (if tripped (* 1.5d0 *eval-cpu-runaway-seconds*) *eval-cpu-runaway-seconds*)))
-                                        (when (and elapsed (> elapsed bound))
-                                          (when *eval-cpu-tripped* (setf (car *eval-cpu-tripped*) t))
-                                          (format nil "CPU runaway: ~,1f s of thread CPU in one evaluation (limit ~,1f s)~@[, in ~a~] — unwound (likely an infinite loop). Bound the loop or yield."
-                                                  elapsed (float *eval-cpu-runaway-seconds* 1d0) (runaway-frame-name)))))))))))
+                                         (floor heap 1048576) (floor cap 1048576))))))))
     (error 'eval-runaway :what verdict)))
 
 ;;; --- the guard covers every evaluation, and needs no gateway ----------------
@@ -881,9 +796,7 @@ worker."
   (let ((self (bt2:current-thread))
         ;; Bound outside the UNWIND-PROTECT, so it still holds while a
         ;; verdict's unwind runs the cleanups inside.
-        (*runaway-climb* (list nil))
-        (*eval-cpu-start* (or *eval-cpu-start* (eval-thread-cpu-seconds)))
-        (*eval-cpu-tripped* (or *eval-cpu-tripped* (list nil))))
+        (*runaway-climb* (list nil)))
     (bt2:with-lock-held (*eval-guard-lock*)
       (push self *evaluating-threads*))
     (unwind-protect (funcall thunk)
@@ -1241,9 +1154,9 @@ TIMEOUT-SECONDS."
                (loop for process in registry.processes never (eq :running process.status)))))
 
 (defun destroy-all-execs (registry)
-  "Empty the registry and reclaim every process on shutdown (which the
-image-lifetime DEFGLOBAL registry otherwise never performs across gateway
-restarts): remove every entry under
+  "Empty the registry and reclaim every process — the Registry.deinit half
+of the Zig shutdown contract, which the image-lifetime DEFGLOBAL registry
+otherwise never performs across gateway restarts: remove every entry under
 the lock, then kill/join/close outside it (EXEC-DESTROY-PROCESS joins the
 wait thread and must not hold the lock)."
   ;; Callers own the durable exit-fact ordering: collect the final updates
@@ -1407,39 +1320,27 @@ running evaluation's live preview, which the model's next look at it reads
   (let ((stream (make-instance 'eval-output-stream
                                :registry registry :process process))
         (*current-exec-process* process)
-        (*eval-cpu-start* (eval-thread-cpu-seconds))
-        (*eval-cpu-tripped* (list nil))
         (*sh-chunk* (lambda (text) (note-exec-preview process text))))
     (flet ((finish (exit-code value &optional metadata)
-             ;; Defer any late soft abort until status is :EXITED so it cannot
-             ;; unwind FINISH-BACKGROUND-EVAL outside the handler-case under
-             ;; --disable-debugger (interrupt-running checks :RUNNING after).
-             (sb-sys:without-interrupts
-               ;; what the form printed lands before its exit; a no-op once flushed
-               (ignore-errors (flush-line-output stream))
-               (finish-background-eval registry process exit-code value metadata))))
+             ;; what the form printed lands before its exit; a no-op once flushed
+             (ignore-errors (flush-line-output stream))
+             (finish-background-eval registry process exit-code value metadata)))
       (unwind-protect
           (handler-case
-              (handler-case
-                  (multiple-value-bind (value-text error-p metadata)
-                      (funcall thunk stream)
-                    (flush-line-output stream)
-                    (finish (if error-p 1 0) value-text metadata))
-                (background-eval-interrupt (interrupt)
-                  (finish 130 (background-eval-interrupt-message interrupt)))
-                ;; The last-resort net. EVAL-FORM-PRINTED already answers form
-                ;; errors as text; what lands here is the seam's own failure —
-                ;; a condition whose report re-signals when printed, or a cancel
-                ;; re-signaled with no worker unwind above it. Nothing may escape
-                ;; this thread: under --disable-debugger an unhandled condition
-                ;; in any thread quits the whole image (gateway.lisp invariant).
-                (serious-condition (c)
-                  (finish 1 (format nil "ERROR: ~a" (nlk:safe-condition-report c)))))
-            ;; A late soft abort arriving after the inner handler-case unwound but
-            ;; before FINISH entered WITHOUT-INTERRUPTS still lands here before the
-            ;; unwind-protect termination fallback runs.
+              (multiple-value-bind (value-text error-p metadata)
+                  (funcall thunk stream)
+                (flush-line-output stream)
+                (finish (if error-p 1 0) value-text metadata))
             (background-eval-interrupt (interrupt)
-              (finish 130 (background-eval-interrupt-message interrupt))))
+              (finish 130 (background-eval-interrupt-message interrupt)))
+            ;; The last-resort net. EVAL-FORM-PRINTED already answers form
+            ;; errors as text; what lands here is the seam's own failure —
+            ;; a condition whose report re-signals when printed, or a cancel
+            ;; re-signaled with no worker unwind above it. Nothing may escape
+            ;; this thread: under --disable-debugger an unhandled condition
+            ;; in any thread quits the whole image (gateway.lisp invariant).
+            (serious-condition (c)
+              (finish 1 (format nil "ERROR: ~a" (nlk:safe-condition-report c)))))
         ;; A terminated thread (EVAL-INTERRUPT :FORCE) unwinds through here
         ;; without reaching either arm above; after either, the exit is already
         ;; set and FINISH-BACKGROUND-EVAL leaves it as it is.
@@ -2128,12 +2029,12 @@ yield-and-background lifecycle."
             ;; row with the cancel's own text. Only this call's
             ;; evaluation: one handed off at an earlier yield window was
             ;; reported to the model as background and stays that way.
-            ;; SH's own waker on the cancel may have ended it first; it
-            ;; records the same stop (SH).
             (when (and ambient-turn
                        (nlk:turn-cancellation-requested-p ambient-turn)
                        (eq :running process.status))
-              (apply #'exec-stop-process process (turn-cancel-stop ambient-turn))))))))
+              (multiple-value-bind (reason operator-p) (nlk:turn-cancel-cause ambient-turn)
+                (exec-stop-process process :message "interrupted by user"
+                                           :by (if operator-p :operator :turn) :reason reason))))))))
 
 (defun ambient-session-directory (&key (turn *current-durable-turn*) present)
   "TURN's session cwd, the evaluating turn's by default; NIL outside a turn or an open store.
@@ -2215,67 +2116,6 @@ children files on Linux, through one process table elsewhere."
                        (push child next))))
                  (setf frontier next))))
     (nreverse found)))
-
-(defun proc-start-ticks (pid)
-  "PID's start time in clock ticks since boot (/proc stat field 22), or NIL:
-with the pid, what tells a process from a later one given its number."
-  #+linux
-  (when-let (text (proc-text (format nil "/proc/~d/" pid) "stat"))
-    (let ((fields (ppcre:split "\\s+" (subseq text (1+ (or (position #\) text :from-end t) -1))))))
-      (ignore-errors (parse-integer (nth 20 fields)))))
-  #-linux (progn pid nil))
-
-
-(defun signal-shell-tree (pid &key (grace 0.2))
-  "Ask the tree of PID, this image's unreaped (sh ...) child, to exit: SIGTERM
-to PID and its group, then to each descendant and its group, enumerated
-before any dies; after GRACE, SIGKILL to whatever of it is still there. The
-session wrapper (setsid) may fork, and the command then leads a session of
-its own that a signal to PID's group never reaches. PID goes first: `setsid
--w' that outlives its child reports the death on the command's output
-(`setsid: child N did not exit normally'), which the stopped call's lines
-then carried as the command's own (2026-12-16). A descendant is signalled only
-while its start time is the one enumerated, so a number freed and handed out
-again meanwhile is left alone; PID is unreaped, so its number is still its."
-  #+win32 (progn grace (kill-process-tree pid))
-  #-(or linux win32)
-  (let ((victims (proc-descendants pid)))
-    (flet ((hit (signal)
-             (ignore-errors (sb-posix:kill (- pid) signal))
-             (ignore-errors (sb-posix:kill pid signal))
-             (dolist (victim victims)
-               (ignore-errors (sb-posix:kill (- victim) signal))
-               (ignore-errors (sb-posix:kill victim signal)))))
-      (hit sb-posix:sigterm)
-      (loop with deadline = (+ (get-internal-real-time)
-                               (round (* grace internal-time-units-per-second)))
-            while (and (pid-live-p pid) (< (get-internal-real-time) deadline))
-            do (sleep 0.02))
-      (when (or (pid-live-p pid) (some #'pid-live-p victims))
-        (hit sb-posix:sigkill))))
-  #+linux
-  (let ((tree (loop for child in (proc-descendants pid)
-                    for start = (proc-start-ticks child)
-                    when start collect (cons child start))))
-    (labels ((same-p (entry) (eql (cdr entry) (proc-start-ticks (car entry))))
-             (running-p (id) (and (pid-live-p id) (not (eql #\Z (proc-state id)))))
-             (hit (signal)
-               (ignore-errors (sb-posix:kill (- pid) signal))
-               (ignore-errors (sb-posix:kill pid signal))
-               (dolist (entry tree)
-                 (when (same-p entry)
-                   (ignore-errors (sb-posix:kill (- (car entry)) signal))
-                   (ignore-errors (sb-posix:kill (car entry) signal))))))
-      (hit sb-posix:sigterm)
-      (loop with deadline = (+ (get-internal-real-time)
-                               (round (* grace internal-time-units-per-second)))
-            while (and (or (running-p pid) (some #'same-p tree))
-                       (< (get-internal-real-time) deadline))
-            do (sleep 0.02))
-      (when (or (running-p pid) (some #'same-p tree))
-        (hit sb-posix:sigkill))))
-  t)
-
 
 (defun kill-process-tree (pid)
   "SIGKILL PID's whole tree: the descendants enumerated BEFORE any of them
@@ -2390,11 +2230,7 @@ must not hand it on as its own."
                                     +session-id-variable+))
                           environment)))
 
-(defparameter *sh-default-timeout-seconds* 300
-  "Default wall-clock ceiling (seconds) for SH when :TIMEOUT is omitted.
-Pass :TIMEOUT NIL explicitly for an unbounded command.")
-
-(defun sh (command &key directory (timeout *sh-default-timeout-seconds*))
+(defun sh (command &key directory timeout)
   "Run COMMAND — a string through the shell's -c (*SHELL*: bash where the
 machine has it, else /bin/sh; Git for Windows' sh.exe on Windows), a list as argv with no shell — and answer its output: stdout and stderr merged as they arrived, with a
 final [exit N] line when the status is not 0; the status is the second
@@ -2456,8 +2292,9 @@ after N s] line."
                            :directory (or directory (ambient-session-directory :present t))
                            :environment (session-shell-environment)
                            :error-output :output)))
+      (when snippet (setf (exec-process-child-pid snippet) pid
+                          (exec-process-stalled-ticks snippet) 0))
       (let* ((timed-out nil)
-             (cancelled-by-turn nil)
              (timer (and timeout
                          (thread-timer (lambda ()
                                          (when (pid-live-p pid)
@@ -2473,31 +2310,7 @@ after N s] line."
                          (kill-process-tree pid)
                          (ignore-errors (wait-for-child pid process)))
                        (ignore-errors (close output-stream)))
-          (when snippet (setf (exec-process-child-pid snippet) pid
-                              (exec-process-stalled-ticks snippet) 0))
-          (bind (((captured cut)
-                  (let ((kill-tree (lambda () (signal-shell-tree pid)))
-                        (turn *current-durable-turn*))
-                    (nlk::call-with-cancellation-waker
-                     turn
-                     (lambda ()
-                       (setf cancelled-by-turn t)
-                       ;; In an evaluation the cancel ends it here, before
-                       ;; the cut call's cleanup can stop it, so the stop is
-                       ;; recorded here too: without it the model read a bare
-                       ;; `interrupted by user' for a stopped (sh ...) and its
-                       ;; card no stop, whenever this waker won (one stop in
-                       ;; ten on a loaded box, 2026-12-16). The record calls
-                       ;; the stop waker below, which kills the tree, or that
-                       ;; waker finds the stop on registering and kills it.
-                       (if snippet
-                           (apply #'exec-record-stop snippet (turn-cancel-stop turn))
-                           (funcall kill-tree)))
-                     (lambda ()
-                       (call-with-exec-stop-waker
-                        *current-exec-process*
-                        kill-tree
-                        (lambda () (slurp-bounded output-stream *sh-capture-limit* *sh-chunk*))))))))
+          (bind (((captured cut) (slurp-bounded output-stream *sh-capture-limit* *sh-chunk*)))
             ;; The tree goes before the wait: a child still writing into a pipe
             ;; nobody reads would block there forever, and the wait with it.
             (when (and cut (pid-live-p pid)) (kill-process-tree pid))
@@ -2513,12 +2326,6 @@ after N s] line."
             ;; The status on the evaluation, as the verdict its exit is shown
             ;; with: a surface reads the field, never the [exit N] line.
             (when snippet (setf (exec-process-shell-exit snippet) status))
-            (cond ((and snippet (exec-process-stopped snippet))
-                   (apply #'error 'background-eval-interrupt
-                          (let ((msg (getf (exec-process-stopped snippet) :message)))
-                            (and msg (list :message msg)))))
-                  (cancelled-by-turn
-                   (error 'background-eval-interrupt :message "interrupted by user")))
             (values (if (eql status 0)
                         answer
                         (format nil "~a~&[exit ~a]" answer status))
@@ -2969,8 +2776,8 @@ newline says so, since a reader that counts newlines finds one line fewer."
 ;;; --- look: an image file, shown at the next round ------------------------
 ;;; The model has no eyes of its own on the filesystem: an image it wants to
 ;;; see must ride a provider round as an image part, and the one shape every
-;;; lane carries is a user message of image parts (whereas codex's
-;;; view_image puts the same bytes inside
+;;; lane carries is a user message of image parts (the Zig kernel's
+;;; injectToolGeneratedImages; codex's view_image puts the same bytes inside
 ;;; the function_call_output, which only the Responses wire can hold). The
 ;;; verb stages the file on the live turn under its own call id (turn.lisp
 ;;; *TURN-IMAGES*), the engine places it behind this round's tool results
@@ -3248,20 +3055,20 @@ nothing, which is no fence's to repeat."
                               (encode-json-object arguments)
                               (format nil "~s" arguments))))))))
 
-;;; --- band surface plan ---------------------------------------------------
+;;; --- band surface plan (src/tui/render_plan.zig background cluster) ---------
 ;;; Pure material for the status-bar band renderer (tui/paint.lisp) and its tests:
 ;;; budget, newest-first ordering with the overflow collapse, and the
 ;;; frozen-head/marker/live-tail output window.
 ;;; All display-line semantics reuse the preview counters the reducer keeps.
 
 (defconstant +background-max-output-lines+ 5
-  "Maximum output lines shown in a background-process band row.")
+  "render_plan.zig max_background_process_output_lines.")
 
 ;;; The glyph is an activity odometer (a stalled process visibly freezes), not
 ;;; a wall-clock spinner: the index is ACTIVITY-EVENTS mod 8.
 (defparameter +background-odometer-frames+
   #("⠁" "⠂" "⠄" "⡀" "⢀" "⠠" "⠐" "⠈")
-  "Activity odometer frames for running background processes.")
+  "render_plan.zig activity odometer frames, verbatim order.")
 
 (defun background-odometer-mark (activity-events)
   (aref +background-odometer-frames+ (mod (max 0 activity-events) 8)))
@@ -3272,14 +3079,14 @@ still open."
   (+ (bg-band-row-output-seen-lines row) (if (bg-band-row-output-line-dirty row) 1 0)))
 
 (defun background-output-window (row spare &optional (cap +background-max-output-lines+))
-  "The output window shape for ROW at SPARE rows, its tail at most CAP lines,
-or NIL without output."
+  "The output window shape for ROW at SPARE rows, its tail at most CAP lines
+(render_plan.zig backgroundOutputWindow), or NIL without output."
   ;; => plist
   ;;   (:head LINES :omitted N :tail LINES :collapse-p BOOL)
   ;; COLLAPSE-P marks the spare==1 shape: the omission collapses into the single
   ;; tail row's gutter as ⋮, uncounted.
   (let* ((total (bg-row-written-lines row))
-         ;; display lines are the non-empty ones
+         ;; display lines are the non-empty ones (model/background.zig display-line counting)
          (kept (remove "" (nlk:lines (octets-to-text (bg-band-row-output-tail row))) :test #'equal))
          ;; a tail that dropped earlier output was cut by bytes, partway into
          ;; its first line: the exec view reads every kept line (KEPT-TAIL-TEXT)
@@ -3309,7 +3116,7 @@ or NIL without output."
 up to 400 lines of tail -- what the exec view and an open band exec show."
   (background-output-window row 403 400))
 
-;;; --- tool-result display projection --------------------------------------
+;;; --- tool-result display projection (protocol/background_exec.zig) ----------
 
 (defun shell-result-display-text (text &aux (parsed (ignore-errors (nlk:decode-json (or text "")))))
   "parseOutputEnvelope: the display body for a run/write_stdin result —

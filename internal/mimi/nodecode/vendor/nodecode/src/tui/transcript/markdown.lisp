@@ -1,10 +1,10 @@
-;;;; markdown.lisp --- markdown classification and rendering. Evolved package.
+;;;; markdown.lisp --- markdown classification: the Zig render_plan.zig subset. Evolved package.
 ;;;;
 ;;;; SPDX-License-Identifier: MIT
 
 (in-package #:nodecode.evolved)
 
-;;; --- markdown classification ----------------------------------------------
+;;; --- markdown classification (Zig render_plan.zig subset) ------------------
 ;;; Fences, headings, thematic breaks, list markers, blockquotes, and the
 ;;; inline pass (code/strong/emphasis/strike). A list's marker bytes stay in
 ;;; the text, in the keyword tone; the other blocks draw what their markers
@@ -42,7 +42,7 @@ indent), else NIL."
   "Character end of a list-marker prefix (≤8 space indent, bullet or 1-9
 digits + ./) + space, optional task box), else NIL. Becomes the hang indent.
 Second value: whether the item is a task, :done for `[x]' and :open for `[ ]'."
-  ;; ASCII digits, per CommonMark ordered list markers.
+  ;; ASCII digits, as the Zig renderer and CommonMark read an ordered marker.
   (multiple-value-bind (start end boxes) (ppcre:scan "^ {0,8}(?:[-*+]|\\d{1,9}[.)]) (\\[[ xX]\\] )?" line)
     (and start (values end (let ((box (aref boxes 0)))
                              (and box (if (char= #\Space (char line (1+ box))) :open :done)))))))
@@ -147,7 +147,7 @@ file the run names, when it names one (PATH-TARGET-URI)."
 ***both***, ~~strike~~, backslash escapes, [text](url) links, bare http(s)
 URLs, paths and strict <span style=\"color:#RRGGBB\"> regions."
   ;; Markers hide; code and strong take their palette tones; emphasis is
-  ;; italic only, and _ never toggles intra-word. A link paints in the
+  ;; italic only, and _ never toggles intra-word (Zig). A link paints in the
   ;; link tone, underlined, and carries its target (MSPAN-LINK) for the OSC-8
   ;; wrap and the click that opens it; a path carries the same target and no
   ;; styling of its own, since a page is a place to go and a path is just the
@@ -301,7 +301,8 @@ URLs, paths and strict <span style=\"color:#RRGGBB\"> regions."
 (defun token-spans (tokens)
   "Styled spans for syntax TOKENS."
   ;; Plain runs carry no span, so they paint in the line's base style; a
-  ;; dimmed base dims the token colors through the span pipeline.
+  ;; dimmed base dims the token colors through the span pipeline exactly as
+  ;; the Zig dimColor pass does.
   (loop for token in tokens
         for tone = (token-tone token.kind)
         when tone
@@ -347,7 +348,8 @@ escape's backslash dropped (GFM, which drops it inside code too)."
     (cons text spans)))
 
 (defparameter *min-table-key-value-width* 8
-  "Minimum value-column budget for transposed key/value table records.")
+  "Minimum value-column budget for transposed key/value table records (Zig
+min_table_key_value_width).")
 
 (defun table-column-widths (all-rows &optional columns)
   "The display width of each markdown table column over ALL-ROWS."
@@ -360,8 +362,8 @@ escape's backslash dropped (GFM, which drops it inside code too)."
 (defun pack-lines (items width &optional (joiner " ") &aux (lines '()) (current nil))
   "ITEMS joined by JOINER into lines of at most WIDTH display columns,
 greedily and in order; an item wider than WIDTH stands alone on its line."
-  ;; Used for transposed table key/value rows and the home screen's cell
-  ;; lane: NIL for no items.
+  ;; The Zig emitMarkdownTableKeyValueRow tokenize-and-fill, and the home
+  ;; screen's cell lane: NIL for no items.
   (dolist (item items)
     (let ((candidate (and current (concatenate 'string current joiner item))))
       (if (and candidate (> (text-display-width candidate) width))
@@ -411,8 +413,8 @@ at the end, else :LEFT (GFM, md.js's ALIGNMENTS)."
   "An aligned markdown table: padded columns behind │ separators, the
 header bold on a heading's band, each column standing left, right or
 centred as SEPARATOR-LINE says."
-  ;; When CONTENT-WIDTH is supplied and the padded grid overflows it,
-  ;; the table transposes to key/value
+  ;; When CONTENT-WIDTH is supplied and the padded grid overflows it (the Zig
+  ;; markdownTableColumnsForBlock gate), the table transposes to key/value
   ;; records instead.
   ;; A cell is (TEXT . SPANS) (TABLE-CELL); ALL is every row's texts.
   ;; Without this, the alignment row's colons would be read as nothing, so a
@@ -426,7 +428,7 @@ centred as SEPARATOR-LINE says."
                        (let ((widths (table-column-widths all)))
                          (<= (+ 1 (reduce #'+ widths) (* 3 (length widths)))
                              content-width)))))
-        ;; Key/value records, a dim rule
+        ;; Key/value records (Zig emitMarkdownTableKeyValueRow), a dim rule
         ;; between; their values are the cells' texts, unstyled.
         (let* ((label-width (loop for label in (first all) maximize (text-display-width label)))
                (value-indent (min (+ label-width 3)
@@ -506,7 +508,8 @@ width as a second value, NIL when LINE opens on no strong run."
                   finally (return (and (plusp width) width))))))
 
 (defun markdown-llines (text &key shadow width arriving)
-  "Classify TEXT's logical lines for assistant and reasoning bodies."
+  "Classify TEXT's logical lines as the Zig transcript does for assistant and
+reasoning bodies."
   ;; Every body word-wraps — a word the row cannot hold moves
   ;; whole to the next row — a fence skips the inline pass and carries
   ;; syntax-token spans for the fence's language. Pipe tables
@@ -531,8 +534,8 @@ width as a second value, NIL when LINE opens on no strong run."
          (result '())
          (cp-line nil)
          (cp-tail nil)
-         ;; The prose body width (the frame minus the 3-column prose indent and
-         ;; the right padding column).
+         ;; The prose body width (Zig transcriptBodyWidthForLine: the frame minus
+         ;; the 3-column prose indent and the right padding column).
          (content-width (and width (max 1 (- width (nth-value 2 (body-gutter :prose))
                                               *transcript-right-padding*)))))
    (flet ((emit (&rest lline-args)

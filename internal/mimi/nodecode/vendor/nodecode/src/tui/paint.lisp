@@ -21,41 +21,11 @@ verb and its mark read the stamp, (VERB KIND NOW)."
   (show-status model (format nil "Switched to ~:(~a~) viewport" next))
   next)
 
-(defun tool-detail-key (model)
-  "The first viewport chord in MODEL's keymap, or NIL when unbound."
-  (when-let (chord (first (gethash :toggle-viewport (chat-model-keymap model))))
-    (string-downcase (key-chord-label chord))))
-
 (defun tool-detail-hint (model)
-  "The verb hover keeps the viewport shortcut after the bar retires it."
-  (when-let (key (tool-detail-key model))
-    (format nil "~a viewport" key)))
-
-(defun note-viewport-hint (model &key turn used)
-  "Offer the shortcut on the profile's first three live tool turns, or
-retire it as soon as the operator uses the chord."
-  ;; Remember turn ids, not calls: reattaching to a turn costs no second
-  ;; hint. Append so another shell cannot overwrite a dismissal.
-  (let ((last (chat-model-viewport-hint-turn model)))
-    (when (and (not (eq last :done))
-               (or used (and turn (not (equal last turn)) (tool-detail-key model))))
-      (let* ((path (home "viewport-hint"))
-             (seen (remove-duplicates (read-json-lines path :test #'stringp) :test #'equal)))
-        (setf (chat-model-viewport-hint-turn model)
-              (cond ((member "used" seen :test #'equal) :done)
-                    (used (ignore-errors (append-json-line path "used")) :done)
-                    ((member turn seen :test #'equal) turn)
-                    ((>= (length seen) 3) :done)
-                    (t (or (ignore-errors (append-json-line path turn)) :done))))))))
-
-(defun viewport-hint-segs (model)
-  "One optional shortcut after Esc, for the live turn that earned it."
-  (let ((turn (chat-model-viewport-hint-turn model)))
-    (when (and (stringp turn) (equal turn (gateway-model-active-turn-id model)))
-      (when-let (key (tool-detail-key model))
-        (list (seg "  ") (seg (format nil " ~a " key) :key-chip)
-              (seg (if (eq :developer (chat-model-tool-detail model))
-                       " less detail" " more detail") :muted))))))
+  "The live bar's viewport control — `ctrl+o viewport' — under the
+chord MODEL's keymap binds, or NIL when it is unbound."
+  (when-let (chord (first (gethash :toggle-viewport (chat-model-keymap model))))
+    (format nil "~(~a~) viewport" (key-chord-label chord))))
 
 (defun slash-details-op (model args)
   "The /details op: set Developer/Standard viewport mode, or report it."
@@ -71,8 +41,8 @@ retire it as soon as the operator uses the chord."
                                    (text (and usage (usage-meter-text usage))))
   "The token-meter segment for the turn in the bar — its rounds so far,
 summed — or NIL when no tokens exist."
-  ;; The running bar's live meter, and the only lane a turn's own counts sit
-  ;; in: the resting divider
+  ;; The running bar's live meter (the Zig appendTranscriptStatusTokenMeter
+  ;; shape), and the only lane a turn's own counts sit in: the resting divider
   ;; names the lane, the outcome and the clock instead of repeating them, and
   ;; the header's right lane carries the session's total, with room to spell
   ;; its long-form notes.
@@ -106,7 +76,7 @@ summed — or NIL when no tokens exist."
                                100
                                (min 999 (floor (* used 100) window))))))
         (append (and meter (list meter))
-                (when (and percent (>= percent 75)) ; ctx warn 75%, danger 90%
+                (when (and percent (>= percent 75)) ; Zig ctx warn 75, danger 90
                   (let ((danger (>= percent 90)))
                     (list (seg " · ")
                           (seg (format nil "ctx ~d%" percent) (if danger :danger :muted) :dim (not danger))))))))))
@@ -120,7 +90,8 @@ summed — or NIL when no tokens exist."
        t))
 
 (defun status-identity-label (provider model-id)
-  "The status bar's provider/model label: both absent contributes nothing
+  "The status bar's provider/model label (Zig
+appendTranscriptStatusPlanModelLabel): both absent contributes nothing
 rather than the literal word \"unknown\"; a provider that is empty,
 \"unknown\", already spelled inside a slashed model id, or leading the model
 id (MODEL-NAMES-PROVIDER-P) collapses to the model alone; otherwise
@@ -209,7 +180,7 @@ STARTED), this VALUE included: the rows under the bar, :UNDER."
   (setf (getf (cdr marks) key) (max value (getf (cdr marks) key 0))))
 
 (defun live-status-line (model width)
-  "The live turn bar: spinner
+  "The live turn bar (Zig transcriptStatusSummaryForKind .started): spinner
 mark, the verb -- a tool's own, `evaluating', its line saying what the call does --, the elapsed clock, how long a quiet stream has waited, the
 live token meter, the context-pressure clause, then esc on a filled cap: the
 key that stops the turn, on the line it stops. The turn is the shown
@@ -221,8 +192,8 @@ attaching to it would paint it."
   (labels ((mark-and-verb (elapsed-ms activity activity-ms tool-activity-p)
              ;; The mark is the verb's own (*STATUS-MARKS*): a stream quiet
              ;; past the threshold — or one that never spoke — reads
-             ;; "waiting" under the sway (stale activity threshold), and every
-             ;; verb the bar
+             ;; "waiting" under the sway (the Zig
+             ;; transcriptStatusActivityStale rule), and every verb the bar
              ;; names wears its kind's mark beside it. A tool in flight
              ;; names itself regardless of stream freshness — tools stream
              ;; nothing while they work, and that silence is exactly when
@@ -269,15 +240,14 @@ attaching to it would paint it."
                                 (list (and status (or (= status 429) (>= status 500))
                                            (list (seg " · " :muted)
                                                  (hover-seg model "/models to switch" (cons :command "models"))))))))))
-           (bar-keys (segs)
-             ;; Whole shortcuts only: the bar's words outrank Esc, and Esc
-             ;; outranks the temporary viewport hint.
-             (let* ((stop (list (seg "   ") (seg " esc " :key-chip) (seg " stop" :muted)))
-                    (room (- width (segs-display-width segs) (segs-display-width stop))))
-               (if (minusp room)
-                   segs
-                   (let ((hint (viewport-hint-segs model)))
-                     (append segs stop (and hint (<= (segs-display-width hint) room) hint))))))
+           (stop-key (segs)
+             ;; Esc, the fixed stop key, as a filled cap three columns after
+             ;; the bar's own words. Whole or not at all: a bar too narrow
+             ;; for it keeps its own words.
+             (let ((key (list (seg "   ") (seg " esc " :key-chip) (seg " stop" :muted))))
+               (if (<= (+ (segs-display-width segs) (segs-display-width key)) width)
+                   (append segs key)
+                   segs)))
            (bar-row (segs)
              ;; Attach ranges to the final string, after clipping/narrowing.
              (let ((painted (clip-segs segs width :mark "…")))
@@ -323,7 +293,7 @@ attaching to it would paint it."
                  ;; Esc stops the turn only while no dialog holds the keys:
                  ;; under one it closes the dialog, and a previewed turn is
                  ;; never this shell's to stop from there.
-                 (funcall (if (or stopping (chat-model-dialog model)) #'identity #'bar-keys)
+                 (funcall (if (or stopping (chat-model-dialog model)) #'identity #'stop-key)
                           (if retry
                               (retry-segs retry verb-seg elapsed-ms elapsed (live-usage-meter-segs model))
                               (bar-segs mark :foreground "" :foreground
@@ -332,10 +302,11 @@ attaching to it would paint it."
                                         (live-usage-meter-segs model))))))))))))
 
 ;;; --- the background-process band ---------------------------------------------
-;;; The status-block band: one line per running or preparing shell, newest
-;;; first, budgeted by BACKGROUND-BAND-BUDGET, with the counted overflow row
-;;; and the frozen-head/marker/live-tail output window.
-;;; Geometry: lead = 4 spaces, the odometer mark at column 4
+;;; The status-block band (src/tui/render_plan.zig collectBackgroundProcessLines
+;;; + transcript.zig band rows + band_layout.zig): one line per running or
+;;; preparing shell, newest first, budgeted by BACKGROUND-BAND-BUDGET, with the
+;;; counted overflow row and the frozen-head/marker/live-tail output window.
+;;; Geometry (band_layout.zig): lead = 4 spaces, the odometer mark at column 4
 ;;; (0-based), body text at column 6; the output hangs under the command,
 ;;; EXEC-OUTPUT-ROWS: the ⌎ hook and the omission's ⋮ on column 6, its lines
 ;;; two in. Overflow "… ".
@@ -357,7 +328,7 @@ attaching to it would paint it."
 (defun background-band-mark (row now)
   "The mark a band row's lead carries at NOW (internal time, as every chrome
 clock is)."
-  ;; An activity odometer - it steps when the process speaks - which
+  ;; Zig's is an activity odometer — it steps when the process speaks — which
   ;; is the honest answer for a row that is still being described, and a
   ;; frozen dot for a command that has said nothing for ten minutes, which is
   ;; exactly the row an operator watches to know the work out of flight is
@@ -450,7 +421,7 @@ when EXPANDABLE. => (values PAINTED-LIST PLAIN-LIST), NIL before any output."
         (bg (canvas-fill-bg))
         (painted '()) (plains '()) (first-p t))
     (flet ((emit (gutter text)
-             ;; The gutter undimmed muted, the body dim.
+             ;; The gutter undimmed muted -- the zig marker_style -- the body dim.
              (multiple-value-bind (line plain)
                  (chrome-row (make-string (if gutter column (+ column 2)) :initial-element #\Space)
                              (append (and gutter (list (seg gutter :muted)))
@@ -492,10 +463,8 @@ its expandable output. No viewport budget may omit a pending call."
                                               (chrome-row "      " segs bg width))))
       (multiple-value-bind (rows row-plains) (exec-output-rows row width 6 :open open)
         (mapc #'add rows row-plains))
-      (values (nreverse painted) (nreverse plains) (nreverse refs)))))
-
-;;; --- queued steer prompts -----------------------------------------------------
-;;; A queued follow-up prompt is
+      (values (nreverse painted) (nreverse plains) (nreverse refs)))));;; --- queued steer prompts -----------------------------------------------------
+;;; render_plan.zig collectPendingSteerLines: a queued follow-up prompt is
 ;;; queue state, rendered inside the status block — under the live turn bar
 ;;; and the background band, never above them as a transcript row. Live-only
 ;;; chrome: promotion (the same prompt's disposition-"started" fact) clears
@@ -586,7 +555,7 @@ clause."
             (loop for row in rows
                   for all = (or (split-lines (trim-block-text row.text))
                                 (list ""))
-                  ;; Five lines a prompt at most.
+                  ;; Five lines a prompt at most (Zig max_pending_steer_prompt_lines).
                   for shown = (subseq all 0 (min (length all) 5))
                   for omitted = (- (length all) (length shown))
                   nconc (loop for line in shown
@@ -621,7 +590,7 @@ clause."
       (llines-rows llines width))))
 
 ;;; --- the home / logo screen -------------------------------------------------
-;;; Landing surface: an empty idle shell
+;;; The Zig landing surface (screens.zig + home.zig): an empty idle shell
 ;;; shows the logo and the tip line in the transcript
 ;;; band, and the composer stays the caret alone (a failed sync aside).
 ;;; It vanishes the moment any row, notice, turn, dialog, or submit exists —

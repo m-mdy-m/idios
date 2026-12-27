@@ -164,26 +164,24 @@ A notification socket alone is not an armed watchdog (Type=notify can have none)
 (defun answer-line (&rest texts)
   "The first non-blank line of the first of TEXTS that has one, or NIL:
 what a refusal quotes of a program's answer."
-  (loop for text in texts thereis
-        (loop for line in (lines text) for answer = (trimmed line)
-              when (plusp (length answer)) return answer)))
-
-(defun manager-argv (arguments)
-  (append (ecase *service-manager* (:systemd '("systemctl" "--user")) (:launchd '("launchctl")))
-          arguments))
+  (loop for text in texts
+        thereis (find-if #'plusp (mapcar #'trimmed (lines text)) :key #'length)))
 
 (defun manager-run (&rest arguments)
-  "Run ARGUMENTS under the service manager. => OUTPUT, ERRORS, STATUS, ARGV."
-  (bind ((argv (manager-argv arguments)) ((out err status) (funcall *unit-runner* argv)))
+  "The service manager's own command with ARGUMENTS — systemctl --user, or
+launchctl: (values OUTPUT ERROR-OUTPUT STATUS ARGV)."
+  (bind ((argv (append (ecase *service-manager*
+                         (:systemd (list "systemctl" "--user"))
+                         (:launchd (list "launchctl")))
+                       arguments)) ((out err status) (apply #'unit-run argv)))
     (values out err status argv)))
 
-(defun manager-refusal (argv err out)
-  (gateway-fail "~{~a~^ ~} failed~@[: ~a~]" argv (answer-line err out)))
-
 (defun manager-or-fail (&rest arguments)
-  "The manager's output, or a GATEWAY-ERROR quoting its answer."
+  "The service manager's own command — systemctl --user, or launchctl — with
+ARGUMENTS, or a GATEWAY-ERROR quoting its answer. => the output."
   (multiple-value-bind (out err status argv) (apply #'manager-run arguments)
-    (unless (eql status 0) (manager-refusal argv err out))
+    (unless (eql status 0)
+      (gateway-fail "~{~a~^ ~} failed~@[: ~a~]" argv (answer-line err out)))
     out))
 
 (defun platform-reason ()
@@ -214,16 +212,12 @@ what a refusal quotes of a program's answer."
   "Whether launchd holds the agent LABEL in this account's domain now."
   (eql 0 (nth-value 2 (manager-run "print" (launchd-target label)))))
 
-(defparameter *gateway-stop-seconds* 15
-  "How long a restart or an off gives an organism it stops to let the store go
-before killing it.")
-
-(defun boot-out-agent (label &key (seconds 10))
-  "Boot the agent LABEL out, then wait, SECONDS at most, for launchd to
+(defun boot-out-agent (label)
+  "Boot the agent LABEL out, then wait, ten seconds at most, for launchd to
 let go of it: the unload is not instant, and a bootstrap that lands during it
 is refused."
   (manager-run "bootout" (launchd-target label))
-  (wait-until (lambda () (not (agent-loaded-p label))) (deadline-after seconds) 0.2))
+  (wait-until (lambda () (not (agent-loaded-p label))) (deadline-after 10) 0.2))
 
 ;;; macOS remembers a protected folder (Desktop, Documents, Downloads) granted
 ;;; to an agent against the file launchd started, its path and its code hash.
@@ -327,19 +321,18 @@ folder."
   (account-named-home-p (uiop:ensure-directory-pathname home)))
 
 (defun gateway-unit-name (&optional (home *home*) (manager *service-manager*))
-  "HOME's gateway label, with .service under systemd."
-  (unit-name (gateway-label home) manager))
-
-(defun unit-name (label manager)
-  (concatenate 'string label (if (eq manager :systemd) ".service" "")))
+  "The unit HOME's gateway runs as under MANAGER: the label with systemd's
+.service — nodecode-gateway.service, nodecode-gateway-NAME.service — or the
+label itself, which is how launchd names an agent."
+  (concatenate 'string (gateway-label home) (if (eq manager :systemd) ".service" "")))
 
 (defun gateway-unit-path (&optional (home *home*))
-  "HOME's .service or .plist, or NIL where there is no unit folder."
-  (and *unit-directory* (unit-file-path (gateway-label home))))
-
-(defun gateway-unit-location (home &aux (label (gateway-label home)))
-  "The manager name and file for one lookup of HOME's label."
-  (values (unit-name label *service-manager*) (and *unit-directory* (unit-file-path label))))
+  "Where HOME's unit file lives, or NIL where there is no unit folder: the
+unit's own name under systemd's folder, <label>.plist under launchd's."
+  (and *unit-directory*
+       (merge-pathnames (concatenate 'string (gateway-unit-name home)
+                                     (if (eq *service-manager* :launchd) ".plist" ""))
+                        *unit-directory*)))
 
 (defun gateway-log-path (&optional (home *home*))
   "Where HOME's gateway writes under launchd, which keeps no journal:
@@ -357,26 +350,22 @@ and stderr both. NIL with no unit folder."
 two lines: `# nodecode gateway: <home>' opens a systemd unit, and `<!--
 nodecode gateway: <home> -->' follows a plist's XML declaration.")
 
-(defun unit-file-text (path)
-  (and path (ignore-errors (uiop:read-file-string path))))
-
-(defun unit-marker (rows)
-  "The marker's text, including an empty marker, in the first two lines."
-  (loop for line in rows repeat 2 for at = (search +unit-marker+ line)
-        when at return (subseq line (+ at (length +unit-marker+)))))
-
 (defun unit-file-owner (path)
-  "Whether PATH is one of our files, someone else's, or absent."
+  "Who wrote the unit file at PATH: :OURS when it opens with +UNIT-MARKER+
+(within two lines), :FOREIGN when anything else is there, NIL when nothing is."
   (when (and path (probe-file path))
-    (if (unit-marker (lines (unit-file-text path))) :ours :foreign)))
-
-(defparameter +unit-xml-entities+ '((#\& . "&amp;") (#\< . "&lt;") (#\> . "&gt;") (#\" . "&quot;")))
+    (loop for line in (lines (ignore-errors (uiop:read-file-string path))) repeat 2
+          when (search +unit-marker+ line) return :ours
+          finally (return :foreign))))
 
 (defun xml-escaped (text)
-  "TEXT as XML character data."
+  "TEXT as XML character data: the four characters a plist cannot carry
+bare replaced by their references."
   (ppcre:regex-replace-all "[&<>\"]" text
-                          (lambda (match) (cdr (assoc (char match 0) +unit-xml-entities+)))
-                          :simple-calls t))
+                           (lambda (match)
+                             (ecase (char match 0)
+                               (#\& "&amp;") (#\< "&lt;") (#\> "&gt;") (#\" "&quot;")))
+                           :simple-calls t))
 
 (defun unit-quoted (text &key exec)
   "TEXT as one double-quoted word of a unit file: backslashes and quotes
@@ -400,9 +389,10 @@ doubled too: ExecStart= expands variables, Environment= does not."
 
 (defun unit-file-path (label)
   "Where a unit called LABEL lives in the unit folder."
-  (merge-pathnames (if (eq *service-manager* :launchd)
-                       (concatenate 'string label ".plist")
-                       (unit-name label *service-manager*))
+  (merge-pathnames (concatenate 'string label (case *service-manager*
+                                                (:systemd ".service")
+                                                (:launchd ".plist")
+                                                (t "")))
                    *unit-directory*))
 
 (defun true-home-name (folder)
@@ -427,22 +417,31 @@ when it exists, else as written."
 
 (defun xml-unescaped (text)
   "TEXT with the references XML-ESCAPED writes read back."
-  (ppcre:regex-replace-all "&(?:amp|lt|gt|quot);" text
-                          (lambda (match) (string (car (rassoc match +unit-xml-entities+ :test #'string=))))
-                          :simple-calls t))
+  (ppcre:regex-replace-all "&(amp|lt|gt|quot);" text
+                           (lambda (match name)
+                             (declare (ignore match))
+                             (cdr (assoc name '(("amp" . "&") ("lt" . "<") ("gt" . ">") ("quot" . "\""))
+                                         :test #'string=)))
+                           :simple-calls t))
 
-(defun unit-file-home (path &aux (text (unit-file-text path)) (rows (lines text)))
-  "The home the gateway unit file serves, by true name: NODECODE_HOME in the
-unit or agent's environment, else its marker."
-  (let ((named (or (loop for line in rows
+(defun unit-file-home (path &aux (text (and path (ignore-errors (uiop:read-file-string path)))))
+  "The home the gateway unit file at PATH serves, by true name: its
+NODECODE_HOME, a systemd Environment= line or a plist's EnvironmentVariables
+entry, else the folder its marker names. NIL when it names none."
+  (let ((named
+          (and text
+               (or (loop for line in (lines text)
                          for word = (and (uiop:string-prefix-p "Environment=" line)
                                          (unit-unquoted (string-trim " " (subseq line 12))))
-                         when (and word (uiop:string-prefix-p "NODECODE_HOME=" word)) return (subseq word 14))
-                   (and text (ppcre:register-groups-bind (value)
-                                 ("<key>NODECODE_HOME</key>\\s*<string>([^<]*)</string>" text)
-                               (xml-unescaped value)))
-                   (when-let (marker (unit-marker rows))
-                     (string-trim " " (ppcre:regex-replace "\\s*-->\\s*$" marker ""))))))
+                         when (and word (uiop:string-prefix-p "NODECODE_HOME=" word))
+                           return (subseq word 14))
+                   (ppcre:register-groups-bind (value)
+                       ("<key>NODECODE_HOME</key>\\s*<string>([^<]*)</string>" text)
+                     (xml-unescaped value))
+                   (loop for line in (lines text) repeat 2
+                         for at = (search +unit-marker+ line)
+                         when at
+                           return (string-trim " " (ppcre:regex-replace "\\s*-->\\s*$" (subseq line (+ at (length +unit-marker+))) "")))))))
     (and (plusp (length named)) (true-home-name named))))
 
 (defun gateway-unit-files ()
@@ -468,18 +467,17 @@ none serves HOME, else the name of the unit nodecode wrote that does."
              (pathname-name serving)))
       own))
 
-(defun gateway-store-owner (home)
-  "The live store owner's pid and port, when there is one."
-  (bind (((verdict pid port) (store-death-verdict (home-store-path home))))
-    (when (eq verdict :live) (values pid port))))
-
 (defun unit-serves-store-p (path home)
-  "Whether the systemd unit at PATH owns HOME's store now."
-  (when (eq *service-manager* :systemd)
-    (when-let (owner (ignore-errors (gateway-store-owner home)))
-      (bind (((out _ status) (ignore-errors (manager-run "show" (file-namestring path) "--property=MainPID")))
-             (at (and (eql status 0) (stringp out) (search "MainPID=" out))))
-        (and at (eql owner (parse-integer out :start (+ at 8) :junk-allowed t)))))))
+  "Whether the systemd unit at PATH runs the process that owns HOME's store
+now. NIL where the service manager cannot say."
+  (and (eq *service-manager* :systemd)
+       (multiple-value-bind (verdict owner) (ignore-errors (store-death-verdict (home-store-path home)))
+         (and (eq verdict :live) owner
+              (multiple-value-bind (out err status)
+                  (ignore-errors (manager-run "show" (file-namestring path) "--property=MainPID"))
+                (declare (ignore err))
+                (let ((at (and (eql status 0) (stringp out) (search "MainPID=" out))))
+                  (and at (eql owner (parse-integer out :start (+ at 8) :junk-allowed t)))))))))
 
 (defun gateway-unit-duplicates ()
   "Every home two or more gateway units nodecode wrote serve: a list (HOME
@@ -490,11 +488,10 @@ home by (GATEWAY-OWN-LABEL), else the first -- and EXTRA the rest."
   (let ((by-home (make-hash-table :test #'equal)))
     (dolist (path (gateway-unit-files))
       (when-let (home (unit-file-home path))
-        (push path (gethash home by-home))))
+        (setf (gethash home by-home) (append (gethash home by-home) (list path)))))
     (sort (loop for home being the hash-keys of by-home using (hash-value paths)
                 when (rest paths)
-                  collect (let* ((paths (nreverse paths))
-                                 (name (file-namestring (unit-file-path (gateway-own-label (pathname home)))))
+                  collect (let* ((name (file-namestring (unit-file-path (gateway-own-label (pathname home)))))
                                  (kept (or (find-if (lambda (path) (unit-serves-store-p path home)) paths)
                                            (find name paths :key #'file-namestring :test #'string=)
                                            (first paths))))
@@ -509,15 +506,16 @@ home by (GATEWAY-OWN-LABEL), else the first -- and EXTRA the rest."
               (format nil "systemctl --user disable --now ~a.service" label))
           (uiop:escape-sh-token (uiop:native-namestring path))))
 
-(defun unit-working-directory (path)
+(defun unit-working-directory (path &aux (text (and path (ignore-errors (uiop:read-file-string path)))))
   "The folder the systemd gateway unit file at PATH runs in, its
 WorkingDirectory= line as GATEWAY-UNIT-TEXT wrote it, or NIL when it names
 none."
   ;; A LaunchAgent always runs in the account's home folder.
-  (let ((named (loop for line in (lines (unit-file-text path))
-                     when (uiop:string-prefix-p "WorkingDirectory=" line)
-                       return (ppcre:regex-replace-all
-                               "%%" (string-left-trim "-" (string-trim " " (subseq line 17))) "%"))))
+  (let ((named (and text
+                    (loop for line in (lines text)
+                          when (uiop:string-prefix-p "WorkingDirectory=" line)
+                            return (ppcre:regex-replace-all
+                                    "%%" (string-left-trim "-" (string-trim " " (subseq line 17))) "%")))))
     (and (plusp (length named)) named)))
 
 (defun gateway-working-directory (state &aux (kept (and (eq (gateway-state-installed state) :ours)
@@ -633,10 +631,8 @@ read in one pass by GATEWAY-STATE."
   ;; login. ACTIVE and SUB are systemd's ActiveState and SubState ("active"
   ;; "running", "activating" "auto-restart", "failed" ...), RESULT its last
   ;; Result unless that was success, MAIN-PID the unit's process. OWNER-PID
-  ;; and OWNER-PORT name the store's live owner: the gateway itself, an older
-  ;; orphaned gateway, or the shell it waits on; OWNER-GATEWAY is true when an
-  ;; owner other than MAIN-PID is a gateway process (`nodecode gateway run').
-  ;; LINGER: T when systemd keeps this account's units
+  ;; and OWNER-PORT name the store's live owner: the gateway itself, or the
+  ;; shell it waits on. LINGER: T when systemd keeps this account's units
   ;; running with no session open, NIL when it does not, :UNKNOWN. OFF: the
   ;; operator turned it off, and no cell turns it back on. CGROUP: the
   ;; running unit's control group under systemd, every process its stop ends.
@@ -652,7 +648,6 @@ read in one pass by GATEWAY-STATE."
   (main-pid nil)
   (owner-pid nil)
   (owner-port nil)
-  (owner-gateway nil)
   (linger :unknown)
   (off nil)
   (cgroup nil))
@@ -682,63 +677,81 @@ open — its units start at boot and outlive a logout — NIL when it does not,
 operator's own `gateway on' turns it back on."
   (and (probe-file (gateway-off-path home)) t))
 
-(defun unit-status (unit)
-  (ecase *service-manager*
-    (:systemd (manager-run "show" unit
-                          "--property=LoadState,ActiveState,SubState,UnitFileState,Result,MainPID,ControlGroup"))
-    (:launchd (manager-run "print" (launchd-target unit)))))
-
-(defun unit-status-refusal (out err status argv)
-  (cond ((eq status :missing)
-         (format nil "~a is not installed, and the background gateway runs under ~(~a~)"
-                 (first argv) *service-manager*))
-        ((eq *service-manager* :systemd)
-         (cond ((not (eql status 0))
-                (format nil "systemd has no user manager to talk to here~@[ (~a)~] — ~
-                             `sudo loginctl enable-linger ~a' starts one" (answer-line err out) (account-name)))
-               ((not (find #\= out))
-                (format nil "`~{~a~^ ~}' printed nothing readable — `nodecode serve' in a ~
-                             terminal you keep open runs the organism headless"
-                        (subseq argv 0 (min 4 (length argv)))))))))
-
-(defun unit-status-values (out status &aux (lines (lines (and (eql status 0) out))))
-  "ENABLED, ACTIVE, SUB, RESULT, PID and CGROUP from the native answer.
-Launchd's PID is the launcher; its child is the organism."
-  (flet ((field (name)
-           (loop for line in lines for equals = (position #\= line)
-                 when (and equals (string= name (string-trim '(#\Space #\Tab) (subseq line 0 equals))))
-                   return (string-trim '(#\Space #\Tab #\Return) (subseq line (1+ equals))))))
-    (if (eq *service-manager* :systemd)
-        (let ((result (field "Result")) (group (field "ControlGroup")))
-          (values (equal (field "UnitFileState") "enabled") (field "ActiveState") (field "SubState")
-                  (unless (member result '("" "success") :test #'equal) result)
-                  (field "MainPID") (and (plusp (length group)) group)))
-        (let* ((word (field "state")) (exit (field "last exit code")) (running (equal word "running")))
-          (values (eql status 0) (if running "active" "inactive")
-                  (cond (running "running")
-                        ((member word '("waiting" "spawn scheduled") :test #'equal) "auto-restart")
-                        (t "dead"))
-                  (when (and exit (not (member exit '("0" "(never exited)") :test #'equal)))
-                    (format nil "exit ~a" exit))
-                  (launcher-child (field "pid")))))))
-
 (defun gateway-state (&key (home *home*))
-  "The fresh state of HOME's gateway from its unit and the store's ownership lock."
-  (bind ((home (uiop:ensure-directory-pathname home))
-         ((unit file) (gateway-unit-location home))
-         (state (make-gateway-state :unit unit :file file :installed (unit-file-owner file)
+  "HOME's gateway as the operating system and the store report it now: a
+GATEWAY-STATE."
+  ;; Two questions to systemd (the unit, the linger) and one look at the
+  ;; store's ownership lock; nothing is cached, so a state cannot go stale
+  ;; against what it describes. Where there is no unit folder, nothing is
+  ;; asked at all.
+  (let* ((home (uiop:ensure-directory-pathname home))
+         (file (gateway-unit-path home))
+         (unit (gateway-unit-name home))
+         (state (make-gateway-state :unit unit :file file
+                                    :installed (unit-file-owner file)
                                     :off (gateway-off-p home))))
-    (setf (values state.owner-pid state.owner-port) (gateway-store-owner home))
+    (multiple-value-bind (verdict pid port) (store-death-verdict (home-store-path home))
+      (when (eq verdict :live) (setf state.owner-pid pid state.owner-port port)))
     (unless file (setf state.reason (platform-reason)) (return-from gateway-state state))
-    (bind (((out err status argv) (unit-status unit)))
-      (setf state.reason (unit-status-refusal out err status argv))
-      (unless state.reason
-        (bind (((enabled active sub result pid cgroup) (unit-status-values out status))
-               (pid (ignore-errors (parse-integer (or pid "")))))
-          (setf state.supported t state.enabled enabled state.active active state.sub sub state.result result
-                state.main-pid (and pid (plusp pid) pid) state.cgroup cgroup state.linger (linger-state)))))
-    (when (and state.owner-pid (not (eql state.owner-pid state.main-pid)))
-      (setf state.owner-gateway (gateway-process-p state.owner-pid)))
+    (multiple-value-bind (out err status argv)
+        (if (eq *service-manager* :launchd)
+            (manager-run "print" (launchd-target unit))
+            (manager-run "show" unit
+                         "--property=LoadState,ActiveState,SubState,UnitFileState,Result,MainPID,ControlGroup"))
+      (flet ((field (name)
+               (loop for line in (lines (and (eql status 0) out))
+                     for equals = (position #\= line)
+                     when (and equals
+                               (string= name (string-trim '(#\Space #\Tab) (subseq line 0 equals))))
+                       return (string-trim '(#\Space #\Tab #\Return) (subseq line (1+ equals))))))
+        (setf state.reason
+              (cond
+                ((eq status :missing)
+                 (format nil "~a is not installed, and the background gateway runs under ~(~a~)"
+                         (first argv) *service-manager*))
+                ((and (eq *service-manager* :systemd) (not (eql status 0)))
+                 (format nil "systemd has no user manager to talk to here~@[ (~a)~] — ~
+                              `sudo loginctl enable-linger ~a' starts one"
+                         (answer-line err out) (account-name)))
+                ;; A systemctl that answers nothing leaves the state unsupported, and
+                ;; says so and what runs the organism instead: a refusal quoted this
+                ;; reason, and it read `NIL' (xa-204).
+                ((and (eq *service-manager* :systemd) (not (find #\= out)))
+                 (format nil "`~{~a~^ ~}' printed nothing readable — `nodecode serve' in a ~
+                              terminal you keep open runs the organism headless"
+                         (subseq argv 0 (min 4 (length argv)))))))
+        (unless state.reason
+          (multiple-value-bind (enabled active sub result pid cgroup)
+              (if (eq *service-manager* :systemd)
+                  (values (equal (field "UnitFileState") "enabled") (field "ActiveState")
+                          (field "SubState")
+                          (and (not (member (field "Result") '("" "success") :test #'equal))
+                               (field "Result"))
+                          (field "MainPID")
+                          (let ((group (field "ControlGroup")))
+                            (and group (plusp (length group)) group)))
+                  ;; launchd's answer in systemd's words; an agent launchd holds starts at login
+                  (let ((word (field "state"))
+                        (exit (field "last exit code")))
+                    (values (eql status 0)
+                            (if (equal word "running") "active" "inactive")
+                            (cond ((equal word "running") "running")
+                                  ((member word '("waiting" "spawn scheduled") :test #'equal)
+                                   "auto-restart")
+                                  (t "dead"))
+                            (and exit (not (member exit '("0" "(never exited)") :test #'equal))
+                                 (format nil "exit ~a" exit))
+                            ;; the agent's process is the launcher; the organism is its child
+                            (launcher-child (field "pid")))))
+            (let ((pid (ignore-errors (parse-integer (or pid "")))))
+              (setf state.supported t
+                    state.enabled enabled
+                    state.active active
+                    state.sub sub
+                    state.result result
+                    state.main-pid (and pid (plusp pid) pid)
+                    state.cgroup cgroup
+                    state.linger (linger-state)))))))
     state))
 
 (defun gateway-installed-p (&optional (home *home*))
@@ -959,14 +972,10 @@ ends the gateway ends it too."
   ;; gateway exits. Elsewhere, the gateway's own process or one descended
   ;; from it.
   (let ((group state.cgroup)
-        (own (process-cgroup))
-        (orphan (and (orphaned-gateway-p state) state.owner-pid)))
-    (cond ((and group own (group-holds-p group own)) t)
-          ((and group own (null orphan)) nil)
-          (t (let ((lineage (process-lineage)))
-               (and (or (and (not (and group own)) state.main-pid (member state.main-pid lineage))
-                        (and orphan (member orphan lineage)))
-                    t))))))
+        (own (process-cgroup)))
+    (if (and group own)
+        (group-holds-p group own)
+        (and state.main-pid (member state.main-pid (process-lineage)) t))))
 
 (defun inside-own-gateway-p (&key (home *home*))
   "Whether this process runs inside HOME's gateway (INSIDE-GATEWAY-P), where a
@@ -992,63 +1001,11 @@ process runs inside it (INSIDE-GATEWAY-P)."
 (defun write-unit (file text)
   "FILE holding TEXT, written through a hidden sibling and a rename, and
 only when it holds anything else. => T when it was written."
-  (unless (equal text (and (probe-file file) (unit-file-text file)))
+  (unless (equal text (and (probe-file file) (ignore-errors (uiop:read-file-string file))))
     (write-file-atomically file text)
     t))
 
 (defun require-supported (state) (unless state.supported (gateway-fail "~a" state.reason)) state)
-
-(defun stop-gateway-unit (unit home pid orphan operation)
-  "Stop or restart UNIT under its own manager. Watch the organism itself
-when launchd stops its launcher, or when the manager doesn't own PID."
-  (let ((systemd (ecase *service-manager* (:systemd t) (:launchd nil))))
-    (call-ending-a-stuck-organism
-     (if systemd (and orphan pid) pid) home
-     (lambda ()
-       (if systemd
-           (manager-or-fail (ecase operation (:off "stop") (:restart "restart")) unit)
-           (ecase operation
-             (:reload-agent (boot-out-agent unit :seconds (max 10 (+ *gateway-stop-seconds* 5))))
-             (:restart (manager-or-fail "kickstart" "-k" (launchd-target unit)))
-             (:off
-              (multiple-value-bind (out err status argv) (manager-run "bootout" (launchd-target unit))
-                (unless (or (eql status 0) (not (agent-loaded-p unit)))
-                  (manager-refusal argv err out)))))))
-     :signal-first (or systemd orphan))))
-
-(defun arm-gateway (state home program &key restart)
-  "Write the unit when changed, then enable it or restart it. Keep each
-manager's ordering: launchd only reads the plist at bootstrap; systemd
-reloads the changed unit and protects detached jobs before its restart."
-  (bind ((unit state.unit)
-         (text (and program (gateway-unit-text :home home :program program
-                                               :working-directory (gateway-working-directory state))))
-         ((pid orphan) (when restart (stopped-organism state))))
-    (ecase *service-manager*
-      (:systemd
-       (when (and text (write-unit state.file text)) (manager-or-fail "daemon-reload"))
-       (if restart
-           (progn
-             (when-let (line (and state.main-pid
-                                  (kept-jobs-text (keep-shell-jobs :group state.cgroup :main state.main-pid))))
-               (format *error-output* "~&restart: ~a~%" line))
-             (stop-gateway-unit unit home pid orphan :restart))
-           (manager-or-fail "enable" "--now" unit)))
-      (:launchd
-       ;; launchd opens the log file but does not create its directory.
-       (unless restart (ensure-directories-exist (gateway-log-path home)))
-       (when text (install-gateway-launcher))
-       (let ((loaded (and (not restart) (agent-loaded-p unit)))
-             (written (and text (write-unit state.file text)))
-             (target (launchd-target unit)))
-         (when (and written (or restart loaded))
-           (unless restart (setf (values pid orphan) (stopped-organism state)))
-           (stop-gateway-unit unit home pid orphan :reload-agent))
-         (unless restart (manager-run "enable" target))
-         (cond ((or written (and (not restart) (not loaded)))
-                (manager-or-fail "bootstrap" (launchd-domain) (uiop:native-namestring state.file)))
-               (restart (stop-gateway-unit unit home pid orphan :restart)))
-         (unless restart (manager-run "kickstart" target)))))))
 
 (defun gateway-on (&key (home *home*) auto (program (organism-binary)))
   "Run HOME's gateway in the background from now on and at every login:
@@ -1076,7 +1033,25 @@ running after a logout."
        (unless program
          (gateway-fail "this image is not the nodecode executable, so there is no binary ~
                         for the unit to run"))
-       (arm-gateway state home program)
+       (let ((text (gateway-unit-text :home home :program program
+                                      :working-directory (gateway-working-directory state))))
+         (ecase *service-manager*
+           (:systemd
+            (when (write-unit state.file text)
+              (manager-or-fail "daemon-reload"))
+            (manager-or-fail "enable" "--now" state.unit))
+           (:launchd
+            ;; launchd opens its log file but never makes the folder; a loaded agent may be stopped
+            (ensure-directories-exist (gateway-log-path home))
+            (install-gateway-launcher)
+            (let* ((loaded (agent-loaded-p state.unit))
+                   (written (write-unit state.file text)))
+              (when (and loaded written)
+                (boot-out-agent state.unit))
+              (manager-run "enable" (launchd-target state.unit))
+              (unless (and loaded (not written))
+                (manager-or-fail "bootstrap" (launchd-domain) (uiop:native-namestring state.file)))
+              (manager-run "kickstart" (launchd-target state.unit))))))
        (ignore-errors (delete-file (gateway-off-path home)))
        ;; logind keeps the account's systemd up with no session: polkit grants most accounts that
        (let ((user (account-name)))
@@ -1084,7 +1059,9 @@ running after a logout."
            (unit-run "loginctl" "enable-linger" user)))
        (gateway-state :home home)))))
 
-(defun gateway-off (&key (home *home*) (mark t) force)
+(defun gateway-off (&key (home *home*) (mark t) force &aux (unit (gateway-unit-name home))
+                                                           (file (gateway-unit-path home))
+                                                           (ours (eq :ours (unit-file-owner file))))
   "Stop HOME's gateway and take it out of every login: its unit disabled,
 its file removed, then its process stopped — the file first, because a
 shell attached to this gateway reads the file to tell a stop from a
@@ -1099,20 +1076,30 @@ unless FORCE (REFUSE-FROM-INSIDE)."
   ;; off from its shell) ends the asking process with it, and what came after
   ;; never ran; the reload and reset after it only tidy systemd's view, and
   ;; the next `gateway on' reloads anyway. => the GATEWAY-STATE after.
-  (bind (((unit file) (gateway-unit-location home))
-         (ours (eq :ours (unit-file-owner file)))
-         (state (and ours (gateway-state :home home))))
-    (when (and ours (not force)) (refuse-from-inside state home "stop"))
-    (when mark
-      (with-output-file (out (gateway-off-path home)) (format out "turned off at ~a~%" (iso-now))))
-    (when ours
-      (bind (((pid orphan) (stopped-organism state))
-             (systemd (ecase *service-manager* (:systemd t) (:launchd nil))))
-        (when systemd (manager-run "disable" unit))
-        (delete-file file)
-        ;; Stop the loaded unit before reloading: it still has KillMode=mixed.
-        (stop-gateway-unit unit home pid orphan :off)
-        (when systemd (manager-run "daemon-reload") (manager-run "reset-failed" unit)))))
+  (when (and ours (not force))
+    (refuse-from-inside (gateway-state :home home) home "stop"))
+  (when mark
+    (with-output-file (out (gateway-off-path home))
+      (format out "turned off at ~a~%" (iso-now))))
+  (when ours
+    (ecase *service-manager*
+      (:systemd
+       (manager-run "disable" unit)
+       (delete-file file)
+       ;; the stop runs on the unit as loaded, KillMode=mixed included: a
+       ;; reload first would forget it, and stop every process at once
+       (manager-or-fail "stop" unit)
+       (manager-run "daemon-reload")
+       (manager-run "reset-failed" unit))
+      (:launchd
+       (let ((organism (stopped-organism (gateway-state :home home))))
+         (delete-file file)
+         (call-ending-a-stuck-organism
+          organism home
+          (lambda ()
+            (multiple-value-bind (out err status argv) (manager-run "bootout" (launchd-target unit))
+              (unless (or (eql status 0) (not (agent-loaded-p unit)))
+                (gateway-fail "~{~a~^ ~} failed~@[: ~a~]" argv (answer-line err out))))))))))
   (gateway-state :home home))
 
 ;;; --- a stop that reaches a frozen organism -----------------------------------
@@ -1122,35 +1109,31 @@ unless FORCE (REFUSE-FROM-INSIDE)."
 ;;; frozen, its runtime wedged -- outlived the launcher's kill holding the
 ;;; store and its port, the organism launchd started next waited behind it
 ;;; for good, and `gateway restart' said the gateway restarted (2026-12-02,
-;;; macOS). An already-orphaned gateway holding the store is outside the unit
-;;; on systemd too, so a stop signals it first and kills it past the bound.
+;;; macOS). systemd needs none of this: its stop ends the unit's whole group,
+;;; by SIGKILL past TimeoutStopSec.
 
+(defparameter *gateway-stop-seconds* 15
+  "How long a restart or an off under launchd gives the organism it stops
+to let the store go before killing it.")
 
 (defun store-held-by-p (pid home)
   "Whether PID holds HOME's store now."
-  (and pid (eql (gateway-store-owner home) pid)))
+  (multiple-value-bind (verdict holder) (store-death-verdict (home-store-path home))
+    (and (eq verdict :live) (eql holder pid))))
 
 (defun stopped-organism (state)
   "The organism a stop of STATE's gateway is meant to end: the pid serving
-its store -- whether STATE's unit runs it or an earlier gateway left it
-behind -- unless that is this process, or NIL. Second value: T when that
-pid is an orphan the service manager will not signal."
-  (let* ((orphan (orphaned-gateway-p state))
-         (pid (and (or (gateway-serving-p state) orphan) state.owner-pid)))
-    (if (and pid (not (eql pid (sb-posix:getpid))))
-        (values pid (and orphan t))
-        (values nil nil))))
+its store, unless that is this process, or NIL."
+  (let ((pid (and (gateway-serving-p state) state.owner-pid)))
+    (and pid (not (eql pid (sb-posix:getpid))) pid)))
 
-(defun call-ending-a-stuck-organism (pid home thunk &key signal-first)
-  "THUNK, a stop of HOME's gateway, with PID -- the organism that held
+(defun call-ending-a-stuck-organism (pid home thunk)
+  "THUNK, a stop launchd carries out, with PID -- the organism that held
 HOME's store -- killed when it still holds the store *GATEWAY-STOP-SECONDS*
-after THUNK began. With SIGNAL-FIRST, PID is an orphan the service manager
-will not signal, so it receives SIGTERM before the watch begins. => THUNK's
-values. A PID that holds the store past its kill is a GATEWAY-ERROR."
+after THUNK began. => THUNK's values. A PID that holds the store past its
+kill is a GATEWAY-ERROR."
   (unless pid
     (return-from call-ending-a-stuck-organism (funcall thunk)))
-  (when signal-first
-    #-win32 (ignore-errors (sb-posix:kill pid sb-posix:sigterm)))
   ;; Watched beside THUNK, not after it: launchctl may wait out the
   ;; launcher's ExitTimeOut before it returns, and the kill is what ends that
   ;; wait. An organism that takes its stop lets the store go in seconds and
@@ -1169,8 +1152,9 @@ values. A PID that holds the store past its kill is a GATEWAY-ERROR."
     (multiple-value-prog1
         (let ((returned nil))
           (unwind-protect (multiple-value-prog1 (funcall thunk) (setf returned t))
-            (unless returned (setf (car state) :abandoned))
-            (bt2:join-thread watcher)))
+            (unless returned
+              (setf (car state) :abandoned))))
+      (bt2:join-thread watcher)
       (when (eq (car state) :killed)
         (wait-until (lambda () (not (store-held-by-p pid home))) (deadline-after 5) 0.1)
         (when (store-held-by-p pid home)
@@ -1180,8 +1164,8 @@ values. A PID that holds the store past its kill is a GATEWAY-ERROR."
 
 (defun gateway-restart (&key (home *home*) (program (organism-binary)) force)
   "Restart HOME's gateway on what its unit would run now: the unit
-rewritten first when that changed - an update moved the binary, the PATH
-moved - so it comes back on this build, with the config as it is now."
+rewritten first when that changed — an update moved the binary, the PATH
+moved — so it comes back on this build, with the config as it is now."
   ;; Refused while the gateway is off, and from inside it unless FORCE
   ;; (REFUSE-FROM-INSIDE). => the GATEWAY-STATE after.
   (let ((state (require-supported (gateway-state :home home))))
@@ -1189,15 +1173,35 @@ moved - so it comes back on this build, with the config as it is now."
       (gateway-fail "the gateway is off; `gateway on' starts it"))
     (unless force
       (refuse-from-inside state home "restart"))
-    (arm-gateway state home program :restart t)
+    (let ((text (and program (gateway-unit-text :home home :program program
+                                                :working-directory (gateway-working-directory state)))))
+      ;; launchd reads the file once: a changed agent is booted out and bootstrapped again
+      (ecase *service-manager*
+        (:systemd
+         (when (and text (write-unit state.file text))
+           (manager-or-fail "daemon-reload"))
+         ;; the restart stops the unit's whole group: what a shell left running moves out first
+         (when state.main-pid
+           (let ((line (kept-jobs-text (keep-shell-jobs :group state.cgroup :main state.main-pid))))
+             (when line (format *error-output* "~&restart: ~a~%" line))))
+         (manager-or-fail "restart" state.unit))
+        (:launchd
+         (when text (install-gateway-launcher))
+         (call-ending-a-stuck-organism
+          (stopped-organism state) home
+          (lambda ()
+            (cond ((and text (write-unit state.file text))
+                   (boot-out-agent state.unit)
+                   (manager-or-fail "bootstrap" (launchd-domain) (uiop:native-namestring state.file)))
+                  (t (manager-or-fail "kickstart" "-k" (launchd-target state.unit)))))))))
     (gateway-state :home home)))
 
 (defun gateway-start-argv (&optional (home *home*))
   "The command that asks the service manager to start HOME's gateway —
 what GATEWAY-START runs, for a shell's log line."
-  (manager-argv (ecase *service-manager*
-                  (:systemd (list "start" (gateway-unit-name home)))
-                  (:launchd (list "kickstart" (launchd-target (gateway-unit-name home)))))))
+  (ecase *service-manager*
+    (:systemd (list "systemctl" "--user" "start" (gateway-unit-name home)))
+    (:launchd (list "launchctl" "kickstart" (launchd-target (gateway-unit-name home))))))
 
 (defun gateway-start (&optional (home *home*))
   "Ask the service manager to start HOME's gateway — nothing, while it
@@ -1226,15 +1230,17 @@ everything after them as it comes."
 its file holds them under launchd."
   (unless (gateway-unit-path home)
     (gateway-fail "~a" (platform-reason)))
-  (flet ((empty-log () (format nil "~a has written no log yet" (gateway-unit-name home))))
-    (let ((argv (gateway-log-argv :home home :lines lines)))
-      (when (and (eq *service-manager* :launchd) (not (probe-file (gateway-log-path home))))
-        (return-from gateway-log-text (empty-log)))
-      (bind (((out err status) (funcall *unit-runner* argv))
-             (text (and (eql status 0) (string-right-trim '(#\Newline #\Space) out))))
-        (unless (eql status 0)
-          (gateway-fail "~a could not read the gateway's log~@[: ~a~]" (first argv) (answer-line err out)))
-        (if (plusp (length text)) text (empty-log))))))
+  (let* ((argv (gateway-log-argv :home home :lines lines))
+         (text (and (or (not (eq *service-manager* :launchd))
+                        (probe-file (gateway-log-path home)))
+                    (multiple-value-bind (out err status) (apply #'unit-run argv)
+                      (unless (eql status 0)
+                        (gateway-fail "~a could not read the gateway's log~@[: ~a~]"
+                                      (first argv) (answer-line err out)))
+                      (string-right-trim '(#\Newline #\Space) out)))))
+    (if (plusp (length text))
+        text
+        (format nil "~a has written no log yet" (gateway-unit-name home)))))
 
 ;;; --- the shells' text --------------------------------------------------------------
 
@@ -1242,11 +1248,6 @@ its file holds them under launchd."
   "Whether STATE's gateway is the store's owner: systemd's main process and
 the pid the store's lock names are one."
   (and owner (eql owner state.main-pid)))
-
-(defun orphaned-gateway-p (state &aux (owner state.owner-pid))
-  "Whether HOME's store is held by another gateway (`nodecode gateway run')
-that STATE's unit no longer runs."
-  (and owner (not (eql owner state.main-pid)) (gateway-state-owner-gateway state)))
 
 (defun gateway-command-name (&optional (home *home*))
   "The CLI command prefix for HOME's gateway: `nodecode gateway` for the
@@ -1268,49 +1269,48 @@ dialog it answers typed alone, what the row does and where it is."
               command)
       (format nil "`~a ~a`" command verb)))
 
-(defun gateway-summary (state &key live (command "gateway")
-                              &aux (orphan (orphaned-gateway-p state)) (serving (gateway-serving-p state))
-                              (stopped (member state.active '("inactive" "deactivating") :test #'equal)))
+(defun gateway-summary (state &key live (command "gateway"))
   "The report's first line, after its label: where STATE's gateway stands,
 and the one thing to do about it when there is one."
-  (flet ((restart-hint () (if (uiop:string-prefix-p "/" command)
-                            (format nil "restart in ~a" command) (format nil "run ~a restart" command)))
-         (owner () (format nil "pid ~d~@[, port ~d~]" state.owner-pid state.owner-port)))
-    (cond
-     ((not (gateway-state-supported state)) (format nil "unavailable — ~a" state.reason))
-     ((eq (gateway-state-installed state) :foreign)
-      (format nil "off — ~a is a unit nodecode did not write, and it is left alone"
-              (uiop:native-namestring state.file)))
-     ((not (eq (gateway-state-installed state) :ours))
-      (format nil "off~:[~; (you turned it off)~] — nothing keeps this organism running once ~
-                   its last shell closes; ~a runs it in the background, and at every login"
-              state.off (gateway-verb-hint command "on")))
-     ((equal state.active "failed")
-      (format nil "on, but it failed~@[ (~a)~] — ~a says why, ~a tries again"
-              state.result (gateway-verb-hint command "logs") (gateway-verb-hint command "restart")))
-     ((equal (gateway-state-sub state) "auto-restart")
-      (format nil "on, restarting after it exited~@[ (~a)~] — ~a says why"
-              state.result (gateway-verb-hint command "logs")))
-     ;; A silent orphan matters even if the replacement unit is stopped.
-     ((and (getf live :unanswered) (or orphan (and serving (not stopped))))
-      (format nil "on, not responding: ~:[~;orphaned gateway (~]~a~:[~;)~] - ~a"
-              orphan (owner) orphan (restart-hint)))
-     (stopped (format nil "on, but stopped — ~a starts it" (gateway-verb-hint command "restart")))
-     (serving
-      (let ((started (getf live :started-at)))
-        (format nil "on — serving: ~a~@[, up ~a~]~@[, build ~a~]~@[ (binary ~a)~]"
-                (owner)
-                (and (integerp started) (duration-text (- (unix-now) started)))
-                (getf live :version)
-                ;; a hot upgrade moved the definitions past the binary: say both
-                (let ((binary (getf live :binary)))
-                  (and binary (not (equal binary (getf live :version))) binary)))))
-     (orphan (format nil "on, waiting on an older gateway (~a) - ~a" (owner) (restart-hint)))
-     (state.owner-pid
-      (format nil "on — waiting: pid ~d runs the organism now, and the gateway takes it over ~
-                   when that closes"
-              state.owner-pid))
-     (t (format nil "on — starting~@[ (pid ~d)~]" state.main-pid)))))
+  (cond
+    ((not (gateway-state-supported state)) (format nil "unavailable — ~a" state.reason))
+    ((eq (gateway-state-installed state) :foreign)
+     (format nil "off — ~a is a unit nodecode did not write, and it is left alone"
+             (uiop:native-namestring state.file)))
+    ((not (eq (gateway-state-installed state) :ours))
+     (format nil "off~:[~; (you turned it off)~] — nothing keeps this organism running once ~
+                  its last shell closes; ~a runs it in the background, and at every login"
+             state.off (gateway-verb-hint command "on")))
+    ((equal state.active "failed")
+     (format nil "on, but it failed~@[ (~a)~] — ~a says why, ~a tries again"
+             state.result (gateway-verb-hint command "logs") (gateway-verb-hint command "restart")))
+    ((equal (gateway-state-sub state) "auto-restart")
+     (format nil "on, restarting after it exited~@[ (~a)~] — ~a says why"
+             state.result (gateway-verb-hint command "logs")))
+    ((member state.active '("inactive" "deactivating") :test #'equal)
+     (format nil "on, but stopped — ~a starts it" (gateway-verb-hint command "restart")))
+    ;; the organism holds the store and its port, and answered nothing:
+    ;; frozen, wedged, stopped -- not serving, whatever its unit says
+    ((and (gateway-serving-p state) (getf live :unanswered))
+     (format nil "on, not responding: pid ~d~@[, port ~d~] - ~a"
+             state.owner-pid state.owner-port
+             (if (uiop:string-prefix-p "/" command)
+                 (format nil "restart in ~a" command)
+                 (format nil "run ~a restart" command))))
+    ((gateway-serving-p state)
+     (let ((started (getf live :started-at)))
+       (format nil "on — serving: pid ~d~@[, port ~d~]~@[, up ~a~]~@[, build ~a~]~@[ (binary ~a)~]"
+               state.owner-pid state.owner-port
+               (and (integerp started) (duration-text (- (unix-now) started)))
+               (getf live :version)
+               ;; a hot upgrade moved the definitions past the binary: say both
+               (let ((binary (getf live :binary)))
+                 (and binary (not (equal binary (getf live :version))) binary)))))
+    (state.owner-pid
+     (format nil "on — waiting: pid ~d runs the organism now, and the gateway takes it over ~
+                  when that closes"
+             state.owner-pid))
+    (t (format nil "on — starting~@[ (pid ~d)~]" state.main-pid))))
 
 (defun gateway-report (&optional (state (gateway-state)) &key live (command "gateway"))
   "STATE as the text a shell prints: where the gateway stands — serving,
@@ -1386,8 +1386,7 @@ its help prints, what a mistyped verb is matched against.")
                :usage "usage: ~a [VERB]~%~%The gateway is this home's organism kept running by the operating system: in the background, at every login, after a crash. With no verb, ~a says where it stands.~%~%verbs~%~a")
     (flet ((report (state)
              (gateway-report state
-                             :live (and live (or (gateway-serving-p state)
-                                                 (orphaned-gateway-p state))
+                             :live (and live (gateway-serving-p state)
                                         (ignore-errors (funcall live state)))
                              :command command)))
       (let ((force (and (member verb '("off" "restart") :test #'string=)

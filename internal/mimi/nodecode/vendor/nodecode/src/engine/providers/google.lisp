@@ -10,8 +10,8 @@
 (in-package #:nodecode.evolved)
 
 ;;; --- the Google GenAI lane -------------------------------------------------
-;;; Contract corners that differ from the chat lanes: completion is END OF
-;;; STREAM (no
+;;; The gen_ai.zig distillation. Contract corners that differ from the chat
+;;; lanes, all deliberate Zig behaviors: completion is END OF STREAM (no
 ;;; [DONE], no terminal event — a truncated socket is indistinguishable from
 ;;; success, so truncation surfaces only as finishReason MAX_TOKENS); a
 ;;; {"error": ...} frame carries no candidates and is silently ignored (the
@@ -20,8 +20,8 @@
 ;;; sampling knobs are unexpressible (CallOptions carries none for google).
 
 (defun google-stream-url (base model)
-  "BASE/models/MODEL:streamGenerateContent?alt=sse - the models/ segment is
-skipped when MODEL already carries a path (tunedModels/...)."
+  "BASE/models/MODEL:streamGenerateContent?alt=sse — the models/ segment is
+skipped when MODEL already carries a path (tunedModels/..., gen_ai.zig:288)."
   (format nil "~a/~a~a:streamGenerateContent?alt=sse"
           (string-right-trim "/" base)
           (if (find #\/ model) "" "models/")
@@ -86,7 +86,7 @@ EXIT-WAKE-MESSAGE, or calls from another provider after a mid-turn switch).")
                             (gethash "tool_call_id" msg)
                             "")))
               ;; The name is repeated inside response, and the payload nests
-              ;; under content.
+              ;; under content (gen_ai_request_body.zig:287-295).
               (values "user"
                       (list (json-object
                              "functionResponse"
@@ -113,7 +113,7 @@ EXIT-WAKE-MESSAGE, or calls from another provider after a mid-turn switch).")
      (json-object
       :opt "temperature" config.temperature
       :opt "maxOutputTokens" (effective-max-output-tokens context)
-      ;; Effort materialization: effort becomes a
+      ;; The model_controls.zig materialization: effort becomes a
       ;; thinkingLevel and thoughts are requested whenever it is on;
       ;; an off selection still crosses the wire as thinkingLevel "off"
       ;; with thoughts suppressed (applyGoogle). Gemini's vocabulary stops
@@ -152,15 +152,15 @@ EXIT-WAKE-MESSAGE, or calls from another provider after a mid-turn switch).")
                             ("none" "NONE") ("required" "ANY") (t "AUTO")))))))
 
 (define-provider-lane call-google-streaming
-    ;; a BASE: the model and method suffix append per request
+    ;; a BASE (gen_ai.zig default_base_url): the model and method suffix append per request
     (:name "google" :family :google :reasoning-carry :text :npm "@ai-sdk/google"
      :default-endpoint "https://generativelanguage.googleapis.com/v1beta")
   "POST to :streamGenerateContent?alt=sse, fold the frame stream, and return
 (values MESSAGE USAGE FINISH-REASON REQUEST-JSON) in the chat wire shape."
   ;; End of stream IS the done marker for this lane, so the walk never signals
   ;; PROVIDER-STREAM-INCOMPLETE and carries no degraded-error bookkeeping:
-  ;; error frames have no candidates and fold to nothing. Usage merges
-  ;; field-by-field across frames - a late partial
+  ;; error frames have no candidates and fold to nothing (the gen_ai.zig
+  ;; posture). Usage merges field-by-field across frames — a late partial
   ;; usageMetadata cannot null out earlier counts — and promptTokenCount is
   ;; cache-inclusive, so input is the saturated remainder after
   ;; cachedContentTokenCount.
@@ -172,11 +172,11 @@ EXIT-WAKE-MESSAGE, or calls from another provider after a mid-turn switch).")
                  (finish-raw nil)
                  (raw-prompt nil))
          :message (:when (plusp (hash-table-count signatures)) "thought_signatures" signatures)
-         ;; Finish order: drain tools, close reasoning, close
+         ;; The gen_ai.zig finish order: drain tools, close reasoning, close
          ;; text, then the terminal finish part.
          :close-order (:tools :reasoning :text)
-         ;; The GenAI finishReason in the chat vocabulary.
-         :finish-reason (let ((tool-calls-p asm.tool-buffers))
+         ;; The GenAI finishReason in the chat vocabulary (gen_ai.zig:772).
+         :finish-reason (let ((tool-calls-p (lane-assembly-tool-buffers asm)))
                           (cond ((null finish-raw) (and tool-calls-p "tool_calls"))
                                 ((equal finish-raw "STOP") (if tool-calls-p "tool_calls" "stop"))
                                 ((equal finish-raw "MAX_TOKENS") "length")
@@ -193,15 +193,19 @@ EXIT-WAKE-MESSAGE, or calls from another provider after a mid-turn switch).")
   ;; contract, and a [DONE] sentinel is a silent no-op.
   (:endpoint (google-stream-url config.endpoint config.model)
    :require-done nil)
-  ;; Refold raw prompt whenever either side of the split arrives.
-  (when-let (usage (json-value frame :object "usageMetadata"))
-    (flet ((count-of (key) (json-value usage :integer key)))
-      (setf raw-prompt (or (count-of "promptTokenCount") raw-prompt))
-      (merge-usage-counts asm.usage :input raw-prompt :inclusive-p t
-                                    :output (count-of "candidatesTokenCount")
-                                    :total (count-of "totalTokenCount")
-                                    :reasoning (count-of "thoughtsTokenCount")
-                                    :cached (count-of "cachedContentTokenCount"))))
+  ;; Counts land as they arrive; the raw prompt count refolds input every frame.
+  (let ((accum (lane-assembly-usage asm)))
+    (loop for (slot key) in '((output-tokens "candidatesTokenCount")
+                              (total-tokens "totalTokenCount")
+                              (reasoning-tokens "thoughtsTokenCount")
+                              (cached-input-tokens "cachedContentTokenCount"))
+          for reported = (json-value frame :integer "usageMetadata" key)
+          when reported do (setf (slot-value accum slot) reported))
+    (setf raw-prompt (or (json-value frame :integer "usageMetadata" "promptTokenCount")
+                         raw-prompt))
+    (when raw-prompt
+      (setf accum.input-tokens
+            (max 0 (- raw-prompt (or accum.cached-input-tokens 0))))))
   (loop for candidate across (json-array frame "candidates")
         when (hash-table-p candidate) do
     (loop for part across (json-array candidate "content" "parts")
@@ -216,7 +220,7 @@ EXIT-WAKE-MESSAGE, or calls from another provider after a mid-turn switch).")
           (text
            ;; thought is a strict JSON bool; text and
            ;; reasoning fold into one fixed block each
-           ;; (text-0/reasoning-0).
+           ;; (the gen_ai.zig text-0/reasoning-0 rule).
            ;; The empty-chunk guard stays here rather than
            ;; inside the helper: unlike the chat lane,
            ;; gen_ai never marks reasoning seen on an empty
@@ -231,9 +235,13 @@ EXIT-WAKE-MESSAGE, or calls from another provider after a mid-turn switch).")
            (let ((args (gethash "args" fc))
                  (id (format nil "tool-~d" tool-counter)))
              (when signature (setf (gethash id signatures) signature))
-             (open-tool-buffer asm tool-counter :id id :name (json-value fc :string "name")
-                               :arguments (cond ((hash-table-p args) (encode-json-object args))
-                                                ((eq args :null) "null")
-                                                (t "{}")))
+             (open-tool-buffer
+              asm tool-counter
+              :id id
+              :name (or (json-value fc :string "name") "")
+              :arguments (cond
+                           ((hash-table-p args) (encode-json-object args))
+                           ((eq args :null) "null")
+                           (t "{}")))
              (incf tool-counter))))))
     (setf finish-raw (or (json-value candidate :string "finishReason") finish-raw))))

@@ -300,7 +300,8 @@ with a pointer to `nodecode --help' and exits 2.")
 
 (defun ephemeral-store-path (&optional (pid (sb-posix:getpid)))
   "A store of this process's own under the platform temp directory
-(TMPDIR, TEMP, TMP, else /tmp): nodecode-ephemeral-<pid>.db."
+(TMPDIR, TEMP, TMP, else /tmp): nodecode-ephemeral-<pid>.db, the name the
+Zig launcher gives the same thing."
   (merge-pathnames (format nil "nodecode-ephemeral-~d.db" pid)
                    (uiop:temporary-directory)))
 
@@ -370,9 +371,6 @@ with a pointer to `nodecode --help' and exits 2.")
                   :label "snapshots [VERB]"
                   :arguments "[restore NAME | delete NAME | rename NAME NEW]"
                   :detail "Bare, in a terminal, it opens the shell on the list of snapshots -- Enter switches the organism to one, or back to fresh from files; F2 renames one; Delete removes one -- and prints the list where there is no terminal. restore NAME has the next launch that owns the organism boot that snapshot in place of the folder, once (with one running, it exits once no turn is in flight for it); delete removes one; rename gives one a new name. A snapshot boots only on the build that took it: one from another build is refused, naming it.")
-   (nlk:make-verb "ui" "open the native desktop window in a dedicated UI process"
-                  :arguments "[--lisptron PATH] [--port PORT] [--token TOKEN] [--channel NAME] [--startup-id ID]"
-                  :detail "Runs the native lisptron window in its own OS process with a read-only WAL store connection and a loopback gateway link to the running organism, isolating UI frames and input from agent GC and eval threads.")
    (nlk:make-verb "web" "open this home's organism in a browser tab"
                   :arguments "[--print]"
                   :detail "Prints the page's link and opens it where there is a display. The operator token rides after the link's #, which a browser never sends to a server: keep the link to yourself. Needs the organism running (nodecode, or nodecode gateway on) and the web cell: turn web on in /cells. --print prints the link alone and opens nothing: the line a program reads, the desktop app among them.")
@@ -515,20 +513,6 @@ read one line alike."
                          (t t))))))
     (values request args)))
 
-(defparameter +launch-tail-verbs+
-  '(:add :profile :secrets :sandbox :gateway :update :web :generations :rollback :snapshot :snapshots)
-  "Standalone children that own their trailing words. UI also owns its
-tail but can follow launch flags; the standalone children cannot.")
-
-(defun launch-head-answer (args &aux topic help version)
-  "An early help or version answer, before a command that reads its own."
-  (loop for word in args for name = (launch-name word *launch-verbs*)
-        do (unless topic (setf topic name))
-        until (member name '("profile" "gateway" "help") :test #'equal)
-        do (when (nlk:help-flag-p word) (setf help t))
-           (when (equal word "--version") (setf version t)))
-  (cond (help (list :help topic)) (version (list :version))))
-
 (defun parse-launch-arguments (args &aux (profile nil) (prompt nil))
   "ARGS, the executable's command line, as the launch plan: (values SERVE
 CHILD SESSION-ID STORE-PATH EPHEMERAL SETUP PROFILE PRISTINE LAUNCH)."
@@ -579,16 +563,20 @@ CHILD SESSION-ID STORE-PATH EPHEMERAL SETUP PROFILE PRISTINE LAUNCH)."
                                                 value))
                           (setf profile value))
                    else collect arg))
-  (when-let (answer (launch-head-answer args))
-    (return-from parse-launch-arguments (values nil answer nil nil nil nil profile nil nil)))
+  (let ((head (subseq args 0 (position-if (lambda (word)
+                                            (member (launch-name word *launch-verbs*)
+                                                    '("profile" "gateway" "help")
+                                                    :test #'equal))
+                                          args))))
+    (when-let (child (cond ((some #'nlk:help-flag-p head)
+                            (list :help (some (lambda (word) (launch-name word *launch-verbs*))
+                                              args)))
+                           ((member "--version" head :test #'string=) (list :version))))
+      (return-from parse-launch-arguments (values nil child nil nil nil nil profile nil nil))))
   (let (session-id store-path serve child ephemeral setup pristine target prompt-file files images)
-    (flet ((value-for (refusal) (or (pop args) (launch-usage-error refusal)))
-           (take-session (&optional allow-at &aux (word (first args)))
-             ;; A command is never a session id. Only resume reserves @FILE.
-             (when (and word (not (uiop:string-prefix-p "-" word))
-                        (or allow-at (not (char= (char word 0) #\@)))
-                        (not (launch-name word *launch-verbs*)))
-               (pop args))))
+    (flet ((value-for (refusal)
+             ;; The word a flag or a verb takes, or REFUSAL when the line ends first.
+             (or (pop args) (launch-usage-error refusal))))
       (loop while args
             for arg = (pop args)
             for name = (launch-name arg *launch-verbs* *launch-options*)
@@ -628,8 +616,8 @@ CHILD SESSION-ID STORE-PATH EPHEMERAL SETUP PROFILE PRISTINE LAUNCH)."
                  ((string= name "setup") (setf setup t))
                  ((string= name "import")
                   (multiple-value-setq (setup args) (import-request args)))
-                 ((member name '("trial" "warm" "acp") :test #'string=)
-                  (setf child (list (intern (string-upcase name) :keyword))))
+                 ((string= name "trial") (setf child (list :trial)))
+                 ((string= name "warm") (setf child (list :warm)))
                  ((string= name "warm-dump")
                   (setf child (list :warm-dump (value-for "warm-dump needs a PATH"))))
                  ;; SESSION-ID is the id the line names, :PICK for a bare
@@ -641,22 +629,37 @@ CHILD SESSION-ID STORE-PATH EPHEMERAL SETUP PROFILE PRISTINE LAUNCH)."
                  ((member name '("resume" "--continue") :test #'string=)
                   (when session-id
                     (launch-usage-error "a launch opens one session: nodecode resume [SESSION-ID], or nodecode -c"))
-                  (setf session-id (if (string= name "--continue") :continue (or (take-session) :pick))))
+                  (setf session-id
+                        (cond ((string= name "--continue") :continue)
+                              ((let ((word (first args)))
+                                 (and word (not (uiop:string-prefix-p "-" word))
+                                      (not (char= (char word 0) #\@))
+                                      (not (launch-name word *launch-verbs*))))
+                               (pop args))
+                              (t :pick))))
                  ;; (:rpc SESSION-ID CURSOR): the session a program's commands go
                  ;; to when they name none, NIL for a fresh one, and the log
                  ;; position it resumes past. A command word after it is never
                  ;; a session id: `rpc serve' is refused.
                  ((string= name "rpc")
-                  (let* ((session (take-session t))
+                  (let* ((word (first args))
+                         (session (and word (not (uiop:string-prefix-p "-" word))
+                                       (not (launch-name word *launch-verbs*))
+                                       (pop args)))
                          (cursor (when (equal (first args) "--cursor")
                                    (pop args)
                                    (let ((value (value-for "--cursor needs N, the newest cursor read")))
                                      (or (ignore-errors (parse-integer value))
-                                         (launch-usage-error "--cursor takes a log position, not ~s" value))))))
+                                         (launch-usage-error "--cursor takes a log position, not ~s"
+                                                             value))))))
                     (when (and cursor (or (null session) (minusp cursor)))
                       (launch-usage-error "--cursor resumes a session past a log position: ~
                                              nodecode rpc SESSION-ID --cursor N"))
                     (setf child (list :rpc session cursor))))
+                 ;; (:acp): an ACP client's agent on stdio, its sessions
+                 ;; the client's to open.
+                 ((string= name "acp")
+                  (setf child (list :acp)))
                  ;; `gateway setup [CHANNEL]' is the shell, opened straight on
                  ;; the channel's setup sheet; `gateway setup --help' is the
                  ;; gateway verbs' help, like every verb's.
@@ -684,8 +687,10 @@ CHILD SESSION-ID STORE-PATH EPHEMERAL SETUP PROFILE PRISTINE LAUNCH)."
                  ;; and the launch parser has no business reading them — the
                  ;; verbs the operating system answers, which run before any
                  ;; folder loads, print, and exit.
-                 ((or (string= name "ui") (member name +launch-tail-verbs+ :test #'string-equal))
-                  (setf child (list (intern (string-upcase name) :keyword) args) args nil))
+                 ((member name '("add" "profile" "secrets" "sandbox" "gateway" "update" "web" "generations" "rollback" "snapshot" "snapshots")
+                          :test #'string=)
+                  (setf child (list (intern (string-upcase name) :keyword) args)
+                        args nil))
                  ((string= name "help")
                   (let ((word (pop args)))
                     (setf child (list* :help
@@ -722,17 +727,18 @@ CHILD SESSION-ID STORE-PATH EPHEMERAL SETUP PROFILE PRISTINE LAUNCH)."
     (setf files (nreverse files))
     (when (and prompt prompt-file)
       (launch-usage-error "a launch sends one first prompt: -- PROMPT or --prompt-file FILE"))
-    (cond ((and (or target prompt prompt-file files) (or serve child))
-           (launch-usage-error "~a is the shell's: nodecode [-p NAME] [--provider P] [--model M] [--effort E] [@FILE...] -- PROMPT"
-                               (cond (target (format nil "--~(~a~)" (first target)))
-                                     (prompt-file "--prompt-file")
-                                     (files (format nil "@~a" (first files)))
-                                     (t "a first prompt"))))
-          ((and target session-id)
-           (launch-usage-error "resume keeps the model ~a began on: /models in the shell picks another"
-                               (if (stringp session-id) session-id "the session")))
-          ((and (eq session-id :pick) (or prompt prompt-file files))
-           (launch-usage-error "a bare resume opens the picker, and a first prompt needs its session: nodecode resume SESSION-ID -- PROMPT, or nodecode -c -- PROMPT")))
+    (when (or target prompt prompt-file files)
+      (when (or serve child)
+        (launch-usage-error "~a is the shell's: nodecode [-p NAME] [--provider P] [--model M] [--effort E] [@FILE...] -- PROMPT"
+                            (cond (target (format nil "--~(~a~)" (first target)))
+                                  (prompt-file "--prompt-file")
+                                  (files (format nil "@~a" (first files)))
+                                  (t "a first prompt"))))
+      (when (and target session-id)
+        (launch-usage-error "resume keeps the model ~a began on: /models in the shell picks another"
+                            (if (stringp session-id) session-id "the session")))
+      (when (and (eq session-id :pick) (or prompt prompt-file files))
+        (launch-usage-error "a bare resume opens the picker, and a first prompt needs its session: nodecode resume SESSION-ID -- PROMPT, or nodecode -c -- PROMPT")))
     ;; Read now, before anything boots: a prompt that cannot be had stops
     ;; the launch here, with nothing started.
     (when prompt-file
@@ -763,8 +769,8 @@ CHILD SESSION-ID STORE-PATH EPHEMERAL SETUP PROFILE PRISTINE LAUNCH)."
       (launch-usage-error "~(~a~) is a command of its own: nodecode [-p NAME] ~:*~(~a~) ~a"
                           (first child)
                           (nlk:verb-arguments (nlk:find-verb (string-downcase (first child)) *launch-verbs*))))
-    (when (and (or serve session-id store-path ephemeral setup)
-               (or (member (first child) +launch-tail-verbs+) (member (first child) '(:login :machine-link))))
+    (when (and child (member (first child) '(:login :machine-link :add :profile :secrets :sandbox :gateway :update :web :generations :rollback :snapshot :snapshots))
+               (or serve session-id store-path ephemeral setup))
       (launch-usage-error "~a is a command of its own: nodecode [-p NAME] ~:*~a ..."
                           (substitute #\Space #\- (string-downcase (first child)))))
     (values serve child session-id store-path ephemeral setup profile pristine
@@ -1233,7 +1239,6 @@ condition's report, exit 1."
           (:snapshot (image-main (cons "save" (second child))))
           (:snapshots (image-main (second child)))
           (:web (answer-and-quit (web-text (second child))))
-          (:ui (ui-main (second child) store-path))
           ;; what it waits on is said on stderr while it waits (CALL-SAYING-WAITS)
           (:add (answer-and-quit (call-saying-waits (lambda () (add-text (second child))))
                   (gateway-http-error (refusal)
@@ -1439,113 +1444,6 @@ journalctl until it is interrupted."
          (t (values (nlk:gateway-text words :command (nlk:gateway-command-name) :live #'gateway-live-facts)
                     0 :output)))
    (nlk:gateway-usage-error (refusal) (values (princ-to-string refusal) 2 :error))))
-
-(defun parse-ui-args (words)
-  "Parse argv WORDS for `nodecode ui' into a plist (:HELP :LISPTRON :PORT :TOKEN :CHANNEL :STARTUP-ID)."
-  (let ((rest (copy-list words))
-        (help nil) (lisptron nil) (port nil) (token nil) (channel "stable") (startup-id nil))
-    (flet ((need (flag)
-             (unless rest (launch-usage-error "ui ~a needs a value" flag))
-             (pop rest)))
-      (loop while rest
-            for w = (pop rest)
-            do (cond ((member w '("--help" "-h" "help") :test #'string=) (setf help t))
-                     ((string= w "--lisptron") (setf lisptron (need w)))
-                     ((string= w "--port")
-                      (let ((p (parse-integer (need w) :junk-allowed t)))
-                        (unless (and p (<= 1 p 65535))
-                          (launch-usage-error "ui --port must be 1..65535"))
-                        (setf port p)))
-                     ((string= w "--token") (setf token (need w)))
-                     ((string= w "--channel") (setf channel (need w)))
-                     ((string= w "--startup-id") (setf startup-id (need w)))
-                     (t (launch-usage-error "ui: unknown argument ~a" w)))))
-    (list :help help :lisptron lisptron :port port :token token
-          :channel channel :startup-id startup-id)))
-
-(defun resolve-ui-lisptron-root (explicit)
-  "Find the lisptron source directory from EXPLICIT, $NODECODE_LISPTRON, $LISPTRON_ROOT, or the native cell link."
-  (let ((cand (or explicit
-                  (uiop:getenv "NODECODE_LISPTRON")
-                  (uiop:getenv "LISPTRON_ROOT")
-                  (namestring (merge-pathnames "cells/nodecode-native/lisptron/" (nlk:home))))))
-    (and cand (probe-file cand) (truename (uiop:ensure-directory-pathname cand)))))
-
-(defun load-ui-lisptron (root)
-  "Load lisptron-nodecode from ROOT into this dedicated UI process."
-  (let* ((root (uiop:ensure-directory-pathname root))
-         (nodecode-dir (merge-pathnames "src/nodecode/" root))
-         (top-asd (merge-pathnames "lisptron.asd" root))
-         (nc-asd (merge-pathnames "src/nodecode/lisptron-nodecode.asd" root)))
-    (mapc #'asdf:register-immutable-system (asdf:already-loaded-systems))
-    (dolist (m '("SB-BSD-SOCKETS" "SB-POSIX" "SB-INTROSPECT" "SB-CLTL2" "SB-ROTATE-BYTE" "SB-MD5"))
-      (when (find-package m)
-        (pushnew m *modules* :test #'string-equal)))
-    (pushnew root asdf:*central-registry* :test #'equal)
-    (when (probe-file nodecode-dir)
-      (pushnew nodecode-dir asdf:*central-registry* :test #'equal))
-    (nlk::muffled-load
-     (lambda ()
-       (let ((*read-default-float-format* 'single-float))
-         (when (probe-file top-asd) (asdf:load-asd top-asd))
-         (when (probe-file nc-asd) (asdf:load-asd nc-asd))
-         (asdf:load-system "lisptron-nodecode"))))))
-
-(defun ui-main (words store-path)
-  "Run the native desktop window in its own OS process: read-only WAL store +
-loopback gateway link to the running organism."
-  (let ((opts (handler-case (parse-ui-args words)
-                (launch-usage-error (e)
-                  (print-answer-and-quit (princ-to-string e) 2 :error)))))
-    (when (getf opts :help)
-      (print-answer-and-quit
-       (nlk:verb-help-text (nlk:find-verb "ui" *launch-verbs*) :command "nodecode")
-       0 :output))
-    (let* ((store-path (or store-path nlk::*default-store-path*))
-           (root (resolve-ui-lisptron-root (getf opts :lisptron)))
-           (port (or (getf opts :port)
-                     (and store-path (live-published-endpoint store-path))
-                     (organism-port)))
-           (token (or (getf opts :token) (gateway-configured-operator-token))))
-      (unless root
-        (print-answer-and-quit "ui: lisptron tree not found (pass --lisptron PATH or install the desktop app)" 1 :error))
-      (unless port
-        (print-answer-and-quit "ui: no running organism found for this home (start `nodecode serve' or pass --port)" 1 :error))
-      (unwind-protect
-           (progn
-             (when (probe-file store-path)
-               (nlk:open-store-readonly :path store-path))
-             (load-ui-lisptron root)
-             (let ((pkg (find-package "LISPTRON.NODECODE")))
-               (unless pkg
-                 (print-answer-and-quit "ui: lisptron-nodecode package did not load" 1 :error))
-               (let ((tr (find-symbol "*ORGANISM-TRANSPORT*" pkg))
-                     (ep (find-symbol "*ORGANISM-ENDPOINT*" pkg))
-                     (open-fn (or (find-symbol "OPEN-REMOTE-CHAT" pkg)
-                                  (find-symbol "OPEN-CHAT" pkg)))
-                     (open-p (find-symbol "CHAT-OPEN-P" pkg)))
-                 (when tr (setf (symbol-value tr) :remote))
-                 (when ep (setf (symbol-value ep)
-                                (list :port port :token token :store-path store-path
-                                      :channel (getf opts :channel)
-                                      :startup-id (getf opts :startup-id))))
-                 (unless (and open-fn (fboundp open-fn))
-                   (print-answer-and-quit "ui: OPEN-CHAT not found in lisptron.nodecode" 1 :error))
-                 (unwind-protect
-                      (progn
-                        (funcall open-fn
-                                 :channel (getf opts :channel)
-                                 :startup-id (getf opts :startup-id))
-                        (handler-case
-                            (loop while (and open-p (fboundp open-p) (funcall open-p))
-                                  do (sleep 0.2))
-                          (sb-sys:interactive-interrupt () nil)))
-                   (dolist (stop-name (quote ("STOP-REMOTE-UI-CONTROL" "STOP-REMOTE-NATIVE-SYNC" "CLOSE-REMOTE-CONTROL-WS")))
-                     (let ((fn (find-symbol stop-name pkg)))
-                       (when (and fn (fboundp fn))
-                         (ignore-errors (funcall fn)))))))))
-        (ignore-errors (nlk:close-store)))
-      (uiop:quit 0))))
 
 (defun web-text (words)
   "`nodecode web': the page's link for the organism serving this home, opened

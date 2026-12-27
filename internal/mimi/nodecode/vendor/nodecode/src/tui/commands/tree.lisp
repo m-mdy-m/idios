@@ -5,17 +5,18 @@
 (in-package #:nodecode.evolved)
 
 ;;; --- /tree files preview + restore confirm stage --------------------------
-;;; Checkpoint chrome: the selected /tree row lazily fetches and shows its
-;;; changed files ("3 file changes: a.lisp, b.lisp, c.lisp, +2 more"), and
-;;; picking a user-prompt row interposes the two-option
+;;; The Zig checkpoint chrome: the selected /tree row lazily fetches and
+;;; shows its changed files ("3 file changes: a.zig, b.zig, c.zig, +2
+;;; more"), and picking a user-prompt row interposes the two-option
 ;;; "Restore checkpoint" dialog before any navigation fires.
 
 (defun checkpoint-file-change-label (count)
-  "\"N file change(s)\" (singular drops the s)."
+  "\"N file change(s)\" — the Zig fileChangeLabel (singular drops the s)."
   (format nil "~d file change~:p" count))
 
 (defun checkpoint-file-list-label (paths &key (max-paths 3))
-  "Up to MAX-PATHS paths \", \"-joined with a \", +K more\" overflow tail."
+  "Up to MAX-PATHS paths \", \"-joined with a \", +K more\" overflow tail
+(the Zig session_dialogs fileListLabel)."
   (let* ((shown (subseq paths 0 (min max-paths (length paths))))
          (overflow (- (length paths) (length shown))))
     (format nil "~{~a~^, ~}~@[, +~d more~]"
@@ -23,16 +24,16 @@
 
 (defun checkpoint-files-suffix (count &optional paths)
   "The selected-row files chrome: \"  ·  N file changes\" bare until the
-path list lands, then \": p1, p2, p3, +K more\". Empty PATHS keep the
-bare count."
+path list lands, then \": p1, p2, p3, +K more\" (Zig dialogs.zig selected
+tree-row composition). Empty PATHS keep the bare count."
   (format nil "  ·  ~a~@[: ~a~]"
           (checkpoint-file-change-label count)
           (and paths (checkpoint-file-list-label paths))))
 
 (defun checkpoint-row-ensure-files (row fetch &aux (value (picker-row-value row))
                                                    (checkpoint-id (getf value :checkpoint-id)))
-  "The lazy files arm for one highlighted /tree ROW: rows without a capture
-or with zero
+  "The lazy files arm for one highlighted /tree ROW (Zig
+pendingSessionTreeCheckpointFiles): rows without a capture or with zero
 count never fetch; a loaded row never refetches; FETCH => (values files
 ok) — a failed fetch (OK NIL) leaves the row bare so the next highlight
 retries. => ROW."
@@ -49,7 +50,8 @@ retries. => ROW."
                 (getf (picker-row-value row) :files) files
                 (getf (picker-row-value row) :file-change-count) count
                 (picker-row-suffix row)
-                ;; No files: omit the chrome rather than drawing `0 file changes'.
+                ;; No files: no chrome (a bare `0 file changes' is chrome
+                ;; the Zig never drew either).
                 (if (plusp count)
                     (checkpoint-files-suffix count files)
                     ""))))))
@@ -164,22 +166,25 @@ stretches down to the row that line starts on."
       (declare (ignore second))
       (format nil "~2,'0d:~2,'0d" hour minute))))
 
-(defun metro-start-ms (entry)
-  (iso-8601-ms (json-value entry :string "started_at")))
+(defun metro-span-ms (entry)
+  "Listing ENTRY's span in milliseconds, its STARTED_AT to its ENDED_AT; NIL
+while it has no end (an absent end is no zero)."
+  (let ((from (when-let (start (json-value entry :string "started_at")) (iso-8601-ms start)))
+        (to (when-let (end (json-value entry :string "ended_at")) (iso-8601-ms end))))
+    (and from to (max 0 (- to from)))))
 
-(defun metro-span-ms (entry &optional (from (metro-start-ms entry)))
-  "ENTRY's elapsed time, NIL while its end is unknown."
-  (when-let (to (iso-8601-ms (json-value entry :string "ended_at")))
-    (and from (max 0 (- to from)))))
-
-(defun metro-nodes (entries prompts children &aux (by-id (make-hash-table :test #'equal))
-                                                  (nodes '()) (recap-heads '()))
+(defun metro-nodes (entries children &aux (prompts (make-hash-table :test #'equal))
+                                          (by-id (make-hash-table :test #'equal))
+                                          (nodes '()))
   "The /tree graph's turns over the listing ENTRIES, in the order they ran: a
 plist per prompt row that is no recap -- :ID, :ENTRY, :PARENT (the nearest
 listed turn above it that is no recap; NIL at a root), :CALLS (CHILDREN's tool
 rows under it), :HEAD-P (it, or a recap of it, is the head), :ON-CHAIN, :START
 (epoch ms), :SPAN (ms; NIL while it runs) and :ENDING. A recap whose turn the
 listing does not carry stays a node. => (values NODES BY-ID)."
+  (dolist (entry entries)
+    (when (checkpoint-turn-entry-p entry)
+      (setf (gethash (gethash "turn_id" entry) prompts) entry)))
   (flet ((up (entry)
            ;; The nearest listed ancestor that is no recap.
            (do ((parent (gethash "parent_turn_id" entry)
@@ -187,26 +192,25 @@ listing does not carry stays a node. => (values NODES BY-ID)."
                ((not (and (stringp parent) (gethash parent prompts))) nil)
              (unless (metro-recap-p (gethash parent prompts))
                (return parent)))))
-    (loop for entry in entries when (checkpoint-turn-entry-p entry)
-          do (let* ((id (gethash "turn_id" entry))
-                    (parent (up entry))
-                    (recap (metro-recap-p entry))
-                    (head (eq t (gethash "is_head" entry))))
-               (when (and recap head) (push parent recap-heads))
-               (unless (and parent recap)
-                 (let ((start (metro-start-ms entry)))
-                   (push (setf (gethash id by-id)
-                               (list :id id :entry entry :parent parent :calls (gethash id children)
-                                     :head-p head :on-chain (eq t (gethash "on_head_chain" entry))
-                                     :start start :span (metro-span-ms entry start)
-                                     :ending (json-value entry :string "ending")
-                                     :position (or (json-value entry :integer "log_position") 0)))
-                         nodes))))))
-  ;; Resolve the recap's head mark after building the index, so the parent
-  ;; need not have come first in this listing.
-  (dolist (id recap-heads)
-    (when-let (node (gethash id by-id))
-      (setf (getf node :head-p) t)))
+    (dolist (entry (remove-if-not #'checkpoint-turn-entry-p entries))
+      (let ((id (gethash "turn_id" entry))
+            (parent (up entry))
+            (start (json-value entry :string "started_at")))
+        (unless (and parent (metro-recap-p entry))
+          (push (setf (gethash id by-id)
+                      (list :id id :entry entry :parent parent :calls (gethash id children)
+                            :head-p (eq t (gethash "is_head" entry))
+                            :on-chain (eq t (gethash "on_head_chain" entry))
+                            :start (and start (iso-8601-ms start))
+                            :span (metro-span-ms entry)
+                            :ending (json-value entry :string "ending")
+                            :position (or (json-value entry :integer "log_position") 0)))
+                nodes))))
+    ;; A recap at the head puts the head on its turn, the one it is read under.
+    (dolist (entry entries)
+      (when (and (checkpoint-turn-entry-p entry) (metro-recap-p entry) (eq t (gethash "is_head" entry)))
+        (when-let (node (gethash (up entry) by-id))
+          (setf (getf node :head-p) t)))))
   (values (stable-sort (nreverse nodes) #'< :key (lambda (node) (getf node :position))) by-id))
 
 (defun metro-layout (nodes main-p &aux (index (make-hash-table :test #'equal))
@@ -469,15 +473,28 @@ option draws as many rows. NIL for a turn the graph does not hold."
 one's clock time to the last one's end."
   (let* ((nodes (getf state :nodes))
          (lines (count-if #'metro-line-nodes (getf (getf state :layout) :lines)))
-         (span (loop for node in nodes for start = (getf node :start)
-                     when start minimize start into from
-                                and maximize (+ start (or (getf node :span) 0)) into to
-                                and count t into timed
-                     finally (return (when (plusp timed)
-                                       (format nil "~a → ~a" (metro-clock from) (metro-clock to)))))))
-    (format nil " ~d turn~:p · ~d line~:p~@[ · ~a~]" (length nodes) lines span)))
+         (starts (loop for node in nodes when (getf node :start) collect (getf node :start)))
+         (ends (loop for node in nodes
+                     when (getf node :start)
+                       collect (+ (getf node :start) (or (getf node :span) 0)))))
+    (format nil " ~d turn~:p · ~d line~:p~@[ · ~a~]"
+            (length nodes) lines
+            (and starts (format nil "~a → ~a"
+                                (metro-clock (reduce #'min starts))
+                                (metro-clock (reduce #'max ends)))))))
 
-;;; The fold holds only this opening's directory and gestures.
+;;; --- the /tree turn fold --------------------------------------------------
+;;; The listing is one row per checkpoint, and a session of 20 turns and 270
+;;; tool calls is 290 of them: the turns drown in their own tool traffic. The
+;;; dialog folds it the way /sessions folds forks — a turn is one row, its
+;;; tool rows are the branch under it, drawn only while the turn is open —
+;;; and every turn starts closed, so /tree opens on the turns themselves and
+;;; one Right opens the turn the operator is looking at.
+;;;
+;;; The fold rides the dialog in a side table rather than a slot: a running
+;;; image cannot grow a structure a slot, and the fold must reach a shell that
+;;; is already up.
+
 (nlk:define-side-table tree-fold (:weakness :key)
   "The open /tree dialog -> its fold, a plist: :ENTRIES the listing in its own
 order, :TURNS the ids the listing names as turns, :CHILDREN the tool rows
@@ -492,15 +509,20 @@ keeps while its tool rows hang under it."
 
 (defun tree-fold-index (entries &aux (turns (make-hash-table :test #'equal))
                                      (children (make-hash-table :test #'equal)))
-  "Index the listing's prompts and the tool rows after each one, in the
-listing's order. Every turn starts closed."
+  "The /tree dialog's fold over the listing ENTRIES: the turns it names and,
+under each, the tool rows that followed it — filed by their own TURN_ID,
+against the turns seen so far, so a row can never hang under a turn the
+listing did not list. Every turn starts closed."
   (dolist (entry entries)
     (let ((turn-id (gethash "turn_id" entry)))
       (when (stringp turn-id)
-        (cond ((checkpoint-turn-entry-p entry) (setf (gethash turn-id turns) entry))
-              ((gethash turn-id turns) (push entry (gethash turn-id children)))))))
-  (maphash (lambda (id calls) (setf (gethash id children) (nreverse calls))) children)
-  (multiple-value-bind (nodes by-id) (metro-nodes entries turns children)
+        (if (checkpoint-turn-entry-p entry)
+            (setf (gethash turn-id turns) t)
+            (when (gethash turn-id turns)
+              (alexandria:appendf (gethash turn-id children) (list entry)))))))
+  ;; The graph the rows paint: the turns in the order they ran (METRO-NODES)
+  ;; on the rails of the head's line as the listing stands (METRO-LAYOUT).
+  (multiple-value-bind (nodes by-id) (metro-nodes entries children)
     (list :entries entries :turns turns :children children
           :open (make-hash-table :test #'equal)
           :nodes nodes :by-id by-id
@@ -552,6 +574,15 @@ listing carried is lost."
                    (push kid-row rows))))))
   (nreverse rows))
 
+(defun tree-fold-turn-value (state turn-id)
+  "The row value TURN-ID's own row carries in STATE's fold as it now stands —
+the seat a gesture leaves the cursor on."
+  (loop for row in (tree-fold-rows state)
+        for value = (picker-row-value row)
+        when (and (equal turn-id (getf value :turn-id))
+                  (equal "user_message" (getf value :kind)))
+          return value))
+
 (defun fold-arrow (model direction id open children-p parent relay)
   "One Left/Right over a picker fold whose OPEN table holds the ids drawn
 open: Right opens ID when it has children (CHILDREN-P) and is closed; Left
@@ -591,10 +622,7 @@ the search's, not the fold's. => T when the fold moved."
                       ;; as it now stands, the cursor back on SEAT-TURN's row.
                       (setf dialog.rows (tree-fold-rows state))
                       (picker-reseat-selection dialog
-                       (loop for row in dialog.rows for value = (picker-row-value row)
-                             when (and (equal seat-turn (getf value :turn-id))
-                                       (equal "user_message" (getf value :kind)))
-                               return value))))))))
+                                               (tree-fold-turn-value state seat-turn))))))))
 
 (defun checkpoint-picker-row (entry &key child children open)
   "One /tree picker row from a checkpoint listing entry."
@@ -663,7 +691,7 @@ the search's, not the fold's. => T when the fold moved."
                   :detail descriptor
                   :checkpoint-id checkpoint-id
                   ;; The prompt excerpt doubles as the restore dialog's
-                  ;; third-row summary.
+                  ;; third-row summary (the Zig item.summary hand-off).
                   :summary (if user-p prompt "")
                   :file-change-count files))))
 
@@ -715,8 +743,9 @@ the search's, not the fold's. => T when the fold moved."
                             (tree-move-rows state value option
                                             (docked-panel-room model.term-width)))))
                (t
-                ;; Tool rows keep direct Enter-navigate - the head on the
-                ;; turn, the workspace at that call - with no confirm stage.
+                ;; Tool rows keep direct Enter-navigate — the head on the
+                ;; turn, the workspace at that call — the Zig /tree dialog
+                ;; had no confirm stage for them either.
                 (navigate "turn")
                 nil))))
          :searchable t
@@ -751,10 +780,11 @@ the search's, not the fold's. => T when the fold moved."
         (setf (tree-fold model.dialog) state)
         nil)))
 (defun relative-age-label (updated-at now-ms)
-  "Relative age copy: \"just now\", \"Nm ago\", \"Nh ago\", \"Nd ago\"; a
-stamp that does not parse passes through verbatim."
+  "The Zig relativeAgeLabel copy: \"just now\", \"Nm ago\", \"Nh ago\",
+\"Nd ago\"; a stamp that does not parse passes through verbatim."
   ;; The shell's ISO-8601-MS is this image's one reader for the stamp shape
-  ;; the wire writes, declining invalid dates.
+  ;; the wire writes, and it declines the same garbage the Zig days-from-civil
+  ;; parser declined.
   (let* ((updated (iso-8601-ms updated-at))
          (diff (and updated (floor (- now-ms updated) 1000))))
     (cond ((null updated) updated-at)

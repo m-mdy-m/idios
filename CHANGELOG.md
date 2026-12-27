@@ -8,6 +8,7 @@
 - The expanded chat fills the window, with a conversation list and a centred reading column.
 - Persian and Arabic text takes its own direction per paragraph; code stays left to right.
 - A failed or stopped answer can be retried, and new text no longer pulls you down while you read earlier messages.
+
 ### Mimi Nodecode runtime (#151)
 
 - Saving the resume cursor is bounded, so a stalled store cannot block shutdown.

@@ -65,7 +65,7 @@ while the terminal has not said, which nothing guesses at."
         (when (and fg bg)
           (setf style (style-with
                        style :fg (blend-rgb
-                                  fg bg 63)))))) ; 4.5:1 contrast floor
+                                  fg bg 63)))))) ; Zig's 4.5:1 contrast floor
     (when seg.dim
       (setf style (dim-style style)))
     (when (or seg.bold seg.italic seg.underline seg.strike)
@@ -113,7 +113,7 @@ of them that does."
   ;; the edge (the chrome … of CLIP-TEXT-TO-WIDTH, the docked row's
   ;; gap-dot-pad ` … '); its own display width comes out of the budget, so a
   ;; mark wider than WIDTH is dropped and the cut stays bare. Without it the
-  ;; cut is bare too (unwrapped panel truncation). The one row
+  ;; cut is bare too, the Zig `.wrap = .none' panel truncation. The one row
   ;; painter's overflow guard: a row never exceeds the width it was asked for,
   ;; so a lane that cannot fit — the live turn bar naming a long model on a
   ;; narrow window — elides instead of spilling past the edge into the
@@ -141,8 +141,8 @@ of them that does."
 
 (defun render-row (prefix-segs body-segs fill-bg width &key shadow)
   "One painted viewport row, never wider than WIDTH."
-  ;; A fill paints the row background to WIDTH; bare rows end at their content.
-  ;; SHADOW paints the row's text at less light; the
+  ;; A fill paints the row background to WIDTH; bare rows end at their content
+  ;; (Zig lineWithChrome). SHADOW paints the row's text at less light; the
   ;; fill is not text and keeps its tone.
   (let* ((segs (clip-segs (append prefix-segs body-segs) width :mark "…"))
          (content (apply #'concatenate 'string
@@ -341,7 +341,7 @@ glint crosses and the time it set off (GLINT-OVERLAY)."
     (let ((fill-bg (or (and line.fill
                             (visual-style-bg (style-for-tone line.fill)))
                        ;; Unfilled rows still paint the canvas to full width:
-                       ;; the full-frame canvas fill means no row ever ends on the
+                       ;; the Zig frame memset means no row ever ends on the
                        ;; terminal's default background (NIL under :none, so
                        ;; plain-text goldens keep their ragged right edge).
                        (canvas-fill-bg)))
@@ -355,7 +355,7 @@ glint crosses and the time it set off (GLINT-OVERLAY)."
                   (list* (make-seg :text (spaces cont-indent))
                          (append marks (list (make-seg :text (spaces (- line.hang (segs-display-width marks))))))))))
       (if line.rule
-          ;; A full-width thematic-break rule.
+          ;; A full-width thematic-break rule (Zig markdown_rule_fill).
           (let ((rule (make-string (lline-widths line width) :initial-element #\─)))
             (values (list (render-row (list (make-seg :text lead))
                                       (list (make-seg :text rule :tone line.tone :dim line.dim))
@@ -491,7 +491,7 @@ identity."
          (list rows plain))))))
 
 ;;; --- row chrome: transcript rows to logical lines --------------------------
-;;; Per-kind transcript chrome: assistant prose in plain
+;;; The per-kind table from src/tui/transcript.zig: assistant prose in plain
 ;;; foreground (NOT the assistant green — that tone marks identity chrome),
 ;;; reasoning as that same prose under a shadow (the text at less light
 ;;; on the same canvas, not a quieter tone and not a darker band), user
@@ -501,13 +501,14 @@ identity."
 ;;; failures as "■ Error:" diagnostic blocks.
 
 (defun block-pad-lline (tone &aux (cache (load-time-value (make-hash-table :test 'eq))))
-  "One blank padding row that every transcript block owns above and below
-its body."
+  "One blank padding row — the Zig block_padding viewport line every
+transcript block owns above and below its body (render_plan.zig
+collectTranscriptRows)."
   ;; TONE, when non-NIL, extends a filled block's background through the pad
   ;; so the block reads as a card rather than a bare painted line; NIL leaves
   ;; the pad on the canvas, which is what the unfilled styles (assistant
   ;; prose, reasoning, tool blocks) render. The :status role keeps the
-  ;; plain-text projection at a single space. Interned per
+  ;; plain-text projection at the Zig writer's single space. Interned per
   ;; tone: pads are immutable like every rendered lline (the hover pass copies
   ;; before it writes), so every block shares the same pad object and
   ;; LLINE-RENDER memoizes its paint once per theme.
@@ -572,18 +573,17 @@ for a row that is no tool call, or a tool that module has no words for."
       (setf (row-load-errors row) (append (row-load-errors row) (list text)))
       t)))
 
-(defun displayed-tool-status (row)
-  "A shell-load error overrides the tool's own status on every card."
-  (if (row-load-errors row) "error" row.tool-status))
-
 (defun tool-failure-text (row)
   "A tool's status suffix plus its explicit error code; shell-load errors remain live-only."
   ;; Only a code the result carries rides the word: without this, a stand-in
   ;; `EVAL-FAILED' behind `failed' would say the same thing twice.
-  (let ((code (when (equal "eval" row.tool-name)
-                (if (row-load-errors row) "SHELL-LOAD-FAILED"
-                    (json-value row.metadata :text "error" "code")))))
-    (format nil "~a~@[ [~a]~]" (tool-status-text (displayed-tool-status row) (row-exit-document row)) code)))
+  (let* ((shell-error (row-load-errors row))
+         (status (if shell-error "error" (transcript-row-tool-status row)))
+         (code (and (equal "eval" (transcript-row-tool-name row))
+                    (if shell-error "SHELL-LOAD-FAILED"
+                        (json-value (transcript-row-metadata row) :text "error" "code")))))
+    (format nil "~a~@[ [~a]~]"
+            (tool-status-text status (row-exit-document row)) code)))
 
 (defun exit-end (exited &optional words)
   "EXEC-END of EXITED, an exit's document -- with WORDS, EXEC-END-WORDS."
@@ -629,7 +629,9 @@ last line."
                        (t (list (make-lline :text (substitute #\Space #\Newline command)
                                             :tone :syntax-function
                                             :spans (command-token-spans command)))))))
-    (append-status-text (car (last llines)) (displayed-tool-status row) status-text
+    (append-status-text (car (last llines))
+                        (if (row-load-errors row) "error" row.tool-status)
+                        status-text
                         (json-value row.metadata :object "background_shell"))
     llines))
 
@@ -701,10 +703,6 @@ Compact labels hang under their detail; compound activity titles keep their layo
         (setf (lline-hang line) hang))))
   line)
 
-(defun verb-detail-lline (verb detail &optional (tone :tool))
-  "A single action and its muted detail, aligned like a compound title."
-  (append-title-detail (title-phrases-lline (list (list verb "" nil nil)) :verb-tone tone) detail))
-
 (defun append-status-text (title status status-text &optional exited)
   "Write STATUS-TEXT onto TITLE's end, spanned in the tone the tool STATUS
 earns — :danger for an error or for a call that ran on in the background and
@@ -774,14 +772,17 @@ none (a search, a play) is a tool call."
       (and (member name *shell-tool-names* :test #'equal) t)
       (and (tool-argument-text row.tool-args +tool-command-keys+) t)))
 
-(defun append-tool-status (line row)
-  (append-status-text line (displayed-tool-status row) (tool-failure-text row) (row-exit-document row)))
-
-(defun tool-summary-lline (row &aux (name (or (json-value row.tool-name :text) "…")))
-  "The tool identity, note and status even for an edit or a call with no words."
-  (append-tool-status (verb-detail-lline (if (equal name "eval") "Eval" name)
-                                        (or (tool-summary-words row) (tool-arguments-detail row.tool-args)))
-                      row))
+(defun tool-summary-lline (row)
+  "The tool's own identity, note and status, even when its result includes
+edits; a call no words name, its name and what it was handed."
+  (let* ((name (or (json-value row.tool-name :text) "…"))
+         (title (title-phrases-lline (list (list (if (equal name "eval") "Eval" name) "" nil nil))))
+         (summary (or (tool-summary-words row) (tool-arguments-detail row.tool-args))))
+    (append-title-detail title summary)
+    (append-status-text title (if (row-load-errors row) "error" row.tool-status)
+                        (tool-failure-text row)
+                        (row-exit-document row))
+    title))
 
 (defun fork-tree-llines (row width &key (indent 0))
   "Call ROW's forks, one line each on the rails /sessions draws, while the
@@ -835,8 +836,9 @@ line of its answer. NIL for a call that forked nothing."
                       (clip-lline line width))))))
 
 (defun tool-header-llines (row &aux (activity (row-activity row))
-                                    (open (detail-open-p (tool-row-expand-key row)))
-                                    (status (displayed-tool-status row)))
+                                    (status (if (row-load-errors row) "error" row.tool-status))
+                                    (exited (json-value row.metadata :object "background_shell"))
+                                    (status-text (tool-failure-text row)))
   "The tool card's header."
   ;; A call this image has words for (ROW-ACTIVITY) is titled by them, its
   ;; commands stand under the title while the title could not carry them
@@ -845,26 +847,30 @@ line of its answer. NIL for a call that forked nothing."
   ;; tool with no words keeps its name and raw arguments.
   (if (null activity)
       (if (tool-note row)
-          (cons (tool-summary-lline row) (when open (tool-command-llines row)))
-          (tool-command-llines row :status-text (tool-failure-text row)))
-      (let* ((code (activity-code-title-p activity))
-             (entries (activity-entries activity))
-             (title (cond (code (make-lline :text activity.head :tone :syntax-function
-                                            :spans (command-token-spans activity.head)))
-                          (entries (title-phrases-lline
-                                    (activity-entries-phrases entries
-                                      :running (member status '("running" "background") :test #'equal))))
-                          (t (tool-summary-lline row)))))
-        (when entries (append-title-detail title (tool-note row)))
-        (when (or entries code)
-          (append-status-text title status (tool-failure-text row)
-                              (json-value row.metadata :object "background_shell")))
+          (append (list (tool-summary-lline row))
+                  (when (detail-open-p (tool-row-expand-key row))
+                    (tool-command-llines row)))
+          (tool-command-llines row :status-text status-text))
+      (let* ((title (if (activity-code-title-p activity)
+                        (make-lline :text activity.head :tone :syntax-function
+                                    :spans (command-token-spans activity.head))
+                        (if (activity-entries activity)
+                            (title-phrases-lline
+                             (activity-entries-phrases (activity-entries activity)
+                                                      :running (member status '("running" "background")
+                                                                       :test #'equal)))
+                            (tool-summary-lline row)))))
+        (when (activity-entries activity)
+          (append-title-detail title (tool-note row)))
+        ;; A code title has no entries (ACTIVITY-CODE-TITLE-P), so either arm, never both.
+        (when (or (activity-entries activity) (activity-code-title-p activity))
+          (append-status-text title status status-text exited))
         (append-row-diff-stats title row)
         (append
          (list title)
          ;; `$ <command>' lines for the commands a closed card's title could not carry whole.
-         (when (and (not open) (eq :command activity.family))
-           (loop for (kind source) in entries
+         (when (and (not (detail-open-p (tool-row-expand-key row))) (eq :command activity.family))
+           (loop for (kind source) in (activity-entries activity)
                  when (and (eq :command kind) (stringp source) (plusp (length (nlk:trimmed source)))
                            (not (search source title.text)))
                    ;; The `$ ' line is the source's first line, trimmed — the head
@@ -873,10 +879,13 @@ line of its answer. NIL for a call that forked nothing."
                    ;; painted row cannot jump.
                    collect (make-lline :text (format nil "$ ~a" (nlk:trimmed (substitute #\Space #\Tab (first-line source))))
                                        :tone :muted :dim t :role :tool-cont)))
-         (when open
+         (when (detail-open-p (tool-row-expand-key row))
            (let ((snippet (tool-command-llines row)))
              ;; A one-line snippet already stands as its own title.
-             (unless (and code (= 1 (length snippet)) (equal (lline-text (first snippet)) activity.head))
+             (unless (and (activity-code-title-p activity)
+                          (= 1 (length snippet))
+                          (equal (lline-text (first snippet))
+                                 activity.head))
                (mapcar (lambda (line) (copy-with lline line :role :tool-cont :dim t))
                        snippet))))))))
 
@@ -952,14 +961,14 @@ whole."
                                                     (json-value exited :object "stopped")
                                                     (json-value row.metadata :object
                                                                 "background_read" "stopped"))))
-  "Tool output behind the ⎿ gutter, dimmed, collapsed to a 5-visual-row
+  "Tool output behind the ⎿ gutter, dimmed, collapsed to the Zig 5-visual-row
 window: two head rows, one \"⋮ +N lines (click to expand)\" clause,
 two tail rows. A
 call that ran on in the background and exited shows the last lines its exit
 kept instead, in the danger tone unless it ended done, and the report of the
 condition it failed on after them, whole."
   ;; The budget counts wrapped visual rows at the tool body width, so one long
-  ;; line cannot inflate the preview. The
+  ;; line cannot inflate the preview (Zig toolOutputPreviewForWidth). The
   ;; result reads as TOOL-RESULT-SHOWN has it, the page's reading too: a
   ;; run/write_stdin envelope as its stream, an eval result as the
   ;; text it produced without the harness's notes to the model, a background
@@ -988,7 +997,7 @@ condition it failed on after them, whole."
          (total (reduce #'+ llines :key (lambda (ll) (length (lline-fragments ll width))))))
     (append
      (if (or (detail-open-p (tool-row-expand-key row))
-             (<= total 5))              ; max output preview lines
+             (<= total 5))              ; the Zig max_output_preview_lines budget
          llines
          ;; Two visual rows each side of the omission line.
          (append

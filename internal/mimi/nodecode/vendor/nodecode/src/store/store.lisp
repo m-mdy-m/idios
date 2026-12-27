@@ -163,18 +163,7 @@ durable that never was."))
   ;; drains it). A slot, not a global, so the memory lives and dies with the
   ;; store it mirrors: a reopened store starts empty by construction. Its own
   ;; lock (SB-EXT:WITH-LOCKED-HASH-TABLE) guards it and the rings inside.
-  (committed (make-hash-table :test #'equal) :type hash-table)
-  ;; The read-only connection each thread reads on, per thread (READER-FOR).
-  ;; Opening one costs 1.4 ms on this store -- more than the read it serves --
-  ;; and the window reads a room's transcript and its alerts while drawing a
-  ;; frame, so the connection is kept, not made per call. Strong keys: this
-  ;; table is what closes the reader of a thread that ended (CLOSE-ENDED-
-  ;; READERS). Weak keys dropped the entry with its thread and left the
-  ;; connection open, two descriptors a turn, until the image ran out.
-  (readers (make-hash-table :test #'eq :synchronized t) :type hash-table)
-  ;; True when opened via OPEN-STORE-READONLY: query_only connection with no
-  ;; writer lease, so a separate client process can read WAL alongside the owner.
-  (read-only nil :type boolean))
+  (committed (make-hash-table :test #'equal) :type hash-table))
 
 (defvar *store* nil
   "The image's durable store, or NIL. OPEN-STORE sets it; CLOSE-STORE clears it.")
@@ -196,10 +185,6 @@ durable that never was."))
   (and store
        store.handle
        (= store.owner-pid (sb-posix:getpid))))
-
-(defun store-read-only-p (&optional (store *store*))
-  "True when STORE is open in read-only WAL mode without a writer lease."
-  (and (store-open-p store) store.read-only))
 
 (defun require-open-store (&optional (store *store*))
   "Return STORE's handle, or signal STORE-NOT-OPEN -- STORE-BROKEN while a
@@ -272,39 +257,12 @@ own, off *STORE-LOCK*."
   ;; second writer.
   (if (or *store-reader* (not (eq *after-commit* :none)) (not (store-open-p)))
       (funcall function)
-      (let ((*store-reader* (reader-for *store*)))
-        (funcall function))))
-
-(defun close-ended-readers (store)
-  "Close and forget the readers of STORE whose threads have ended. => how many."
-  ;; A reader is its thread's alone, so once the thread is gone nothing can be
-  ;; mid-query on it and it closes here, off *STORE-LOCK*.
-  (let* ((readers (store-readers store))
-         (ended (sb-ext:with-locked-hash-table (readers)
-                  (loop for thread being the hash-keys of readers using (hash-value reader)
-                        unless (bt2:thread-alive-p thread)
-                          collect reader
-                          and do (remhash thread readers)))))
-    (dolist (reader ended (length ended))
-      (ignore-errors (sqlite:disconnect reader)))))
-
-(defun reader-for (store)
-  "This thread's read-only connection to STORE, opened once and kept (the
-store's READERS), so a scope that reads inside a frame pays neither the store
-lock nor a connect. Opening one first closes the readers of threads that have
-ended (CLOSE-ENDED-READERS); CLOSE-STORE closes them all."
-  ;; A closed reader -- the store was closed under this thread's feet, or its
-  ;; connection failed -- is replaced rather than returned. The sweep rides
-  ;; the connect, not the read: a turn's first read opens its reader, so the
-  ;; readers left open are this image's live threads and those that ended
-  ;; since the last connect, however long it runs.
-  (let ((reader (gethash (bt2:current-thread) (store-readers store))))
-    (when (and reader (ignore-errors (sqlite:execute-single reader "select 1") t))
-      (return-from reader-for reader))
-    (close-ended-readers store)
-    (let ((reader (sqlite:connect (store-path store) :busy-timeout 5000)))
-      (sqlite:execute-non-query reader "pragma query_only = on")
-      (setf (gethash (bt2:current-thread) (store-readers store)) reader))))
+      (let ((reader (sqlite:connect (store-path *store*) :busy-timeout 5000)))
+        (unwind-protect
+             (progn (sqlite:execute-non-query reader "pragma query_only = on")
+                    (let ((*store-reader* reader))
+                      (funcall function)))
+          (ignore-errors (sqlite:disconnect reader))))))
 
 (defmacro with-store-reader (() &body body)
   "Run BODY with its store reads on a read-only connection of their own,
@@ -590,7 +548,8 @@ ended the transaction (the ROLLBACK's own when NIL)."
 
 ;;; --- lifecycle ----------------------------------------------------------
 
-;;; Database lifetime lease. Two sidecars next to the database:
+;;; Ownership is distilled from the Zig gateway's database lifetime lease
+;;; (src/db/lease.zig). Two sidecars next to the database:
 ;;;
 ;;;   <db>.lock   the authority: an fcntl record lock held for the store's
 ;;;               lifetime. It dies with its holder, so there is no stale-pid
@@ -772,8 +731,9 @@ leaves the store free.")
         store.lock-fd nil))
 
 (defun publish-store-endpoint (port &optional (store *store*))
-  "Rewrite the holder sidecar with the gateway's bound PORT so a contender
-that loses the lock can attach instead of dying."
+  "Rewrite the holder sidecar with the gateway's bound PORT — the lease.zig
+publishEndpoint seam — so a contender that loses the lock can attach instead
+of dying."
   ;; NIL retracts a previous publication. No-op unless this process owns an
   ;; open store.
   (when (and (store-open-p store) store.lease-path)
@@ -807,7 +767,7 @@ store."
            (store (make-store :path full :lease-path lease-path :lock-fd lock-fd)))
       (unless lock-fd
         ;; The owner writes its sidecar right after locking; ride that
-        ;; publication window by polling briefly rather than
+        ;; publication window (lease.zig polls the same way) rather than
         ;; reporting an anonymous owner on a microsecond race.
         (wait-until (lambda () (read-store-holder full)) (deadline-after 0.25))
         (multiple-value-bind (pid port) (read-store-holder full)
@@ -841,41 +801,6 @@ store."
                              :reason (or (sqlite:sqlite-error-message condition) "a damaged database")))
             (t (error condition))))))))
 
-(defun open-store-readonly (&key (path *default-store-path*))
-  "Open the durable store at PATH in read-only WAL mode without taking a writer
-lease or lock file, so a separate client process (such as a native UI process)
-can read events and sessions directly alongside a live writer."
-  (bt2:with-recursive-lock-held (*store-lock*)
-    (when (store-open-p *store*)
-      (if (equal (namestring (store-path *store*)) (namestring path))
-          (return-from open-store-readonly *store*)
-          (error 'store-already-open :path (store-path *store*)
-                                     :requested-path path)))
-    (let ((full (merge-pathnames path)))
-      (unless (probe-file full)
-        (error 'store-unreadable :path (uiop:native-namestring full)
-                                 :reason "database file does not exist"))
-      (handler-case
-          (let ((handle (sqlite:connect full :busy-timeout 5000)))
-            (handler-case
-                (progn
-                  (sqlite:execute-non-query handle "pragma query_only = on")
-                  (let ((store (make-store :path full :handle handle
-                                           :lease-path nil :lock-fd nil
-                                           :read-only t)))
-                    (setf *store* store)
-                    (unless *save-hook-installed*
-                      (push (lambda () (ignore-errors (close-store))) sb-ext:*save-hooks*)
-                      (setf *save-hook-installed* t))
-                    store))
-              (error (condition)
-                (ignore-errors (sqlite:disconnect handle))
-                (error condition))))
-        (sqlite:sqlite-error (condition)
-          (error 'store-unreadable
-                 :path (uiop:native-namestring full)
-                 :reason (or (sqlite:sqlite-error-message condition) "sqlite error")))))))
-
 (defun close-store (&optional (store *store*))
   "Close STORE's handle and clear it."
   ;; Safe to call on a closed or NIL store, and safe in a forked child: a
@@ -896,11 +821,6 @@ can read events and sessions directly alongside a live writer."
            ;; held across fork would never be released in the child.
            (bt2:with-recursive-lock-held (*store-lock*)
              (when store.handle (ignore-errors (sqlite:disconnect store.handle)))
-             ;; The thread readers too: they are connections on the file this
-             ;; handle closed.
-             (loop for reader being the hash-values of (store-readers store)
-                   do (ignore-errors (sqlite:disconnect reader)))
-             (clrhash (store-readers store))
              (setf store.handle nil))
            (release-store-lease store))))
   (when (eq store *store*)

@@ -18,7 +18,7 @@ one place that rule above is implemented — and T as a second value then, so a
 caller that must tell a refusal from an answer need not read the words."
   ;; CONTROL is the FORMAT control the refusal is built with and LABEL its
   ;; first argument, the condition its second, so a lane whose copy is not the
-  ;; default "<verb> failed: <why>" shape keeps its own wording at
+  ;; default "<verb> failed: <why>" shape keeps its own Zig-parity wording at
   ;; the call site rather than losing it to the macro.
   (let ((reason (gensym "CONDITION")))
     `(handler-case (progn ,@body)
@@ -33,7 +33,7 @@ choice persists across restarts."
       (if (zerop (length args))
           (let* ((catalog (theme-catalog))
                  (current (saved-theme-selection))
-                 ;; Capture the original theme: Esc
+                 ;; The Zig ThemePreviewSession original_theme capture: Esc
                  ;; restores exactly the palette the dialog opened over,
                  ;; however many rows were previewed in between.
                  (original-palette *palette*))
@@ -42,17 +42,18 @@ choice persists across restarts."
              (mapcar (lambda (name)
                        (make-picker-row
                         :label name
-                        ;; Active-theme row marker: the
+                        ;; The Zig renderThemesDockedRow marker: the
                         ;; engaged theme names itself in the row, not
                         ;; only in the header.
                         :detail (if (equal name current) "current" "")
                         :value name))
                      catalog)
              #'slash-themes-op
-             ;; Opening lands on the engaged theme, so the open-time
+             ;; Opening lands on the engaged theme (the Zig
+             ;; themeDialogSelectionForCurrentTheme), so the open-time
              ;; highlight previews a no-op instead of the first row.
              :selection (or (position (or current (configured-theme-name)) catalog :test #'equal) 0)
-             ;; Live hotload:
+             ;; Live hotload (the Zig previewSelectedThemesDialogItem):
              ;; every highlight move — keys, search edits, hover — engages
              ;; the row's theme without persisting. An unresolvable name
              ;; keeps the current palette; preview is cosmetic.
@@ -351,8 +352,9 @@ So /models offers Cyber v1 twice: free (badged FREE), and paid from the plan or 
   "The models a turn can run on: the models.dev cache, the configured
 provider models, and each configured provider's fetched listing
 (PROVIDER-MODELS-CACHE-ENTRY), merged and — when any provider is connected (CONNECTED-PROVIDER-IDS) —
-retained to the connected set (unknown configured models are appended;
-unconfigured lanes are dropped), each row sized as a turn on it is (a configured
+retained to the connected set (the Zig gateway_models_catalog pipeline:
+mergeConfiguredProviderModels appends unknown models; retainConfiguredProviders
+drops unconfigured lanes), each row sized as a turn on it is (a configured
 window, then the listing's, then the catalog's),
 nodecode.ai's own (+OWN-PROVIDER+) first, then newest first (NEWER-MODEL-P)."
   ;; => plists (:provider :model :name :ctx), newest first, then one
@@ -531,8 +533,8 @@ selection summary."
           choices))
 
 (defun models-picker-title (count refreshing-p &key auxiliary)
-  "The models header counts the catalog inside the tab label itself; a live
-fetch says so after it."
+  "The Zig models header counts the catalog inside the tab label itself
+(appendModelsDockedTab); a live fetch says so after it."
   ;; The Auxiliary tab's list names itself in the title, so the operator knows
   ;; which model Enter moves.
   (format nil "~:[Models~;Auxiliary model~] (~d)~:[~; · fetching~]"
@@ -636,40 +638,39 @@ catalog too (PROVIDER-ID-REFUSAL)."
     (when model.band
       (render-state model))))
 
-(defun models-by-provider (rows)
-  "Index selectable model ids by provider, preserving the picker's order."
-  (let ((index (make-hash-table :test #'equalp)))
-    (dolist (row rows)
-      (when-let (value (picker-row-value row))
-        (push (second value) (gethash (first value) index))))
-    (loop for id being the hash-keys of index do
-      (setf (gethash id index) (nreverse (gethash id index))))
-    index))
-
-(defun models-provider-groups (&optional provider)
-  "One refreshed picker snapshot as (PROVIDER . IDS) pairs, including empty
-providers. With PROVIDER, refresh and return only that configured provider."
+(defun models (&optional provider)
+  "The catalog the shell's /models picker shows, as an answer instead of a
+dialog."
+  ;; Bare => an alist of (PROVIDER . MODEL-COUNT) over every provider the
+  ;; picker would list. With PROVIDER => (values IDS LISTING-ERROR): that
+  ;; provider's model ids and, when its fetched listing failed, why — the
+  ;; configured models still count. Stale or absent fetched listings are
+  ;; refreshed first (workers joined), so the answer is the picker's, not a
+  ;; cold cache's. An unconfigured PROVIDER refuses, naming the configured
+  ;; set.
   (check-type provider (or null provider-id))
-  (let* ((known (sort (copy-list (union (connected-provider-ids) (listable-provider-ids)
-                                        :test #'string-equal))
-                      #'string-lessp))
-         (wanted (if provider (list provider) known)))
+  (let ((known (sort (copy-list (union (connected-provider-ids)
+                                       (listable-provider-ids)
+                                       :test #'string-equal))
+                     #'string-lessp)))
     (when (and provider (not (member provider known :test #'string-equal)))
       (error "no provider ~s is configured~@[ (configured: ~{~a~^, ~})~]"
              provider known))
-    (when-let (stale (intersection wanted (stale-listable-provider-ids) :test #'string-equal))
+    (when-let (stale (intersection (if provider (list provider) known)
+                                   (stale-listable-provider-ids)
+                                   :test #'string-equal))
       (refresh-provider-models stale))
-    (let ((index (models-by-provider (models-catalog-picker-rows))))
-      (loop for id in wanted collect (cons id (gethash id index))))))
-
-(defun models (&optional provider)
-  "The picker's (PROVIDER . MODEL-COUNT) pairs, or for one PROVIDER its
-ids and any listing error as a second value. Configured models still count
-when a fetched listing failed."
-  (let ((groups (models-provider-groups provider)))
-    (if provider
-        (values (cdar groups) (getf (provider-models-cache-entry provider) :error))
-        (loop for (id . ids) in groups collect (cons id (length ids))))))
+    (let ((rows (models-catalog-picker-rows)))
+      (flet ((ids-for (id)
+               (loop for row in rows
+                     for value = (picker-row-value row)
+                     when (and value (string-equal (first value) id))
+                       collect (second value))))
+        (if provider
+            (values (ids-for provider)
+                    (getf (provider-models-cache-entry provider) :error))
+            (loop for id in known
+                  collect (cons id (length (ids-for id)))))))))
 
 (defvar *models-frequent-by-dialog* (make-hash-table :test #'eq :weakness :key)
   "Live-only ranking for the dialog that read it; retained usage owns history.")
@@ -677,25 +678,27 @@ when a fetched listing failed."
 (defparameter +frequently-used+ "Frequently used"
   "The heading over a models list's shortcuts from retained history.")
 
-(defun frequent-model-rows (rows history &aux (frequent '()))
-  "At most five distinct, available model rows in retained HISTORY order."
+(defun models-frequent-picker-rows (rows history &key providers &aux (frequent '()))
+  "Promote at most five available model pairs from retained HISTORY.
+With PROVIDERS, the rest of the root is providers, never more model rows."
   (loop for entry across history
         for value = (list (gethash "provider" entry) (gethash "model" entry))
         for row = (find value rows :key #'picker-row-value :test #'equal)
         when (and row (not (member row frequent :test #'eq))) do (push row frequent)
         when (= (length frequent) 5) do (loop-finish))
-  (nreverse frequent))
-
-(defun models-frequent-picker-rows (rows history)
-  "Promote frequently used rows in a provider's model list."
-  (if-let (frequent (frequent-model-rows rows history))
-    (append (list (make-picker-row :label +frequently-used+ :heading t))
-            frequent
-            (when-let (others (remove-if (lambda (row) (member row frequent)) rows))
-              (list* (make-picker-row :heading t)
-                     (make-picker-row :label "Other models" :heading t)
-                     others)))
-    rows))
+  (if (null frequent)
+      (or providers rows)
+      (let ((others (or providers
+                        (remove-if (lambda (row) (member row frequent :test #'eq)) rows))))
+        (append
+         (list (make-picker-row :label +frequently-used+ :heading t))
+         (mapcar (lambda (row) (if providers (models-root-row row) row))
+                 (reverse frequent))
+         (when others
+           (append (list (make-picker-row :heading t)
+                         (make-picker-row :label (if providers "Providers" "Other models")
+                                          :heading t))
+                   others))))))
 
 (defun models-dialog-catalog-rows (dialog)
   "The canonical model rows, narrowed by the dialog's existing tab strategy."
@@ -854,7 +857,7 @@ current caches, then refresh the fetched listings behind it."
      (open-picker-dialog
       model (models-picker-title (length rows) nil :auxiliary auxiliary) rows
       ;; The row's value is the (PROVIDER MODEL) token pair, so Enter
-      ;; routes the lane too ("select for session" semantics).
+      ;; routes the lane too — the Zig "select for session" semantics.
       (lambda (model tokens)
         (multiple-value-bind (notice failed)
             (if (functionp lands)
@@ -879,7 +882,8 @@ current caches, then refresh the fetched listings behind it."
       :searchable t
       :search-placeholder "Search models"
       :empty-label (if rows "No models found" "Loading the model list…")
-      ;; Models picker footer hint.
+      ;; The Zig models footer, minus the ctrl+g default and tab
+      ;; pagination chords this shell does not bind.
       :hint (case lands
               (:auxiliary "enter use as auxiliary  esc close  ↑↓ navigate")
               (:session "enter select for session  esc close  ↑↓ navigate")
@@ -1421,7 +1425,7 @@ MODEL's transport."
     (:plain (values (funcall op model) nil))
     (:args (values (funcall op model args) nil))
     (:name (values (funcall op model name) nil))
-    ;; No-args guard answers before the op runs.
+    ;; The Zig usage_help argument gate answers before the op runs.
     (:guarded (values (or (slash-no-args-guard name args) (funcall op model)) nil))
     ;; Local-process introspection on either shell (/gc): the facts
     ;; describe THIS image — its collections — not a session's state.
@@ -1509,8 +1513,8 @@ MODEL's transport."
                   nil)))))))
 
 (defun evict-args (args)
-  "The parse of /evict's ARGS => (values PERCENT THROUGH VALID-P), handling
-both percentage and turn forms: bare /evict sends neither;
+  "The parse of /evict's ARGS => (values PERCENT THROUGH VALID-P), the Zig
+executeEvictSlashCommand's and the turn form: bare /evict sends neither;
 `40` and `40%` both read a percent (the trailing sign is what a user types),
 0 and >100 are not valid; `through TURN' names the turn id eviction runs
 through. These are the lines /evict's dialog runs (bare.lisp) and /context's
@@ -1844,14 +1848,15 @@ skipped', linked to /status, whose Needs attention names each -- or NIL."
 
 (defun chat-begun-p (model)
   "Whether MODEL's chat has begun: a transcript row, a live turn, or a submit
-in flight. Until it has, the
+in flight (the Zig turn_command-projection-empty gate). Until it has, the
 shell is on its home screen, a dialog over it or not."
   (or (find-transcript-row (constantly t) model.state)
       model.turn-in-flight
       model.pending-command-id))
 
 (defun home-screen-p (model)
-  "Whether the landing/home screen is active: no chat begun, no notice, and no
+  "Whether the landing/home screen is active (Zig screens.zig isHomeScreen
+distilled to the state this shell carries): no chat begun, no notice, and no
 dialog but the setup walk's."
   ;; Without this, a fresh box's first frame would be the walk's dialog under a
   ;; blank band and a raw session id, not the landing screen. A draft is typed

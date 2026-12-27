@@ -20,25 +20,32 @@ is named — with BODY (a JSON object, or NIL)."
    model method (format nil "/api/gateway/sessions/~a/~a" session-id op) body))
 
 ;;; --- the /models provider catalog ------------------------------------------
-;;; The list the wizard opens on is the models.dev provider catalog, not just
-;;; the four SDK lanes this image happens to register: one row per provider
-;;; (the catalog display name as the label and `N models` as the detail), read
-;;; from the models.dev cache file every process keeps current
-;;; (provider.lisp MODELS-CATALOG-TABLE). No gateway round-trip is involved on
-;;; either half: the save side is client-side too, entering
-;;; SAVE-PROVIDER-API-KEY into ~/.nodecode/auth.json.
+;;; The list the wizard opens on is the models.dev provider catalog, not the
+;;; four SDK lanes this image happens to register: the Zig dialog fills it
+;;; from the gateway's models catalog response
+;;; (models_catalog.zig CONNECTDIALOGCATALOGFROMGATEWAY — one row per
+;;; provider, the catalog display name as the label and `N models` as the
+;;; detail), and this shell reads the models.dev cache file every process
+;;; keeps current (provider.lisp MODELS-CATALOG-TABLE). No gateway round-trip is
+;;; involved on either half: the save side is client-side too, entering
+;;; SAVE-PROVIDER-API-KEY into the shared ~/.nodecode/auth.json exactly like
+;;; the Zig TUI's persistConnectDialogApiKey.
 ;;;
-;;; A provider this machine can already authenticate says so after the count,
-;;; with its credential source, and once connected it heads the list under
-;;; Suggested, so the list also answers "which of these am I connected to" and
-;;; a saved key returns to it: an operator connects every provider they have a
-;;; key for, then Enter on one goes on to its models.
+;;; Two additions over the Zig rows: a provider this machine can already
+;;; authenticate says so after the count, with its credential source, and
+;;; once one is connected it heads the list under Suggested, so the list
+;;; also answers "which of these am I connected to" and a saved key returns
+;;; to it: an operator connects every provider they have a key for, then
+;;; Enter on one goes on to its models. The count copy is the Zig one
+;;; verbatim.
 
 ;;; --- /models ---------------------------------------------------------------
 ;;; The wizard state machine lives in tui/dialog.lisp (CONNECT-DIALOG); this op
 ;;; injects the transport-facing halves: the provider rows, the credential
-;;; sink (SAVE-PROVIDER-API-KEY into auth.json, client-side on both shells),
-;;; and what Enter on a connected provider opens (the models dialog).
+;;; sink (SAVE-PROVIDER-API-KEY into the shared auth.json — client-side on
+;;; both shells, exactly like the Zig persistConnectDialogApiKey), and what
+;;; Enter on a connected provider opens (the models dialog, the Zig
+;;; post-connect flow).
 
 (defparameter +connect-pinned-providers+
   '(("anthropic" . "console.anthropic.com/settings/keys")
@@ -100,19 +107,20 @@ NIL."
         (:refused "key refused")
         (:unreachable "not answering"))))
 
-(defun connect-picker-rows (&optional (model-rows (models-catalog-picker-rows)))
+(defun connect-picker-rows ()
   "The provider-step rows: once a provider is connected
 (CONNECTED-PROVIDER-IDS), a Suggested heading over the connected
 providers, then the pinned providers, then every other
 models.dev provider the cached catalog carries that a lane can drive -- a
-catalog package one serves, or a connected provider -- then the `Other
-provider` entry (appended last, so it closes the list on both shells)."
+catalog package one serves, or a connected provider -- then the Zig `Other
+provider` entry (setCatalog appends it after the gateway rows, so it closes
+the list on both shells)."
   ;; A new operator meets 302.AI, Abacus and abliteration.ai first, and every
   ;; provider whose package no lane speaks, which a turn could only refuse.
   ;; Without a catalog cache only that entry survives; its id step needs the
   ;; catalog too, and says so (PROVIDER-ID-REFUSAL) rather than saving a key
   ;; no lane could use.
-  ;; Sorted by display name then id for deterministic ordering.
+  ;; Sorted by display name then id: Zig walked a map order a Lisp hash table lacks.
   ;; A provider an uninstalled folder serves is listed too, and picking it
   ;; installs that folder (PICKER-PROVIDER-OFFERS).
   (let ((catalog (models-catalog-table))
@@ -120,11 +128,14 @@ provider` entry (appended last, so it closes the list on both shells)."
         ;; call.
         (connected (picker-connected-provider-ids))
         (listable (picker-listable-provider-ids))
-        (model-index (models-by-provider model-rows))
+        (model-rows (models-catalog-picker-rows))
         (rows '()))
     (labels ((member-p (id ids) (member id ids :test #'string-equal))
              (provider (row) (getf (picker-row-value row) :provider))
-             (model-count (id) (length (gethash id model-index)))
+             (models (id)
+               (count-if (lambda (row &aux (value (picker-row-value row)))
+                           (and value (string-equal (first value) id)))
+                         model-rows))
              (row (id label state detail)
                (push (make-picker-row
                       :label label :detail detail
@@ -152,7 +163,7 @@ provider` entry (appended last, so it closes the list on both shells)."
               ;; with none leads nowhere, and is not offered unless it is already
               ;; connected.
               for count = (if listed
-                              (model-count id)
+                              (models id)
                               (loop for model being the hash-values of
                                       (or (json-value provider :object "models") (make-hash-table))
                                     count (catalog-model-turn-p model)))
@@ -165,7 +176,7 @@ provider` entry (appended last, so it closes the list on both shells)."
                                  (json-value provider :text "display_name")
                                  id)
                           state
-                          ;; Model-count detail copy, then
+                          ;; The Zig providerModelCountDetail copy, then
                           ;; where a connected provider's credential comes
                           ;; from: `connected (auth.json)', `connected (env)',
                           ;; or `not checked (auth.json)' for a key nothing
@@ -207,7 +218,7 @@ provider` entry (appended last, so it closes the list on both shells)."
                         (picker-provider-name id)
                         id)
                  state
-                 (format nil "~d model~:p  ~a" (model-count id)
+                 (format nil "~d model~:p  ~a" (models id)
                          (or (key-check-state id)
                              (if (eq state :none) "configured" "connected")))))))
       ;; A provider a folder not installed here serves (PROVIDER-OFFERS):
@@ -329,7 +340,8 @@ start, and the same key is checked again -- else T."
                             (list verdict (format nil "~a key was not checked: ~a" name words)))
                       (remhash id *key-checks*))
                   (when saved (funcall saved id))
-                  ;; Save writes auth.json only (no config.jsonc provider block),
+                  ;; DEVIATION from the Zig materializationSummary copy: the lisp
+                  ;; save writes auth.json only (no config.jsonc provider block),
                   ;; and the message says exactly what happened -- `works' only
                   ;; when the provider answered the key.
                   (let ((message (format nil "~a key ~:[saved~;works, saved~] to auth.json~@[, not checked: ~a~]"
@@ -409,23 +421,35 @@ the composer status."
 ;;; in /models said it was there.
 
 (defparameter +models-tabs+
-  (flet ((matches (row tab)
-           (let ((key (picker-row-key row)))
-             (or (string= key tab)
-                 (and (string= key "") (member tab '("main" "aux") :test #'string=))))))
-    (loop for tab in (append +model-choice-tabs+ '((:label "Backup" :value "backup")))
-          collect (append tab (list :match #'matches))))
-  "Main and Auxiliary also show shared rows; Decider and Backup show only their own.")
+  (flet ((shown (row tab) (member (picker-row-key row) (list "" tab) :test #'string=))
+         (own (row tab) (string= (picker-row-key row) tab)))
+    (list (list :label "Main" :value "main" :match #'shown)
+          (list :label "Auxiliary" :value "aux" :match #'shown)
+          (list :label "Decider" :value "decider" :match #'own)
+          (list :label "Backup" :value "backup" :match #'own)))
+  "/models' strip: Main and Auxiliary show the rows they share, keyed \"\", and
+their own; Decider, no chat model, its own alone.")
 
-(defun models-decider-rows ()
-  "Open the Decider tab on the active choice without reordering the room's menu."
-  (let ((choices (models-decider-picks (decider-model) :show-local t)))
-    (append (list (make-picker-row :key "decider" :label "Judgments as probabilities" :heading t))
-            (loop for (nil action label detail) in
-                  (stable-sort choices (lambda (a b) (and (first a) (not (first b)))))
-                  collect (make-picker-row :key "decider" :label label :detail detail
-                                           :value (list :model action)))
-            (list (make-picker-row :key "decider" :heading t)))))
+(defun models-decider-rows (&aux (in-use (decider-model)))
+  "The rows only /models' Decider tab shows, keyed `decider': what a decider
+answers, then each decider (DECIDER-CHOICES) with its model and where it
+answers, and None -- the one in use first, so the tab opens on it."
+  (flet ((own (here &rest options)
+           (cons here (apply #'make-picker-row :key "decider" options))))
+    (let ((choices (append (loop for row in (decider-choices)
+                                 for here = (equalp (getf row :id) in-use)
+                                 collect (own here :label (getf row :name)
+                                              :detail (format nil "~:[~;in use · ~]~a · ~:[~;local · ~]~a"
+                                                              here (getf row :model)
+                                                              (local-endpoint-p (getf row :base))
+                                                              (decider-address (getf row :base)))
+                                              :value (list :model (list :decider (getf row :id)))))
+                           (list (own (null in-use) :label "None"
+                                      :detail (format nil "~:[~;in use · ~]nothing decides" (null in-use))
+                                      :value (list :model (list :decider nil)))))))
+      (append (list (make-picker-row :key "decider" :label "Judgments as probabilities" :heading t))
+              (mapcar #'cdr (stable-sort choices (lambda (a b) (and (car a) (not (car b))))))
+              (list (make-picker-row :key "decider" :heading t))))))
 
 (defun decider-address (base)
   "BASE, a decider's base URL, as a row says where it answers: host:port."
@@ -434,36 +458,53 @@ the composer status."
         (format nil "~a~@[:~a~]" (quri:uri-host uri) (quri:uri-port uri))
         base)))
 
-(defun models-root-group (label rows)
-  "One section of model shortcuts between headings. Keep failed listings
-visible without turning them into selectable shortcuts."
-  (when rows
-    (append (list (make-picker-row :label label :heading t))
-            (loop for row in rows collect (if (picker-row-value row) (models-root-row row) row))
-            (list (make-picker-row :heading t)))))
+(defun models-local-rows (rows)
+  "/models' Local section: ROWS' models whose provider answers from a machine
+of the operator's own (PICKER-LOCAL-PROVIDER-IDS), under their heading and
+over a blank one; NIL when there are none. Each carries its (PROVIDER
+MODEL) pair the way a Frequently used shortcut does."
+  (let* ((local (picker-local-provider-ids rows))
+         (mine (remove-if-not (lambda (row &aux (value (picker-row-value row)))
+                                (and (stringp (first value))
+                                     (member (first value) local :test #'string-equal)))
+                              rows)))
+    (when mine
+      (append (list (make-picker-row :label "Local" :heading t))
+              (mapcar #'models-root-row mine)
+              (list (make-picker-row :heading t))))))
 
 (defun models-own-rows (rows)
-  "The Nodecode section: the free provider and nodecode.ai's own models."
-  (models-root-group "Nodecode"
-                     (loop for row in rows
-                           when (or (models-provider-row-p row +free-provider+)
-                                    (models-provider-row-p row +own-provider+))
-                             collect row)))
+  "/models' Nodecode section, the top of its root: nodecode.ai's own models
+among ROWS (+OWN-PROVIDER+, and the free key's +FREE-PROVIDER+ ahead of them),
+each picked the way a Frequently used shortcut is, under their heading and over
+a blank one; NIL when ROWS hold none."
+  (when-let (own (remove-if-not (lambda (row) (or (models-provider-row-p row +free-provider+)
+                                                  (models-provider-row-p row +own-provider+)))
+                                rows))
+    (append (list (make-picker-row :label "Nodecode" :heading t))
+            (mapcar (lambda (row) (if (picker-row-value row) (models-root-row row) row)) own)
+            (list (make-picker-row :heading t)))))
 
 (defun models-root-rows (rows history)
-  "Build the root in display order from one catalog snapshot."
-  (let* ((providers (connect-picker-rows rows))
+  "/models' shared root under its tabs: nodecode.ai's own models
+(MODELS-OWN-ROWS), Frequently used from HISTORY, the Local models of ROWS,
+then the providers."
+  (let* ((providers (connect-picker-rows))
+         (root (models-frequent-picker-rows rows history :providers providers))
+         (local (models-local-rows rows))
+         (at (and local (position (first providers) root :test #'eq)))
          (own (models-own-rows rows))
-         (frequent (frequent-model-rows rows history))
-         (local (picker-local-provider-ids rows))
-         (mine (loop for row in rows for id = (first (picker-row-value row))
-                     when (and (stringp id) (member id local :test #'string-equal)) collect row)))
+         (shared (cond ((null at) (append root local))
+                       ;; Frequently used closes on its Providers heading: Local goes above it.
+                       ((and (plusp at) (picker-row-heading (nth (1- at) root)))
+                        (append (subseq root 0 (1- at)) local (subseq root (1- at))))
+                       (t (append local (list (make-picker-row :label "Providers" :heading t)) root)))))
+    ;; Under the Nodecode section a bare provider list takes a heading of its
+    ;; own, or its rows would read as ours.
     (append own
-            (models-root-group +frequently-used+ frequent)
-            (models-root-group "Local" mine)
-            (when (and providers (or frequent mine (and own (not (picker-row-heading (first providers))))))
+            (when (and own shared (not (picker-row-heading (first shared))))
               (list (make-picker-row :label "Providers" :heading t)))
-            providers)))
+            shared)))
 
 (defun models-auxiliary-rows (rows)
   "The rows only /models' Auxiliary tab shows, keyed `aux': what the
