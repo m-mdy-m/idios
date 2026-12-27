@@ -53,7 +53,7 @@ func mimiLearn(ctx context.Context, opts mimiOptions, dir string, stdout, progre
 		Model: model, MaxSteps: learnSteps, RequireTool: true, OnEvent: progressPrinter(progress),
 		Tools: agent.WorkspaceTools(root, agent.Observer{
 			MaxFiles: knowledge.MaxSources,
-			File: func(f workspace.File) { record(knowledge.FileSource(f)) },
+			File:     func(f workspace.File) { record(knowledge.FileSource(f)) },
 			Listed: func(path string, entries []workspace.Entry) {
 				record(knowledge.DirSource(path, entries))
 			},

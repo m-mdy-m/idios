@@ -126,7 +126,7 @@ type GenerateRequest struct {
 	// ContextTokens asks a runtime that sizes its own context window (Ollama's
 	// num_ctx) for at least this many tokens. Zero keeps the runtime default. It is
 	// internal, not part of the public API.
-	ContextTokens int `json:"-"`
+	ContextTokens   int  `json:"-"`
 	DisableThinking bool `json:"-"`
 	// NoFallback keeps a request on its selected provider, for callers that
 	// disclosed or checked that one route. It is internal, not part of the public API.

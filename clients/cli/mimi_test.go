@@ -2,16 +2,16 @@ package cli
 
 import (
 	"bytes"
-	"io"
 	"context"
+	"idios/internal/application"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"idios/internal/application"
 
-	"idios/internal/storage/sqlite"
 	"idios/internal/mimi/agent"
+	"idios/internal/storage/sqlite"
 )
 
 type replies struct{ next []string }

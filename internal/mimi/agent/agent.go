@@ -22,10 +22,10 @@ const (
 )
 
 var ErrStepLimit = errors.New("agent reached its step limit without an answer")
+
 // ErrDeclined is returned by a tool whose action the user did not approve. The
 // agent may answer afterwards: there may be nothing else left to do.
 var ErrDeclined = errors.New("the user declined this action")
-
 
 // Message is one conversation entry sent to the model.
 type Message struct{ Role, Content string }
@@ -59,7 +59,7 @@ type Agent struct {
 	MaxSteps int
 	// RequireTool rejects an answer given before any tool has succeeded.
 	// Guidance is added to the system prompt, for tools that need rules.
-	Guidance string
+	Guidance    string
 	RequireTool bool
 	// HistoryBytes bounds the calls and results of one run that stay in context.
 	// Zero uses the largest size the AI Runtime accepts.
@@ -94,13 +94,13 @@ func (a *Agent) Run(ctx context.Context, task, reference string) (string, error)
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-messages := append(append([]Message{}, head...), history...)
+		messages := append(append([]Message{}, head...), history...)
 		if dropped {
 			// Edit the system message: a notice of its own would cost a message slot.
 			messages[0].Content += "Your earlier calls in this task were dropped from context to save space. " +
 				"Do not guess what they showed: call the tool again, or use recall if it is listed.\n"
 		}
-				if step == steps {
+		if step == steps {
 			messages = append(messages, Message{"user", `This is your last step. Reply with {"answer": "..."} now.`})
 		}
 		output, err := a.Model.Complete(ctx, messages)
@@ -121,7 +121,7 @@ messages := append(append([]Message{}, head...), history...)
 			if a.OnEvent != nil {
 				a.OnEvent(Event{Step: step, Tool: parsed.Tool, Args: args, Result: result, Err: toolErr})
 			}
-				used = used || errors.Is(toolErr, ErrDeclined)
+			used = used || errors.Is(toolErr, ErrDeclined)
 			if toolErr != nil {
 				feedback = "Tool error: " + toolErr.Error()
 			} else {

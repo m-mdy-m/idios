@@ -2,8 +2,8 @@ package cli
 
 import (
 	"bufio"
-	"errors"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,11 +13,11 @@ import (
 	"unicode"
 
 	"idios/internal/ai"
+	appconfig "idios/internal/config"
 	"idios/internal/domain"
 	"idios/internal/mimi/action"
-	appconfig "idios/internal/config"
-	mimisession "idios/internal/mimi/session"
 	"idios/internal/mimi/agent"
+	mimisession "idios/internal/mimi/session"
 	"idios/internal/mimi/workspace"
 )
 
@@ -132,6 +132,7 @@ func mimiAsk(ctx context.Context, opts mimiOptions, dir, question string, openSt
 	if err != nil {
 		return "", err
 	}
+	defer root.Close()
 	var input *bufio.Reader
 	if opts.act {
 		// Command output would leave the computer, and approvals need a person.
@@ -144,7 +145,6 @@ func mimiAsk(ctx context.Context, opts mimiOptions, dir, question string, openSt
 		}
 		input = bufio.NewReader(reader)
 	}
-	defer root.Close()
 	model, done, err := newMimiModel(opts)
 	if err != nil {
 		return "", err
@@ -262,8 +262,8 @@ type managerModel struct {
 	local   bool
 	request ai.GenerateRequest
 }
-func (m managerModel) Local() bool { return m.local }
 
+func (m managerModel) Local() bool { return m.local }
 
 func (m managerModel) Complete(ctx context.Context, messages []agent.Message) (string, error) {
 	request := m.request

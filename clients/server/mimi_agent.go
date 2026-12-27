@@ -12,8 +12,8 @@ import (
 
 	"idios/internal/ai"
 	"idios/internal/config"
-	"idios/internal/mimi/action"
 	"idios/internal/domain"
+	"idios/internal/mimi/action"
 	"idios/internal/mimi/agent"
 	"idios/internal/mimi/knowledge"
 	mimisession "idios/internal/mimi/session"
@@ -37,8 +37,8 @@ type mimiAgentRequest struct {
 	AllowCloud bool   `json:"allow_cloud"`
 	// SessionID continues a saved session; empty starts a new one.
 	// AllowActions lets Mimi propose file changes and commands for approval.
-	AllowActions bool `json:"allow_actions"`
-	SessionID string `json:"session_id"`
+	AllowActions bool   `json:"allow_actions"`
+	SessionID    string `json:"session_id"`
 }
 
 type mimiAgentEvent struct {
@@ -55,10 +55,10 @@ type mimiAgentEvent struct {
 	Message    string `json:"message,omitempty"`
 	Notes      string `json:"notes,omitempty"` // "current" or "stale" saved notes in use
 	ApprovalID string `json:"approval_id,omitempty"`
-	Kind string `json:"kind,omitempty"`
-	Title string `json:"title,omitempty"`
-	Detail string `json:"detail,omitempty"`
-	Declined bool `json:"declined,omitempty"`
+	Kind       string `json:"kind,omitempty"`
+	Title      string `json:"title,omitempty"`
+	Detail     string `json:"detail,omitempty"`
+	Declined   bool   `json:"declined,omitempty"`
 	SessionID  string `json:"session_id,omitempty"`
 }
 
@@ -167,7 +167,7 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	request := ai.GenerateRequest{
 		ProviderID: input.ProviderID, Model: input.Model, Task: "chat",
-		ContextTokens: agent.ContextTokens(),
+		ContextTokens:    agent.ContextTokens(),
 		PrivacySensitive: !input.AllowCloud, TimeoutSeconds: mimiAgentStepSeconds,
 	}
 	providerID, model, local, err := manager.ResolveRoute(request)
@@ -232,7 +232,9 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 
 	limit := mimiAgentTimeout
-	if input.AllowActions { limit = mimiActionTimeout }
+	if input.AllowActions {
+		limit = mimiActionTimeout
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), limit)
 	defer cancel()
 	send := func(event mimiAgentEvent) {
@@ -259,14 +261,14 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		// Recall also restores results dropped from context during this turn.
 		background, tools = earlier, append(tools, recall)
-	if input.AllowActions {
-		executor := &action.Executor{Access: files.with, Store: store, SessionID: turn.Session.ID, Approve: s.approveMimiAction(files, send)}
-		tools, guidance = append(tools, executor.Tools()...), action.Guidance
-	}
+		if input.AllowActions {
+			executor := &action.Executor{Access: files.with, Store: store, SessionID: turn.Session.ID, Approve: s.approveMimiAction(files, send)}
+			tools, guidance = append(tools, executor.Tools()...), action.Guidance
+		}
 	}
 	runner := &agent.Agent{
 		Guidance: guidance,
-		Model: mimiAgentModel{manager: manager, request: request, files: files, log: turn},
+		Model:    mimiAgentModel{manager: manager, request: request, files: files, log: turn},
 		// Current notes may answer on their own; otherwise the files must be read.
 		Tools: tools, RequireTool: !fresh, HistoryBytes: agent.HistoryBytes(request.ContextTokens),
 		OnEvent: func(e agent.Event) {
@@ -348,6 +350,7 @@ func (s *Server) listMimiSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, sessions)
 }
+
 // getMimiSession returns a saved conversation so the chat can show it again. It
 // may quote files, so it needs the grant on the session's folder.
 func (s *Server) getMimiSession(w http.ResponseWriter, r *http.Request) {
@@ -382,7 +385,6 @@ type mimiSessionDetail struct {
 	Session domain.MimiSession           `json:"session"`
 	Turns   []mimisession.TranscriptTurn `json:"turns"`
 }
-
 
 // deleteMimiSession forgets a session. It needs no grant: the user may remove
 // what was logged after revoking the folder.
