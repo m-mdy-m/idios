@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { Check, Maximize2, Minimize2, Minus, Paperclip, Search, Send, Settings2, Sparkles, Trash2, X, SmilePlus, Copy, FolderOpen, Plus } from 'lucide-react';
+import { Check, Maximize2, Minimize2, Minus, Paperclip, Search, Send, Settings2, Sparkles, Trash2, X, SmilePlus, Copy, FolderOpen, Plus, Pencil } from 'lucide-react';
 import { api, type AIAgentConversation, type AIAgentMemory, type AIStatus } from '@/lib/api';
 import { listMimiContextSources, listMimiWorkspaceContextSources, type MimiContextSource } from './global-mimi-context';
 import { READING_SKILLS } from '@/features/reading-skills';
@@ -376,6 +376,10 @@ export function GlobalMimi() {
   const [messages, setMessages] = useState<MimiMessage[]>(readMessages);
   const [conversationID, setConversationID] = useState(readActiveMimiConversationID);
   const [conversations, setConversations] = useState<AIAgentConversation[]>([]);
+  const [conversationSearch, setConversationSearch] = useState('');
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [renamingConversation, setRenamingConversation] = useState(false);
   const [memories, setMemories] = useState<AIAgentMemory[]>([]);
   const [memoryDraft, setMemoryDraft] = useState('');
   const [memoryPanelOpen, setMemoryPanelOpen] = useState(false);
@@ -445,6 +449,13 @@ export function GlobalMimi() {
   }, [memories]);
   const mimiProviders = runtimeStatus?.providers ?? [];
   const mimiModels = runtimeStatus?.models ?? [];
+  const visibleConversations = useMemo(() => {
+    const query = conversationSearch.trim().toLocaleLowerCase();
+    if (!query) return conversations;
+    return conversations.filter((item) => item.title.toLocaleLowerCase().includes(query)
+      || item.messages.some((message) => message.content.toLocaleLowerCase().includes(query)));
+  }, [conversations, conversationSearch]);
+
   const selectedMimiProvider = mimiProviders.find((provider) => provider.id === mimiSettings.provider_id);
   const selectedMimiModel = mimiModels.find((model) => model.provider_id === mimiSettings.provider_id && model.id === mimiSettings.model);
   const cloudBlockedForMimi = Boolean(runtimeStatus && runtimeStatus.mode !== 'cloud-first');
@@ -933,6 +944,26 @@ export function GlobalMimi() {
     setPersistenceNotice('');
   }
 
+  async function renameConversation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const current = conversations.find((item) => item.id === conversationID);
+    const title = renameDraft.trim().slice(0, 72);
+    if (!conversationReady || busy || renamingConversation || !current || !title) return;
+    setRenamingConversation(true);
+    try {
+      await persistenceQueueRef.current;
+      const updated: AIAgentConversation = { ...current, title, updated_at: new Date().toISOString() };
+      await api.saveAIAgentConversation(updated);
+      setConversations((items) => items.map((item) => item.id === updated.id ? updated : item));
+      setRenameOpen(false);
+      setPersistenceNotice('');
+    } catch {
+      setPersistenceNotice('Could not rename this conversation in the IDIOS database.');
+    } finally {
+      setRenamingConversation(false);
+    }
+  }
+
   async function startNewConversation() {
     if (!conversationReady || busy) return;
     await persistenceQueueRef.current;
@@ -982,15 +1013,28 @@ export function GlobalMimi() {
           </small>
         </div>
         <button type="button" className="global-mimi__icon-button" onClick={() => void startNewConversation()} disabled={busy || !conversationReady} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
+        <input className="global-mimi__conversation-search" type="search" aria-label="Search conversations" placeholder="Search chats" value={conversationSearch} disabled={!conversationReady} onChange={(event) => setConversationSearch(event.target.value)} />
         <select className="global-mimi__conversation-select" aria-label="Switch conversation" value={conversationID} disabled={busy || !conversationReady} onChange={(event) => void switchConversation(event.target.value)}>
-          {!conversations.some((item) => item.id === conversationID) && <option value={conversationID}>Current conversation</option>}
-          {conversations.map((item) => <option key={item.id} value={item.id}>{item.title || 'Untitled conversation'}</option>)}
+          {!visibleConversations.some((item) => item.id === conversationID) && <option value={conversationID}>Current conversation</option>}
+          {visibleConversations.map((item) => <option key={item.id} value={item.id}>{item.title || 'Untitled conversation'}</option>)}
         </select>
+        <button type="button" className="global-mimi__icon-button" disabled={busy || !conversationReady || !conversations.some((item) => item.id === conversationID)} onClick={() => {
+          const current = conversations.find((item) => item.id === conversationID);
+          setRenameDraft(current?.title ?? '');
+          setRenameOpen(true);
+        }} aria-label="Rename conversation" title="Rename conversation"><Pencil size={15} /></button>
         <button type="button" className={runtimeSettingsOpen ? 'global-mimi__icon-button is-active' : 'global-mimi__icon-button'} onClick={() => void toggleMimiSettings()} aria-label="Mimi model and connection settings" title="Mimi settings" aria-expanded={runtimeSettingsOpen}><Settings2 size={16} /></button>
         <button type="button" className="global-mimi__icon-button" onClick={() => void clearConversation()} disabled={busy || !conversationReady || messages.length === 0} aria-label="Delete conversation" title="Delete conversation"><Trash2 size={15} /></button>
         <button type="button" className="global-mimi__icon-button" onClick={() => setExpanded((value) => !value)} aria-label={expanded ? 'Restore chat size' : 'Expand chat'} title={expanded ? 'Restore size' : 'Expand'}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
         <button type="button" className="global-mimi__icon-button" onClick={() => { setOpen(false); setExpanded(false); }} aria-label="Minimize Mimi" title="Minimize"><Minus size={16} /></button>
       </header>
+
+      {renameOpen && <form className="global-mimi__rename-form" onSubmit={(event) => void renameConversation(event)}>
+        <label htmlFor="global-mimi-rename-title">Conversation title</label>
+        <input id="global-mimi-rename-title" value={renameDraft} maxLength={72} onChange={(event) => setRenameDraft(event.target.value)} autoFocus />
+        <button type="submit" disabled={!renameDraft.trim() || renamingConversation}>{renamingConversation ? 'Saving…' : 'Save title'}</button>
+        <button type="button" onClick={() => setRenameOpen(false)} disabled={renamingConversation}>Cancel</button>
+      </form>}
 
       {runtimeSettingsOpen && <section id="global-mimi-runtime-settings" className="global-mimi__runtime-settings" aria-label="Mimi model and connectivity settings">
         <div className="global-mimi__runtime-heading">
