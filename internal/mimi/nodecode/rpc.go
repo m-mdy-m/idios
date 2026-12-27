@@ -28,8 +28,11 @@ var (
 )
 
 const (
-	maxPromptRunes = 32000
-	maxFrameBytes  = 2 << 20
+	maxPromptRunes  = 32000
+	maxCommandBytes = 2 << 20
+	// A replay carries a whole session in one line. This is Nodecode's own
+	// +max-sync-frame-bytes+; a lower limit would end long sessions on reopen.
+	maxFrameBytes = 16 << 20
 )
 
 type Process interface {
@@ -325,7 +328,7 @@ func (s *rpcSession) send(ctx context.Context, command map[string]any) error {
 	if err != nil {
 		return fmt.Errorf("encode Nodecode RPC command: %w", err)
 	}
-	if len(encoded) > maxFrameBytes {
+	if len(encoded) > maxCommandBytes {
 		return errors.New("Nodecode RPC command exceeds the frame limit")
 	}
 	if _, err := s.input.Write(encoded); err != nil {
