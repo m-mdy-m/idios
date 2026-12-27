@@ -2,6 +2,7 @@ package learning
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"idios/internal/mimi/agent"
 	"idios/internal/mimi/knowledge"
+	"idios/internal/mimi/project"
 	"idios/internal/mimi/workspace"
 )
 
@@ -142,5 +144,21 @@ func TestLearnKeepsNotesUntilASourceChanges(t *testing.T) {
 	}
 	if len(ProjectTools(projects, root, root.Path())) != 0 {
 		t.Fatal("forget must remove the map")
+	}
+}
+
+
+func TestForgetRemovesProjectMapWithoutKnowledgeNote(t *testing.T) {
+	directory := t.TempDir()
+	store := knowledge.Store{Dir: t.TempDir()}
+	projects := project.Store{Dir: t.TempDir()}
+	if err := projects.Save(project.Map{Directory: directory}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Forget(store, projects, directory); err != nil {
+		t.Fatalf("Forget without a note = %v", err)
+	}
+	if _, err := projects.Load(directory); !errors.Is(err, project.ErrNotFound) {
+		t.Fatalf("project map still exists: %v", err)
 	}
 }
