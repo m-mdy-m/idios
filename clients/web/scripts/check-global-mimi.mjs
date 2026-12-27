@@ -159,3 +159,6 @@ assert.ok(styles.includes('.global-mimi :is(button, input, select, textarea, sum
 assert.ok(styles.includes('outline: 2px solid var(--accent-strong, currentColor)'), 'focus indicators must have a fallback color when the accent token is unavailable');
 
 console.log('PASS: Global Mimi accessibility contracts, persistent history and explicit workspace context at the application root; selected workspace context is explicit, bounded, searchable, removable, read-only, and capability-checked.');
+
+assert.ok(companion.includes('messages.length ? undefined : historyResult.value.find'), 'Loading history must not replace a browser-only thread with another conversation');
+assert.ok(companion.includes('<MimiConversationList') && companion.includes('setRetryPrompt(prompt)'), 'The full-size workspace must list conversations and failed turns must be retryable');

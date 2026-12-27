@@ -1,0 +1,53 @@
+/* Full-size Mimi workspace, mixed-direction text and reading width. */
+
+/* Each paragraph takes its direction from its own text (Persian, Arabic, English). */
+.global-mimi__messages :is(p, li, h1, h2, h3, h4, h5, h6, td, th) { unicode-bidi: plaintext; text-align: start; }
+.global-mimi__messages :is(pre, code) { direction: ltr; unicode-bidi: isolate; }
+.global-mimi__messages pre { text-align: left; }
+
+.global-mimi__message p, .global-mimi__message .mimi-markdown, .global-mimi__message li { font-size: 13.5px; line-height: 1.75; }
+.global-mimi__composer textarea { font-size: 13.5px; }
+
+.global-mimi__retry {
+  margin-inline-start: 10px; padding: 3px 10px; border: 1px solid currentColor; border-radius: 6px;
+  color: inherit; background: transparent; cursor: pointer;
+}
+
+.global-mimi__sidebar { display: none; }
+
+.global-mimi.is-expanded { inset: 0; }
+.global-mimi.is-expanded .global-mimi__panel {
+  position: relative; width: 100vw; height: 100dvh; max-height: 100dvh; border: 0; border-radius: 0;
+}
+/* A reading column, centred however wide the window is. */
+.global-mimi.is-expanded .global-mimi__messages { padding-inline: max(20px, calc((100% - 760px) / 2)); }
+.global-mimi.is-expanded .global-mimi__composer,
+.global-mimi.is-expanded .global-mimi__error { width: min(760px, calc(100% - 32px)); margin-inline: auto; }
+.global-mimi.is-expanded .global-mimi__message--assistant { border-color: transparent; background: transparent; }
+
+@media (min-width: 800px) {
+  .global-mimi.is-expanded .global-mimi__panel { padding-left: 264px; }
+  .global-mimi.is-expanded .global-mimi__conversation-toolbar :is(.global-mimi__conversation-search, .global-mimi__conversation-select) { display: none; }
+  .global-mimi.is-expanded .global-mimi__conversation-toolbar { justify-content: flex-end; }
+  .global-mimi.is-expanded .global-mimi__sidebar {
+    position: absolute; inset: 0 auto 0 0; display: flex; width: 264px; flex-direction: column; gap: 8px;
+    padding: 14px 10px; border-right: 1px solid var(--border); background: var(--surface);
+  }
+}
+.global-mimi__sidebar-new, .global-mimi__sidebar input {
+  display: flex; height: 34px; flex: 0 0 34px; align-items: center; gap: 7px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--bg-elevated); font: 12px var(--font-sans);
+}
+.global-mimi__sidebar-new { cursor: pointer; }
+.global-mimi__sidebar ul { min-height: 0; flex: 1; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.global-mimi__sidebar li button {
+  display: flex; width: 100%; flex-direction: column; gap: 3px; padding: 8px 10px; border: 0; border-radius: 8px;
+  color: var(--text-soft); background: transparent; font: 12px var(--font-sans); text-align: start; cursor: pointer;
+}
+.global-mimi__sidebar li button:hover:not(:disabled), .global-mimi__sidebar li button[aria-current] { color: var(--text); background: var(--surface-hover); }
+.global-mimi__sidebar li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.global-mimi__sidebar time, .global-mimi__sidebar p { color: var(--muted-2); font-size: 10px; }
+@media (min-width: 800px) {
+  /* The conversation column already offers "New chat". */
+  .global-mimi.is-expanded .global-mimi__conversation-toolbar > .global-mimi__icon-button:first-child { display: none; }
+}

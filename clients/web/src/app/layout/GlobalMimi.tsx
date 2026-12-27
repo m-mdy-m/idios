@@ -6,8 +6,10 @@ import { listMimiContextSources, listMimiWorkspaceContextSources, type MimiConte
 import { READING_SKILLS } from '@/features/reading-skills';
 import { MimiApproval, MimiFolderBar, MimiToolActivity, MimiTranscript, useMimiFolder, type MimiToolStep } from '@/features/mimi-agent';
 import { GlobalMimiMarkdown } from './GlobalMimiMarkdown';
+import { MimiConversationList } from './MimiConversationList';
 import './GlobalMimi.css';
 import './GlobalMimi.refresh.css';
+import './GlobalMimi.workspace.css';
 
 type MimiMessage = {
   id: string;
@@ -380,6 +382,10 @@ export function GlobalMimi() {
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState('');
   const [renamingConversation, setRenamingConversation] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [retryPrompt, setRetryPrompt] = useState('');
+  // Follow new text only while the reader is at the bottom.
+  const followLatestRef = useRef(true);
   const [memories, setMemories] = useState<AIAgentMemory[]>([]);
   const [memoryDraft, setMemoryDraft] = useState('');
   const [memoryPanelOpen, setMemoryPanelOpen] = useState(false);
@@ -475,8 +481,8 @@ export function GlobalMimi() {
       if (historyResult.status === 'fulfilled') {
         setConversations(historyResult.value);
         const saved = historyResult.value.find((item) => item.id === conversationID)
-          ?? historyResult.value.find((item) => item.id === LEGACY_MIMI_CONVERSATION_ID)
-          ?? historyResult.value[0];
+          // Never replace a thread that only this browser holds with another one.
+          ?? (messages.length ? undefined : historyResult.value.find((item) => item.id === LEGACY_MIMI_CONVERSATION_ID));
         if (saved) {
           setConversationID(saved.id);
           try { localStorage.setItem(ACTIVE_MIMI_CONVERSATION_KEY, saved.id); } catch { /* Active selection remains in memory. */ }
@@ -621,8 +627,15 @@ export function GlobalMimi() {
   }, [memoryPanelOpen]);
 
   useEffect(() => {
-    if (open) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    if (open && followLatestRef.current) messagesEndRef.current?.scrollIntoView({ block: 'end' });
   }, [messages, busy, open]);
+
+  useEffect(() => {
+    followLatestRef.current = true;
+    setConfirmingDelete(false);
+    setRetryPrompt('');
+    setError('');
+  }, [conversationID]);
 
   async function loadMimiRuntimeStatus() {
     setLoadingRuntimeStatus(true);
@@ -782,6 +795,8 @@ export function GlobalMimi() {
     setConversationDirty(true);
     if (!learn) setDraft('');
     setError('');
+    setRetryPrompt('');
+    followLatestRef.current = true;
     setBusy(true);
     setStreamingMessageID(assistantMessage.id);
 
@@ -867,6 +882,7 @@ export function GlobalMimi() {
       }
     } catch (cause) {
       const wasCancelled = controller.signal.aborted || (cause instanceof Error && cause.name === 'AbortError');
+      if (!learn) setRetryPrompt(prompt);
       const safeSummary = safeProgressSummary(streamedSummary).trim();
       const progressNote = safeSummary
         ? `\nLast progress summary: ${safeSummary}`
@@ -981,7 +997,9 @@ export function GlobalMimi() {
 
   async function clearConversation() {
     if (!conversationReady || busy) return;
+    if (!confirmingDelete) { setConfirmingDelete(true); return; }
     const deletedID = conversationID;
+    const deleted = conversations.find((item) => item.id === deletedID);
     await persistenceQueueRef.current;
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
@@ -995,6 +1013,9 @@ export function GlobalMimi() {
     try {
       await api.deleteAIAgentConversation(deletedID, MIMI_AGENT_ID);
     } catch {
+      // A chat that was never saved has nothing to delete in the database.
+      if (!deleted) return;
+      setConversations((current) => [deleted, ...current]);
       setPersistenceNotice('This conversation could not be deleted from the IDIOS database.');
     }
   }
@@ -1020,6 +1041,10 @@ export function GlobalMimi() {
         <button type="button" className="global-mimi__icon-button" onClick={() => { setOpen(false); setExpanded(false); }} aria-label="Minimize Mimi" title="Minimize"><Minus size={16} /></button>
       </header>
 
+      {expanded && <MimiConversationList conversations={visibleConversations} activeID={conversationID} search={conversationSearch}
+        disabled={busy || !conversationReady || renameOpen || renamingConversation} onSearch={setConversationSearch}
+        onSelect={(id) => void switchConversation(id)} onNew={() => void startNewConversation()} />}
+
       <div className="global-mimi__conversation-toolbar" aria-label="Conversation controls">
         <button type="button" className="global-mimi__icon-button" onClick={() => void startNewConversation()} disabled={busy || !conversationReady || renameOpen} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
         <input className="global-mimi__conversation-search" type="search" aria-label="Search conversations" placeholder="Search chats" value={conversationSearch} disabled={!conversationReady} onChange={(event) => setConversationSearch(event.target.value)} />
@@ -1032,7 +1057,7 @@ export function GlobalMimi() {
           setRenameDraft(current?.title ?? '');
           setRenameOpen(true);
         }} aria-label="Rename conversation" title="Rename conversation"><Pencil size={15} /></button>
-        <button type="button" className="global-mimi__icon-button" onClick={() => void clearConversation()} disabled={busy || !conversationReady || renameOpen || renamingConversation || messages.length === 0} aria-label="Delete conversation" title="Delete conversation"><Trash2 size={15} /></button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => void clearConversation()} disabled={busy || !conversationReady || renameOpen || renamingConversation || messages.length === 0} aria-label={confirmingDelete ? 'Confirm delete conversation' : 'Delete conversation'} title={confirmingDelete ? 'Click again to delete' : 'Delete conversation'} onBlur={() => setConfirmingDelete(false)}>{confirmingDelete ? <Check size={15} /> : <Trash2 size={15} />}</button>
       </div>
 
       {renameOpen && <form className="global-mimi__rename-form" onSubmit={(event) => void renameConversation(event)}>
@@ -1225,7 +1250,10 @@ export function GlobalMimi() {
           <button type="button" onClick={() => void attachSelectedContext()} disabled={!selectedContextIDs.length || attachingContext}>{attachingContext ? 'Attaching…' : <><Check size={12} /> Attach selected</>}</button>
         </div>
       </section>}
-      <div className="global-mimi__messages" role="log" aria-label="Conversation with Mimi" aria-live="polite" aria-relevant="additions" aria-atomic="false">
+      <div className="global-mimi__messages" role="log" aria-label="Conversation with Mimi" aria-live="polite" aria-relevant="additions" aria-atomic="false" onScroll={(event) => {
+        const view = event.currentTarget;
+        followLatestRef.current = view.scrollHeight - view.scrollTop - view.clientHeight < 80;
+      }}>
         {!messages.length && <div className="global-mimi__welcome">
           <span className="global-mimi__welcome-mark" aria-hidden="true">m</span>
           <h2>Hey, I’m Mimi.</h2>
@@ -1246,14 +1274,16 @@ export function GlobalMimi() {
             <summary><Sparkles size={12} /> Progress summary</summary>
             <p>{streamingSummary || 'Mimi is working through the request. The final answer will appear below.'}</p>
           </details>}
-          {message.content ? (message.role === 'assistant' ? <GlobalMimiMarkdown content={message.content} /> : <p>{message.content}</p>) : (message.role === 'assistant' && streamingMessageID === message.id ? <div className="global-mimi__answer-pending">Preparing the final answer…</div> : null)}
+          {message.content ? (message.role === 'assistant' ? <GlobalMimiMarkdown content={message.content} /> : <p dir="auto">{message.content}</p>) : (message.role === 'assistant' && streamingMessageID === message.id ? <div className="global-mimi__answer-pending">Preparing the final answer…</div> : null)}
         </article>)}
         {busy && <div className="global-mimi__thinking" role="status" aria-live="polite" aria-label="Mimi is generating a response"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /> Mimi is generating…</div>}
         <div ref={messagesEndRef} />
       </div>
       {folder.approval && <MimiApproval key={folder.approval.approval_id} request={folder.approval} onDone={folder.approvalAnswered} />}
 
-      {error && <div className="global-mimi__error" role="alert">{error}</div>}
+      {error && <div className="global-mimi__error" role="alert">{error}
+        {retryPrompt && !busy && <button type="button" className="global-mimi__retry" onClick={() => void send(retryPrompt, false)}>Retry</button>}
+      </div>}
       {folder.active && <MimiFolderBar folder={folder} busy={busy} onLearn={() => void send('Learn this folder', true)} />}
       <form className="global-mimi__composer" onSubmit={submit}>
         <textarea
@@ -1263,10 +1293,11 @@ export function GlobalMimi() {
           placeholder={folder.active ? 'Ask about the folder…' : 'Ask Mimi anything…'}
           rows={1}
           disabled={busy}
+          dir="auto"
           aria-label="Message Mimi"
           aria-describedby="global-mimi-composer-help"
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }
