@@ -21,6 +21,7 @@ import (
 const (
 	mimiAgentTimeout     = 10 * time.Minute
 	mimiAgentStepSeconds = 120
+	mimiLearnSeconds     = 600
 	maxMimiQuestionRunes = 12000
 )
 
@@ -263,13 +264,19 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 
 	emit := func(e agent.Event) {
 		event := mimiAgentEvent{Type: "tool", Step: e.Step, Tool: e.Tool, Target: mimisession.Target(e), Failed: e.Err != nil, Declined: errors.Is(e.Err, agent.ErrDeclined)}
-		if e.Tool == action.KindRun {
+		switch {
+		case e.Err != nil && !event.Declined:
+			event.Text = e.Err.Error()
+		case e.Tool == action.KindRun:
 			event.Text = e.Result
 		}
 		send(event)
 	}
 	stepModel := mimiAgentModel{manager: manager, request: request, files: files, log: turn}
-	learner := learning.Learner{Model: stepModel, Store: learning.Store(), HistoryBytes: agent.HistoryBytes(request.ContextTokens), OnEvent: emit}
+	// Summarizing a whole folder is one long request.
+	learnModel := stepModel
+	learnModel.request.TimeoutSeconds = mimiLearnSeconds
+	learner := learning.Learner{Model: learnModel, Store: learning.Store(), OnEvent: emit}
 
 	var answer string
 	if input.Learn {
@@ -282,6 +289,8 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 		tools := agent.WorkspaceTools(files)
 		background := ""
 		guidance := ""
+		required := !fresh
+		listing := learning.Listing(files)
 		// Earlier turns, other folders' notes and their names all describe files;
 		// cloud consent covers this question and folder only, so a non-local model
 		// gets none of them.
@@ -292,9 +301,22 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 				send(mimiAgentEvent{Type: "error", Code: "session_unavailable", Message: "Mimi could not load this session."})
 				return
 			}
-			// Recall also restores results dropped from context during this turn.
-			background, tools = strings.TrimSpace(learning.Index(learner.Store)+"\n\n"+earlier), append(tools, recall)
-			tools = append(tools, learning.NoteTool(learner.Store), learnTool(files, learner, s.approveMimiAction(files, send)))
+			// Offer only tools that can find something: each extra one misleads
+			// small models.
+			if turn.Number > 1 {
+				// Recall also restores results dropped from context during this turn.
+				tools = append(tools, recall)
+			}
+			index := learning.Index(learner.Store)
+			if index != "" {
+				tools = append(tools, learning.NoteTool(learner.Store))
+			}
+			mentioned := learning.Mentioned(learner.Store, question, directory)
+			if mentioned != "" {
+				required = false
+			}
+			background = strings.TrimSpace(strings.Join([]string{index, mentioned, earlier}, "\n\n"))
+			tools = append(tools, learnTool(files, learner, s.approveMimiAction(files, send)))
 			if input.AllowActions {
 				executor := &action.Executor{Access: files.with, Store: store, SessionID: turn.Session.ID, Approve: s.approveMimiAction(files, send)}
 				tools, guidance = append(tools, executor.Tools()...), action.Guidance
@@ -307,7 +329,7 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 			Guidance: guidance,
 			Model:    stepModel,
 			// Current notes may answer on their own; otherwise the files must be read.
-			Tools: tools, RequireTool: !fresh, HistoryBytes: agent.HistoryBytes(request.ContextTokens),
+			Tools: tools, RequireTool: required, HistoryBytes: agent.HistoryBytes(request.ContextTokens),
 			OnEvent: func(e agent.Event) {
 				// Stream activity before the durable write so slow storage does not
 				// make the UI appear idle. A log failure stops the next model call.
@@ -315,7 +337,7 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 				turn.Event(e)
 			},
 		}
-		answer, err = runner.Run(ctx, question, strings.TrimSpace(notes+"\n\n"+background))
+		answer, err = runner.Run(ctx, question, strings.TrimSpace(strings.Join([]string{listing, notes, background}, "\n\n")))
 	}
 	if err == nil {
 		err = files.check()

@@ -80,7 +80,7 @@ func (s *Server) forgetMimiNote(w http.ResponseWriter, r *http.Request) {
 // outside the granted one is read only after the user approves it by path.
 func learnTool(files grantedFiles, learner learning.Learner, approve action.Approver) agent.Tool {
 	return agent.Tool{Name: kindLearn,
-		Description: `read a folder and save notes about it, when the user asks you to learn, study or remember a project. args: {"path": "folder path or name, . for this folder"}`,
+		Description: `read a whole folder and save notes about it. Use it only when the user asks you to learn, study or remember a project. args: {"path": "folder path or name, . for this folder"}`,
 		Run: func(ctx context.Context, args map[string]string) (string, error) {
 			var current string
 			if err := files.with(func(root *workspace.Root) error { current = root.Path(); return nil }); err != nil {

@@ -102,7 +102,7 @@ func TestMimiOllamaChatIntegration(t *testing.T) {
 		want(t, answer, "1.4.0")
 	})
 	t.Run("learns another folder when asked in chat", func(t *testing.T) {
-		_, tools := ask(t, mimiAgentRequest{Question: "Go look at talken and learn it."})
+		_, tools := ask(t, mimiAgentRequest{Question: "برو talken را ببین و یادش بگیر."})
 		want(t, strings.Join(tools, " "), "learn")
 	})
 	t.Run("uses what it learned", func(t *testing.T) {

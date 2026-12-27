@@ -37,7 +37,7 @@ func TestMimiAgentLearnsAnotherFolderOnlyWhenApproved(t *testing.T) {
 	for _, approve := range []bool{false, true} {
 		replies := []string{string(call), `{"answer":"done"}`}
 		if approve {
-			replies = []string{string(call), `{"tool":"read","args":{"path":"NOTES.md"}}`, `{"answer":"learned-talken"}`, `{"answer":"done"}`}
+			replies = []string{string(call), "learned-talken", `{"answer":"done"}`}
 		}
 		s, root, sent := mimiAgentFixture(t, nil, replies...)
 		events := drive(t, actingServer(t, s), mimiAgentRequest{Question: "learn talken", Root: root}, func() bool { return approve })
@@ -53,7 +53,7 @@ func TestMimiAgentLearnsAnotherFolderOnlyWhenApproved(t *testing.T) {
 		if !approve && (len(notes) != 0 || strings.Contains(all, "chat server")) {
 			t.Fatal("a declined folder was read")
 		}
-		if approve && (len(notes) != 1 || notes[0].Body != "learned-talken" || len(notes[0].Sources) != 1) {
+		if approve && (len(notes) != 1 || notes[0].Body != "learned-talken" || len(notes[0].Sources) != 2) {
 			t.Fatalf("notes = %+v", notes)
 		}
 	}
@@ -61,7 +61,7 @@ func TestMimiAgentLearnsAnotherFolderOnlyWhenApproved(t *testing.T) {
 
 func TestMimiAgentLearnRequestSavesListsAndForgets(t *testing.T) {
 	s, root, sent := mimiAgentFixture(t, nil,
-		`{"tool":"read","args":{"path":"README.md"}}`, `{"answer":"falcon-note"}`, `{"answer":"ok"}`)
+		"falcon-note", `{"answer":"ok"}`)
 	body := runMimiAgentRequest(s, mimiAgentRequest{Question: "Learn this folder", Root: root, Learn: true}).Body.String()
 	if !strings.Contains(body, "falcon-note") || !strings.Contains(body, "event: done") {
 		t.Fatalf("stream = %s", body)

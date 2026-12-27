@@ -101,8 +101,8 @@ func TestMimiLearnAskStaleForget(t *testing.T) {
 		return stdout.String(), stderr.String()
 	}
 
-	out, _ := run([]string{`{"tool":"read","args":{"path":"README.md"}}`, `{"answer":"NOTE: a phone (README.md)"}`}, "learn", dir)
-	if !strings.Contains(out, "from 1 sources") {
+	out, _ := run([]string{`{"answer":"NOTE: a phone (README.md)"}`}, "learn", dir)
+	if !strings.Contains(out, "from 2 sources") {
 		t.Fatalf("learn output = %q", out)
 	}
 	if out, _ = run(nil, "knowledge"); !strings.Contains(out, "current") {

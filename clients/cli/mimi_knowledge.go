@@ -6,7 +6,6 @@ import (
 	"io"
 	"time"
 
-	"idios/internal/mimi/agent"
 	"idios/internal/mimi/knowledge"
 	"idios/internal/mimi/learning"
 	"idios/internal/mimi/workspace"
@@ -37,7 +36,6 @@ func mimiLearn(ctx context.Context, opts mimiOptions, dir string, stdout, progre
 	defer done()
 	result, err := learning.Learner{
 		Model: model, Store: mimiKnowledge(), OnEvent: progressPrinter(progress),
-		HistoryBytes: agent.HistoryBytes(agent.ContextTokens()),
 	}.Learn(ctx, root, root.Path())
 	if err != nil {
 		return err

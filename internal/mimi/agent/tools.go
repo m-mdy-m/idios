@@ -51,7 +51,7 @@ func WorkspaceTools(root Files, observers ...Observer) []Tool {
 		}
 	}
 	return []Tool{
-		{Name: "list", Description: `list a directory. args: {"path": "."}`, Run: func(_ context.Context, args map[string]string) (string, error) {
+		{Name: "list", Shallow: true, Description: `list a directory. args: {"path": "."}`, Run: func(_ context.Context, args map[string]string) (string, error) {
 			path := args["path"]
 			if path == "" {
 				path = "."
