@@ -534,7 +534,6 @@ func TestManagerReportsCursorSaveFailure(t *testing.T) {
 	}
 }
 
-
 func TestManagedSessionCloseBoundsCursorPersistence(t *testing.T) {
 	inner := newTestSession("mimi-session-timeout")
 	spec := engine.SessionSpec{ID: inner.ID()}
