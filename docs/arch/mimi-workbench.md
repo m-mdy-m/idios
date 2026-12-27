@@ -39,10 +39,12 @@ No workspace writes, shell execution, Git mutations, network tools, or unrestric
 Candidate upstream: [nodecode-ai/nodecode](https://github.com/nodecode-ai/nodecode)
 
 - Exact upstream pin: release tag `v0.1.23`, commit `4512b74b29585f9d1260edfc60c444ddaa99037e` (published December 9, 2026). The release's `nodecode.asd` declares `0.1.23`. Do not substitute the moving `main` branch.
-- Published Windows x64 release assets and GitHub's SHA-256 digests:
-  - `nodecode-4512b74b2-x86_64-windows.tar.zst`: `6d2ee8fa55978f955cce02fce6dd4ddd6221d54f96c99f9e11e30d5736dd0ab6`.
-  - `nodecode-4512b74b2-x86_64-windows.zip`: `725e86bbd2e29c8d2f3ff62bac2d1596905d40d0dc1cb24f4e29118607651a3e`.
-  - The release also publishes matching `.sha256` sidecars. Verify the sidecar and independently compare GitHub's release-asset digest before extraction.
+- Pinned release assets and GitHub's SHA-256 digests (the Windows zip and the Linux/macOS archives are recorded in `internal/mimi/nodecode/release.go`):
+  - `nodecode-4512b74b2-x86_64-windows.zip`: `725e86bbd2e29c8d2f3ff62bac2d1596905d40d0dc1cb24f4e29118607651a3e`. The release also publishes `nodecode-4512b74b2-x86_64-windows.tar.zst`: `6d2ee8fa55978f955cce02fce6dd4ddd6221d54f96c99f9e11e30d5736dd0ab6`.
+  - `nodecode-4512b74b2-x86_64-linux.tar.gz`: `68777dc33e811353afdc667fd7c0fe95d3678704437db77636db594037720ea0`.
+  - `nodecode-4512b74b2-x86_64-darwin.tar.gz`: `f121895f6c6d75a4dda633043ceec917a549e38198508ae019c21f01c2a6c0b6`.
+  - `nodecode-4512b74b2-arm64-darwin.tar.gz`: `f0ab43f3cb5d821a351eaa214004a1161208832fbb8def9a28ee73c91ff081d4`.
+  - The release also publishes matching `.sha256` sidecars. `nodecode.VerifyArchive` and `nodecode.VerifySidecar` check downloaded files against the pinned size, archive digest, sidecar digest and archive filename before extraction; neither function extracts or executes the archive.
 - Programmatic interface at that pinned release: `nodecode rpc [SESSION-ID] [--cursor N] [--store PATH | --ephemeral]`. It reads one JSON command per stdin line and emits protocol frames on stdout. The schema includes `start_turn`, `steer_turn`, `cancel_turn`, `withdraw_prompt`, `get_state`, and related session commands.
 - License: MIT. Any distribution of the release must preserve upstream `LICENSE` and `NOTICE`, including third-party attributions.
 - Runtime: one SBCL/Common Lisp process with a persistent store, sessions, provider routing, cells/skills, and a loopback gateway.
