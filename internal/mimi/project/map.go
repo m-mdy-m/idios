@@ -238,7 +238,9 @@ type Store struct{ Dir string }
 var ErrNotFound = errors.New("this folder has not been mapped")
 
 func (s Store) path(directory string) string {
-	return filepath.Join(s.Dir, knowledge.ID(directory)+".json")
+	// Base makes the path boundary explicit to static analysis. knowledge.ID
+	// already returns a restricted filename, never a user-supplied path.
+	return filepath.Join(s.Dir, filepath.Base(knowledge.ID(directory))+".json")
 }
 
 func (s Store) Load(directory string) (Map, error) {
