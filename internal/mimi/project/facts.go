@@ -338,6 +338,29 @@ func (b *builder) architectural() map[string]int {
 	if len(contracts) > 0 {
 		b.add("architectural", Observed, "inventory", "API contracts: "+list(contracts), contracts...)
 	}
+	var extraRouteFiles []string
+	listedRouteFiles := 0
+	for _, p := range b.paths {
+		routes, truncated := fileRoutes(p, b.contents[p])
+		if len(routes) == 0 {
+			continue
+		}
+		if listedRouteFiles == maxListItems {
+			extraRouteFiles = append(extraRouteFiles, p)
+			continue
+		}
+		listedRouteFiles++
+		count := strconv.Itoa(len(routes))
+		if truncated {
+			count += "+"
+		}
+		b.add("architectural", Observed, "route declarations",
+			"HTTP API routes in "+p+" ("+count+"): "+list(routes), p)
+	}
+	if len(extraRouteFiles) > 0 {
+		b.add("architectural", Observed, "route declarations",
+			"HTTP API routes are also declared in "+list(extraRouteFiles), extraRouteFiles...)
+	}
 	return references
 }
 
