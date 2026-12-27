@@ -16,6 +16,10 @@
         "sha": "1b1a579648c0a86277bb702d54273b44bc276bf4"
       },
       {
+        "path": "resources/config/themes/default.json",
+        "sha": "d4e742a53a39cdf04a441a9f6df0ce49a1987f7e"
+      },
+      {
         "path": "src/cli/acp.lisp",
         "sha": "44a72257a7974a099ed796d0db0b3313af753eb3"
       },

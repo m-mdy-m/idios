@@ -70,6 +70,14 @@ func TestVendoredNodecodeSourcesMatchPinnedUpstream(t *testing.T) {
 		!strings.Contains(string(upstream), manifest.Cells.Commit) {
 		t.Fatal("UPSTREAM.md does not document both manifest pins")
 	}
+	buildScript, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", "mimi", "build-nodecode.ps1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(buildScript), manifest.Engine.Commit) ||
+		!strings.Contains(string(buildScript), manifest.Cells.Commit) {
+		t.Fatal("Nodecode source build script does not use both manifest pins")
+	}
 
 	system, err := os.ReadFile(filepath.Join(root, "nodecode.asd"))
 	if err != nil {
