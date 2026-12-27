@@ -152,3 +152,57 @@ func TestHubSyncOutboxRecoversInterruptedClaimsAndSupportsRetryDiscard(t *testin
 		t.Fatalf("discard did not preserve the terminal audit record: %#v", discarded)
 	}
 }
+
+func TestHubSyncRequeueRetriesFailuresAndReleasesDependents(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	enqueue := func(key, dependsOn string) domain.HubSyncOperation {
+		item, err := store.EnqueueHubSyncOperation(ctx, domain.HubSyncOperation{
+			Type: domain.HubSyncPushBranch, IdempotencyKey: key, DependsOnID: dependsOn,
+			LocalRepositoryID: "local-1", ConnectionID: "connection-1",
+			Provider: domain.RepositoryProviderGitHub, Host: "https://github.com",
+			ExternalID: "1", FullPath: "owner/repo", CloneURL: "https://github.com/owner/repo.git",
+			LocalBranch: "feature", RemoteBranch: "feature",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return item
+	}
+	parent := enqueue("parent", "")
+	child := enqueue("child", parent.ID)
+	claimed, err := store.ClaimNextHubSyncOperation(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed.Status, claimed.LastError = domain.HubSyncFailed, "offline"
+	if err := store.UpdateHubSyncOperation(ctx, claimed); err != nil {
+		t.Fatal(err)
+	}
+	recoverAndCheck := func(want domain.HubSyncOperationStatus) {
+		t.Helper()
+		if err := store.RecoverHubSyncOperations(ctx, time.Now().Add(-time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.GetHubSyncOperation(ctx, child.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != want {
+			t.Fatalf("dependent status = %s, want %s", got.Status, want)
+		}
+	}
+	recoverAndCheck(domain.HubSyncBlocked)
+	if err := store.RequeueFailedHubSyncOperations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	recoverAndCheck(domain.HubSyncQueued)
+	next, err := store.ClaimNextHubSyncOperation(ctx)
+	if err != nil || next.ID != parent.ID {
+		t.Fatalf("claim = %s, %v; want the retried prerequisite", next.ID, err)
+	}
+}

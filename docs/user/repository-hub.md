@@ -207,7 +207,7 @@ Local Git work remains available offline. Provider operations are queued in a du
 
 The queued operations include branch pushes, tag publication, Change Request creation or updates, and release publication. A Change Request or Release can depend on a preceding branch or tag push, so it is not attempted out of order. Every enqueue request includes an idempotency key: repeating the same intent returns the original entry, while reusing the key for different intent is rejected.
 
-The Sync Center distinguishes **Queued**, **Running**, **Succeeded**, **Blocked**, **Failed**, and **Discarded**. Retry returns an eligible failed or blocked operation to the queue. Reassign allows a blocked or failed item to use another connected account on the same provider host. Discard marks the publishing intent as discarded; it does not delete local branches, commits or tags.
+The Sync Center distinguishes **Queued**, **Running**, **Succeeded**, **Blocked**, **Failed**, and **Discarded**. **Sync now** runs the queue and also retries every failed operation, such as one attempted while offline. Retry returns a single failed or blocked operation to the queue; operations that depend on it are released with it. Reassign allows a blocked or failed item to use another connected account on the same provider host. Discard marks the publishing intent as discarded; it does not delete local branches, commits or tags.
 
 A non-fast-forward push is never forced. It becomes a conflict that requires review. Ensure the working tree is clean, then choose **Rebase** or **Merge**. IDIOS fetches the remote branch first and applies the selected local Git operation. The push is queued again only after conflict resolution succeeds.
 

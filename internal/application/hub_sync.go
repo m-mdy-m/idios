@@ -249,11 +249,16 @@ func (s *HubSyncService) ReassignConnection(ctx context.Context, id, connectionI
 	return s.store.ReassignHubSyncOperation(ctx, id, connectionID)
 }
 
+// ProcessPending is the user's "Sync now": it retries earlier failures, such as
+// attempts made while offline, and runs everything that is eligible.
 func (s *HubSyncService) ProcessPending(ctx context.Context, limit int) (int, error) {
 	if limit < 1 { limit = 20 }
 	if limit > 100 { limit = 100 }
 	s.runMu.Lock()
 	defer s.runMu.Unlock()
+	if err := s.store.RequeueFailedHubSyncOperations(ctx); err != nil {
+		return 0, err
+	}
 	if err := s.store.RecoverHubSyncOperations(ctx, time.Now().Add(-5*time.Minute)); err != nil {
 		return 0, err
 	}

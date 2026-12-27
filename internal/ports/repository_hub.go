@@ -46,5 +46,6 @@ type RepositoryHubStore interface {
 	RetryHubSyncOperation(context.Context, string) (domain.HubSyncOperation, error)
 	DiscardHubSyncOperation(context.Context, string) error
 	ReassignHubSyncOperation(context.Context, string, string) (domain.HubSyncOperation, error)
+	RequeueFailedHubSyncOperations(context.Context) error
 	RecoverHubSyncOperations(context.Context, time.Time) error
 }

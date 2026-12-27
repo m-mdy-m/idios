@@ -265,11 +265,27 @@ func (s *Store) ReassignHubSyncOperation(ctx context.Context, ref, connectionID 
 	return s.GetHubSyncOperation(ctx, id)
 }
 
+// RequeueFailedHubSyncOperations queues every failed operation again. Blocked
+// operations need the user's decision and are left alone.
+func (s *Store) RequeueFailedHubSyncOperations(ctx context.Context) error {
+	_, err := s.p().changes(ctx, `UPDATE hub_sync_outbox SET status='queued',last_error='',finished_at=NULL,updated_at=?
+		WHERE status='failed'`, nowText())
+	return err
+}
+
 func (s *Store) RecoverHubSyncOperations(ctx context.Context, before time.Time) error {
 	return s.run(ctx, func(p provider) error {
 		now := timeText(domain.Now())
 		_, err := p.changes(ctx, `UPDATE hub_sync_outbox SET status='queued',last_error='Recovered after interrupted sync attempt',updated_at=?
 			WHERE status='running' AND (last_attempt_at IS NULL OR last_attempt_at<?)`, now, timeText(before))
+		if err != nil {
+			return err
+		}
+		// A retried prerequisite releases the operations that were waiting on it.
+		_, err = p.changes(ctx, `UPDATE hub_sync_outbox SET status='queued',last_error='',finished_at=NULL,updated_at=?
+			WHERE status='blocked' AND last_error='A prerequisite operation did not succeed' AND depends_on_id IN (
+				SELECT id FROM hub_sync_outbox WHERE status IN ('queued','succeeded')
+			)`, now)
 		if err != nil {
 			return err
 		}
