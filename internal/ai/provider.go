@@ -1070,6 +1070,9 @@ func (p *ollamaProvider) Generate(ctx context.Context, input GenerateRequest) (G
 	payload := ollamaPayload(input, false)
 	if input.MaxTokens > 0 {
 		options["num_predict"] = input.MaxTokens
+	if input.ContextTokens > 0 {
+		options["num_ctx"] = input.ContextTokens
+	}
 	}
 	if len(options) > 0 {
 		payload["options"] = options
@@ -1113,6 +1116,9 @@ func (p *ollamaProvider) StreamEvents(ctx context.Context, input GenerateRequest
 	}
 	if input.MaxTokens > 0 {
 		options["num_predict"] = input.MaxTokens
+	if input.ContextTokens > 0 {
+		options["num_ctx"] = input.ContextTokens
+	}
 	}
 	payload := ollamaPayload(input, true)
 	if len(options) > 0 {

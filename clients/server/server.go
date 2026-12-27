@@ -44,6 +44,7 @@ type Server struct {
 	schedulerOwnerID                  string
 	mu                                sync.RWMutex
 	mimiWorkspaceMu                   sync.RWMutex
+	mimiBusySessions                  sync.Map // session ID -> run in progress
 	mimiWorkspaceRoot                 *workspace.Root
 	mimiBrokerMu                      sync.Mutex
 	mimiBrokerSessions                map[string]mimiWorkspaceBrokerSession
@@ -473,6 +474,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/mimi/workspace", s.configureMimiWorkspace)
 	mux.HandleFunc("DELETE /api/mimi/workspace", s.revokeMimiWorkspace)
 	mux.HandleFunc("POST /api/mimi/agent/stream", s.streamMimiAgent)
+	mux.HandleFunc("GET /api/mimi/sessions/{id}", s.getMimiSession
 	mux.HandleFunc("GET /api/mimi/sessions", s.listMimiSessions)
 	mux.HandleFunc("DELETE /api/mimi/sessions/{id}", s.deleteMimiSession)
 	mux.HandleFunc("GET /api/mimi/workspace/tree", s.listMimiWorkspaceDirectory)

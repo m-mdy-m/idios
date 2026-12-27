@@ -60,4 +60,10 @@
   color: var(--text);
   background: var(--bg-elevated);
   font: inherit;
+
+.transcript { color: var(--text-soft); font-size: 11px; }
+.transcript ol { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 0; padding-left: 18px; }
+.transcript p { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.transcript small { color: var(--muted); overflow-wrap: anywhere; }
+.question { color: var(--text); font-weight: 600; }
 }

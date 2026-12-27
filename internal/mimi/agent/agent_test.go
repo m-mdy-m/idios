@@ -90,7 +90,7 @@ func TestRequireToolAndStepLimit(t *testing.T) {
 func TestTrimKeepsPairsWithinLimit(t *testing.T) {
 	var history []Message
 	for range 100 {
-		history = trim(append(history, Message{"assistant", "a"}, Message{"user", strings.Repeat("x", 4000)}))
+		history = trim(append(history, Message{"assistant", "a"}, Message{"user", strings.Repeat("x", 4000)}), maxHistoryBytes)
 	}
 	if len(history)%2 != 0 || len(history) > maxMessages || history[0].Role != "assistant" {
 		t.Fatalf("history len = %d", len(history))
@@ -182,4 +182,28 @@ func TestLongRunStaysWithinRuntimeMessageLimit(t *testing.T) {
 			t.Fatalf("step %d sent %d messages", step+1, len(messages))
 		}
 	}
+
+func TestAgentSaysWhenItDroppedEarlierCalls(t *testing.T) {
+	model := &capture{replies: []string{`{"tool":"big","args":{}}`, `{"tool":"big","args":{}}`, `{"answer":"ok"}`}}
+	a := &Agent{Model: model, HistoryBytes: 6000, Tools: []Tool{{Name: "big", Run: func(context.Context, map[string]string) (string, error) {
+		return strings.Repeat("x", 5000), nil
+	}}}}
+	if _, err := a.Run(context.Background(), "t", ""); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(model.systems[0], "dropped") || !strings.Contains(model.systems[2], "dropped") {
+		t.Fatalf("notice: first=%q last=%q", model.systems[0], model.systems[2])
+	}
+}
+
+type capture struct {
+	replies, systems []string
+}
+
+func (c *capture) Complete(_ context.Context, messages []Message) (string, error) {
+	c.systems = append(c.systems, messages[0].Content)
+	out := c.replies[0]
+	c.replies = c.replies[1:]
+	return out, nil
+}
 }

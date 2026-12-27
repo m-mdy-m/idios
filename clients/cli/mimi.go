@@ -11,32 +11,39 @@ import (
 	"unicode"
 
 	"idios/internal/ai"
+	"idios/internal/domain"
 	appconfig "idios/internal/config"
+	mimisession "idios/internal/mimi/session"
 	"idios/internal/mimi/agent"
 	"idios/internal/mimi/workspace"
 )
 
 const mimiUsage = `Usage:
-  idios mimi ask [--provider ID] [--model NAME] [--allow-cloud] DIR QUESTION...
+  idios mimi ask [--provider ID] [--model NAME] [--allow-cloud] [--session new|last|ID] DIR QUESTION...
+  idios mimi sessions [DIR]
+  idios mimi sessions show|delete ID
   idios mimi learn [--provider ID] [--model NAME] [--allow-cloud] DIR
   idios mimi knowledge [DIR|ID]
   idios mimi forget DIR|ID
 
 Options must appear before DIR.
 learn saves notes about DIR; ask uses them and says when their sources changed.
+--session saves the conversation (including what Mimi read) in the IDIOS database,
+so a later question can build on it. Without it nothing is saved.
 Mimi reads files inside DIR only (read-only; credential and hidden files are skipped).
 A local model is required unless --allow-cloud is given, which sends file contents to that provider.
 `
 
 type mimiOptions struct {
 	provider, model string
+	session         string // "", "new", "last" or a session ID
 	allowCloud      bool
 }
 
 // newMimiModel is replaced in tests. Tests that replace this package-level seam must stay serialized.
 var newMimiModel = runtimeModel
 
-func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer, openStore mimiStore) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
 		fmt.Fprint(stdout, mimiUsage)
 		return 0
@@ -44,6 +51,8 @@ func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "ask", "learn":
 	case "knowledge":
+	case "sessions":
+		return runMimiSessions(ctx, args[1:], openStore, stdout, stderr)
 		return runMimiKnowledge(args[1:], stdout, stderr)
 	case "forget":
 		return runMimiForget(args[1:], stdout, stderr)
@@ -56,6 +65,9 @@ func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	flags.StringVar(&opts.provider, "provider", "", "AI provider ID")
 	flags.StringVar(&opts.model, "model", "", "model name")
+	if args[0] == "ask" {
+		flags.StringVar(&opts.session, "session", "", "save the conversation: new, last or a session ID")
+	}
 	flags.BoolVar(&opts.allowCloud, "allow-cloud", false, "allow sending file contents to a cloud provider")
 	if err := flags.Parse(args[1:]); err != nil {
 		return 2
@@ -85,9 +97,9 @@ func runMimi(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	answer, err := mimiAsk(ctx, opts, flags.Arg(0), strings.Join(flags.Args()[1:], " "), stderr)
+	answer, err := mimiAsk(ctx, opts, flags.Arg(0), strings.Join(flags.Args()[1:], " "), openStore, stderr)
 	if err != nil {
-		fmt.Fprintf(stderr, "mimi: %v\n", err)
+		fmt.Fprintf(stderr, "mimi: %v\n", terminalSafe(err.Error()))
 		return 1
 	}
 	fmt.Fprintln(stdout, terminalSafe(answer))
@@ -102,7 +114,7 @@ func openMimiDirectory(dir string) (*workspace.Root, error) {
 	return workspace.Open(absolute)
 }
 
-func mimiAsk(ctx context.Context, opts mimiOptions, dir, question string, progress io.Writer) (string, error) {
+func mimiAsk(ctx context.Context, opts mimiOptions, dir, question string, openStore mimiStore, progress io.Writer) (string, error) {
 	root, err := openMimiDirectory(dir)
 	if err != nil {
 		return "", err
@@ -113,13 +125,70 @@ func mimiAsk(ctx context.Context, opts mimiOptions, dir, question string, progre
 		return "", err
 	}
 	defer done()
+	contextTokens := agent.ContextTokens()
 	reference, fresh := savedNotes(root, progress)
 	a := &agent.Agent{
 		// Current notes may answer on their own; otherwise the files must be read.
 		Model: model, Tools: agent.WorkspaceTools(root), RequireTool: !fresh,
-		OnEvent: progressPrinter(progress),
+		HistoryBytes: agent.HistoryBytes(contextTokens), OnEvent: progressPrinter(progress),
 	}
-	return a.Run(ctx, question, reference)
+	if opts.session == "" {
+		return a.Run(ctx, question, reference)
+	}
+
+	store, closeStore, err := openStore()
+	if err != nil {
+		return "", err
+	}
+	defer closeStore()
+	saved, err := pickSession(ctx, store, opts.session, root.Path())
+	if err != nil {
+		return "", err
+	}
+	turn, err := mimisession.Begin(ctx, store, saved, root.Path(), question)
+	if err != nil {
+		return "", err
+	}
+	fmt.Fprintf(progress, "· session %s\n", turn.Session.ID)
+	// As in the chat, a non-local model gets neither earlier turns nor recall.
+	if isLocalModel(model) {
+		earlier, recall, err := turn.Context(ctx, nil)
+		if err != nil {
+			turn.Record(domain.MimiEntryError, "could not load the session")
+			return "", err
+		}
+		reference = strings.TrimSpace(reference + "\n\n" + earlier)
+		a.Tools = append(a.Tools, recall)
+	}
+	print := a.OnEvent
+	a.OnEvent = func(e agent.Event) { turn.Event(e); print(e) }
+	a.Model = loggedModel{model, turn}
+	answer, err := a.Run(ctx, question, reference)
+	if err != nil {
+		turn.Record(domain.MimiEntryError, err.Error())
+		return "", err
+	}
+	turn.Record(domain.MimiEntryAnswer, answer)
+	return answer, turn.Err()
+}
+
+// loggedModel stops a run whose log cannot be written, so it never has silent gaps.
+type loggedModel struct {
+	agent.Model
+	log *mimisession.Turn
+}
+
+func (m loggedModel) Complete(ctx context.Context, messages []agent.Message) (string, error) {
+	if err := m.log.Err(); err != nil {
+		return "", err
+	}
+	return m.Model.Complete(ctx, messages)
+}
+
+// isLocalModel treats a model that does not say otherwise as local.
+func isLocalModel(model agent.Model) bool {
+	remote, ok := model.(interface{ Local() bool })
+	return !ok || remote.Local()
 }
 
 func progressPrinter(w io.Writer) func(agent.Event) {
@@ -142,8 +211,11 @@ func terminalSafe(value string) string {
 
 type managerModel struct {
 	manager *ai.Manager
+	local   bool
 	request ai.GenerateRequest
 }
+func (m managerModel) Local() bool { return m.local }
+
 
 func (m managerModel) Complete(ctx context.Context, messages []agent.Message) (string, error) {
 	request := m.request
@@ -163,7 +235,7 @@ func runtimeModel(opts mimiOptions) (agent.Model, func(), error) {
 		return nil, nil, err
 	}
 	done := manager.Close
-	request := ai.GenerateRequest{ProviderID: opts.provider, Model: opts.model, Task: "chat", PrivacySensitive: !opts.allowCloud}
+	request := ai.GenerateRequest{ProviderID: opts.provider, Model: opts.model, Task: "chat", PrivacySensitive: !opts.allowCloud, ContextTokens: agent.ContextTokens()}
 	providerID, model, local, err := manager.ResolveRoute(request)
 	if err != nil {
 		done()
@@ -175,5 +247,5 @@ func runtimeModel(opts mimiOptions) (agent.Model, func(), error) {
 	}
 	// Pin the checked route so later steps cannot move to another provider.
 	request.ProviderID, request.Model, request.NoFallback = providerID, model, true
-	return managerModel{manager: manager, request: request}, done, nil
+	return managerModel{manager: manager, request: request, local: local}, done, nil
 }

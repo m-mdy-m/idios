@@ -1,6 +1,13 @@
 # Changelog
 
 ## [Unreleased]
+### Mimi sessions (#140, M4)
+
+- Resuming a session in Folder mode shows its saved turns again.
+- `idios mimi ask --session new|last|ID` and `idios mimi sessions` use the chat's session log from the CLI.
+- Mimi asks Ollama for a 16,384-token context window so long tasks are not silently truncated (`IDIOS_MIMI_CONTEXT_TOKENS` changes it).
+- The model is told when earlier calls or turns are not in its context. A session accepts one run at a time.
+
 
 ### Fixed
 

@@ -194,6 +194,7 @@ export type MimiAgentRequest = {
   session_id: string;
 };
 
+export type MimiTranscriptTurn = { turn: number; question: string; answer?: string; error?: string; tools?: string[] };
 export type MimiSession = { id: string; title: string; updated_at: string };
 
 export type MimiAgentEvent =
@@ -617,6 +618,7 @@ export const api = {
   saveAIAgent: (agent: AIAgent) => agent.id ? request<AIAgent>(`/api/ai/agents/${encodeURIComponent(agent.id)}`, json('PUT', agent)) : request<AIAgent>('/api/ai/agents', json('POST', agent)),
   deleteAIAgent: (id: string) => request<{ deleted: boolean }>(`/api/ai/agents/${encodeURIComponent(id)}`, json('DELETE')),
   mimiAgentStream: streamMimiAgent,
+  mimiSession: (id: string) => request<{ session: MimiSession; turns: MimiTranscriptTurn[] }>(`/api/mimi/sessions/${encodeURIComponent(id)}`),
   mimiSessions: () => request<MimiSession[]>('/api/mimi/sessions'),
   deleteMimiSession: (id: string) => request<{ deleted: boolean }>(`/api/mimi/sessions/${encodeURIComponent(id)}`, json('DELETE')),
   mimiWorkspace: () => request<MimiWorkspaceState>('/api/mimi/workspace'),

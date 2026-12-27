@@ -4,7 +4,7 @@ import { Check, Maximize2, Minimize2, Minus, Paperclip, Search, Send, Settings2,
 import { api, type AIAgentConversation, type AIAgentMemory, type AIStatus } from '@/lib/api';
 import { listMimiContextSources, listMimiWorkspaceContextSources, type MimiContextSource } from './global-mimi-context';
 import { READING_SKILLS } from '@/features/reading-skills';
-import { MimiFolderBar, MimiToolActivity, useMimiFolder, type MimiToolStep } from '@/features/mimi-agent';
+import { MimiFolderBar, MimiToolActivity, MimiTranscript, useMimiFolder, type MimiToolStep } from '@/features/mimi-agent';
 import { GlobalMimiMarkdown } from './GlobalMimiMarkdown';
 import './GlobalMimi.css';
 import './GlobalMimi.refresh.css';
@@ -1091,6 +1091,7 @@ export function GlobalMimi() {
             <button type="button" onClick={() => setDraft('Help me plan the next steps for my current task.')}>Plan my next steps</button>
             <button type="button" onClick={() => setDraft('I have an idea. Help me examine it critically.')}>Think through an idea</button>
           </div>
+        {folder.active && <MimiTranscript turns={folder.transcript} />}
         </div>}
         {messages.map((message) => <article key={message.id} className={`global-mimi__message global-mimi__message--${message.role}`} aria-label={message.role === 'assistant' ? 'Mimi message' : 'Your message'}>
           <span>{message.role === 'assistant' ? 'Mimi' : 'You'}</span>

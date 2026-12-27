@@ -218,4 +218,44 @@ func TestMimiAgentSessionIsBoundToItsFolder(t *testing.T) {
 	if len(*sent) != 0 {
 		t.Fatal("a rejected request reached the model")
 	}
+
+func TestMimiSessionCanBeReadBackAndRefusesAParallelRun(t *testing.T) {
+	var sessionID string
+	var parallel int
+	s, root, _ := mimiAgentFixture(t, func(s *Server, call int) {
+		if call == 2 { // while the second turn of the session is running
+			parallel = runMimiAgentRequest(s, mimiAgentRequest{Question: "again", Root: s.mimiWorkspaceConfig().Root, SessionID: sessionID}).Code
+		}
+	}, `{"tool":"read","args":{"path":"README.md"}}`, `{"answer":"first"}`, `{"tool":"read","args":{"path":"README.md"}}`, `{"answer":"second"}`)
+	s.opts.DBPath = filepath.Join(t.TempDir(), "engine.sqlite3")
+	runMimiAgentRequest(s, mimiAgentRequest{Question: "one", Root: root})
+	store, err := s.aiWorkspaceStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := store.MimiSessions(t.Context(), root)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("sessions = %+v, %v", sessions, err)
+	}
+	sessionID = sessions[0].ID
+	runMimiAgentRequest(s, mimiAgentRequest{Question: "two", Root: root, SessionID: sessionID})
+	if parallel != http.StatusConflict {
+		t.Fatalf("parallel run status = %d, want %d", parallel, http.StatusConflict)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/mimi/sessions/"+sessionID, nil)
+	request.SetPathValue("id", sessionID)
+	response := httptest.NewRecorder()
+	s.getMimiSession(response, request)
+	var detail mimiSessionDetail
+	if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil || response.Code != http.StatusOK {
+		t.Fatalf("%d %s %v", response.Code, response.Body.String(), err)
+	}
+	if len(detail.Turns) != 2 || detail.Turns[1].Answer != "second" || detail.Turns[0].Tools[0] != "read README.md" {
+		t.Fatalf("turns = %+v", detail.Turns)
+	}
+	if strings.Contains(response.Body.String(), "Falcon") {
+		t.Fatal("the transcript must not carry tool results")
+	}
+}
 }

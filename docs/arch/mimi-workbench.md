@@ -89,11 +89,14 @@ A wrapper that merely scans prompt text or refuses a few command spellings is no
 
 ## Sessions and context
 
-Folder mode conversations are saved in the Engine database. `mimi_sessions` names the folder; `mimi_session_entries` is its log of questions, tool calls with their results, answers and errors. Entries cannot be updated or deleted one by one. Deleting a session (`DELETE /api/mimi/sessions/{id}`) removes its log; `GET /api/mimi/sessions` lists the sessions of the granted folder.
+Folder mode conversations are saved in the Engine database. `mimi_sessions` names the folder; `mimi_session_entries` is its log of questions, tool calls with their results, answers and errors. Entries cannot be updated or deleted one by one. Deleting a session (`DELETE /api/mimi/sessions/{id}`) removes its log; `GET /api/mimi/sessions` lists the sessions of the granted folder and `GET /api/mimi/sessions/{id}` returns one as turns (questions, answers, errors and the call names, never tool results), which the chat shows again when a session is resumed. One run per session at a time; a second request gets 409.
 
-- A session stays bound to its folder and is listed again after a restart.
-- The model sees the last four turns (questions and answers, bounded) and one line for each of up to twenty older ones. Tool results of earlier turns are not in context.
+- A session stays bound to its folder and is listed again after a restart. Session listing and deletion rely on IDIOS's local single-user server boundary; session IDs are not per-user authorization tokens, so do not expose an unauthenticated server to untrusted clients.
+- The model sees the last four turns (questions and answers, bounded) and one line for each of up to twenty older ones. Tool results of earlier turns are not in context. The current turn loads the log once and keeps a run-local snapshot for recall, while still rechecking the folder grant before returning it.
 - The `recall` tool reads a turn back word for word, in pages, or searches the log. A logged tool result is cut at 64 KiB.
+- When calls of the current turn are dropped to save space, the model is told so.
+- Mimi asks Ollama for a 16,384-token context window (`num_ctx`); the runtime default is often much smaller and truncates silently. `IDIOS_MIMI_CONTEXT_TOKENS` changes it (4,096 to 131,072). Other providers size their context themselves. Asking for a different size than your other Ollama requests use makes Ollama reload the model.
+- `idios mimi ask --session new|last|ID` uses the same log from the CLI, and `idios mimi sessions` lists, shows and deletes. Without `--session` nothing is saved.
 - A non-local model gets no earlier turns and no `recall`.
 - The log holds file contents, stays after the folder is revoked, and is part of a workspace backup.
 

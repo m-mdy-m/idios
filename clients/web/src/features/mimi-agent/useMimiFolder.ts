@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { api, type MimiSession } from '@/lib/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, type MimiSession, type MimiTranscriptTurn } from '@/lib/api';
 
 /** Folder mode state for the Mimi chat. The grant and sessions live on the server. */
 export function useMimiFolder() {
@@ -11,6 +11,19 @@ export function useMimiFolder() {
   const [sessions, setSessions] = useState<MimiSession[]>([]);
   // null follows the newest saved session, '' means a new one.
   const [sessionID, setSessionID] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<{ id: string; turns: MimiTranscriptTurn[] }>({ id: '', turns: [] });
+  // A session started from this chat is already on screen; loading it back would repeat it.
+  const startedHere = useRef(new Set<string>());
+
+  useEffect(() => {
+    if (!active || !root || !sessionID || startedHere.current.has(sessionID)) return;
+    let current = true;
+    api.mimiSession(sessionID)
+      .then((detail) => { if (current) setLoaded({ id: sessionID, turns: detail.turns }); })
+      .catch(() => { if (current) setError('Could not load this session.'); });
+    return () => { current = false; };
+  }, [active, root, sessionID]);
+
 
   const reloadSessions = useCallback(async () => {
     const list = await api.mimiSessions();
@@ -58,11 +71,12 @@ export function useMimiFolder() {
     return root;
   }), [root, run]);
 
+    if (id !== sessionID) startedHere.current.add(id);
   const sessionStarted = useCallback((id: string) => {
     setSessionID(id);
     // The list is cosmetic here; a failure must not break the running answer.
     void reloadSessions().catch(() => undefined);
-  }, [reloadSessions]);
+  }, [reloadSessions, sessionID]);
 
   const newSession = useCallback(() => setSessionID(''), []);
 
@@ -75,7 +89,7 @@ export function useMimiFolder() {
 
   return {
     active, loading, root, error, allowCloud, setAllowCloud, toggle, refresh, connect, revoke,
-    sessions, sessionID: sessionID ?? '', setSessionID, sessionStarted, newSession, deleteSession,
+    sessions, transcript: active && root && loaded.id === sessionID ? loaded.turns : [], sessionID: sessionID ?? '', setSessionID, sessionStarted, newSession, deleteSession,
   };
 }
 

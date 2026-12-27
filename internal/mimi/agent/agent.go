@@ -55,7 +55,10 @@ type Agent struct {
 	MaxSteps int
 	// RequireTool rejects an answer given before any tool has succeeded.
 	RequireTool bool
-	OnEvent     func(Event)
+	// HistoryBytes bounds the calls and results of one run that stay in context.
+	// Zero uses the largest size the AI Runtime accepts.
+	HistoryBytes int
+	OnEvent      func(Event)
 }
 
 type reply struct {
@@ -76,10 +79,19 @@ func (a *Agent) Run(ctx context.Context, task, reference string) (string, error)
 	}
 	head = append(head, Message{"user", "Task: " + task})
 	var history []Message
-	used := false
+	budget := a.HistoryBytes
+	if budget <= 0 || budget > maxHistoryBytes {
+		budget = maxHistoryBytes
+	}
+	used, dropped := false, false
 	for step := 1; step <= steps; step++ {
 		if err := ctx.Err(); err != nil {
 			return "", err
+		}
+		if dropped {
+			// Edit the system message: a notice of its own would cost a message slot.
+			messages[0].Content += "Your earlier calls in this task were dropped from context to save space. " +
+				"Do not guess what they showed: call the tool again, or use recall if it is listed.\n"
 		}
 		messages := append(append([]Message{}, head...), history...)
 		if step == steps {
@@ -124,7 +136,10 @@ func (a *Agent) Run(ctx context.Context, task, reference string) (string, error)
 		default:
 			feedback = `Invalid reply. Send exactly one JSON object: {"tool": "...", "args": {...}} or {"answer": "..."}.`
 		}
-		history = trim(append(history, Message{"assistant", truncate(output, maxToolOutput)}, Message{"user", feedback}))
+		history = append(history, Message{"assistant", truncate(output, maxToolOutput)}, Message{"user", feedback})
+		kept := trim(history, budget)
+		dropped = dropped || len(kept) < len(history)
+		history = kept
 	}
 	return "", ErrStepLimit
 }
@@ -179,12 +194,12 @@ func stringArgs(in map[string]any) map[string]string {
 }
 
 // trim drops whole old call/result pairs so requests stay within provider limits.
-func trim(history []Message) []Message {
+func trim(history []Message, budget int) []Message {
 	size := 0
 	for _, m := range history {
 		size += len(m.Content)
 	}
-	for len(history) > 2 && (size > maxHistoryBytes || len(history) > maxMessages) {
+	for len(history) > 2 && (size > budget || len(history) > maxMessages) {
 		size -= len(history[0].Content) + len(history[1].Content)
 		history = history[2:]
 	}

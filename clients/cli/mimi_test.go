@@ -2,12 +2,15 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"idios/internal/application"
 
+	"idios/internal/storage/sqlite"
 	"idios/internal/mimi/agent"
 )
 
@@ -125,4 +128,54 @@ func TestMimiLearnAskStaleForget(t *testing.T) {
 	if out, _ = run(nil, "knowledge"); !strings.Contains(out, "not learned") {
 		t.Fatalf("after forget = %q", out)
 	}
+
+func TestMimiSessionsOnTheCommandLine(t *testing.T) {
+	t.Setenv("IDIOS_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
+	db := filepath.Join(t.TempDir(), "engine.sqlite3")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("Falcon"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	previous := newMimiModel
+	t.Cleanup(func() { newMimiModel = previous })
+	var model *recorder
+	newMimiModel = func(mimiOptions) (agent.Model, func(), error) { return model, func() {}, nil }
+	factory := func(path string) (*application.Service, io.Closer, error) {
+		store, err := sqlite.OpenStore(path)
+		if err != nil {
+			return nil, nil, err
+		}
+		return application.New(store), store, nil
+	}
+	run := func(script []string, args ...string) (string, string) {
+		t.Helper()
+		model = &recorder{replies: replies{script}}
+		var stdout, stderr bytes.Buffer
+		if code := Run(context.Background(), append([]string{"--db", db, "mimi"}, args...), &stdout, &stderr, factory); code != 0 {
+			t.Fatalf("%v: code=%d stderr=%q", args, code, stderr.String())
+		}
+		return stdout.String(), stderr.String()
+	}
+	read := `{"tool":"read","args":{"path":"README.md"}}`
+	run([]string{read, `{"answer":"first-answer"}`}, "ask", "--session", "new", dir, "first-question")
+	run([]string{read, `{"answer":"second-answer"}`}, "ask", "--session", "last", dir, "second-question")
+	if !strings.Contains(model.seen[0], "first-answer") {
+		t.Fatalf("the earlier turn is missing from context: %s", model.seen[0])
+	}
+	list, _ := run(nil, "sessions", dir)
+	id, _, ok := strings.Cut(list, "  ")
+	if !ok || strings.Count(list, "\n") != 1 {
+		t.Fatalf("sessions = %q", list)
+	}
+	shown, _ := run(nil, "sessions", "show", id)
+	for _, want := range []string{"first-question", "first-answer", "second-answer", "· read README.md"} {
+		if !strings.Contains(shown, want) {
+			t.Fatalf("show lacks %q: %s", want, shown)
+		}
+	}
+	run(nil, "sessions", "delete", id)
+	if list, _ = run(nil, "sessions", dir); !strings.Contains(list, "No saved sessions") {
+		t.Fatalf("after delete = %q", list)
+	}
+}
 }

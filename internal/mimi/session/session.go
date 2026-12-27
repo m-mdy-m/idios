@@ -78,6 +78,9 @@ func Context(entries []domain.MimiSessionEntry, current int) string {
 	}
 	var b strings.Builder
 	if first > 0 {
+		if hidden := first - indexedTurns; hidden > 0 {
+			fmt.Fprintf(&b, "(%d earlier turns are not listed; find them with a recall query)\n", hidden)
+		}
 		b.WriteString("Older turns are not shown. Use recall to read one:\n")
 		for _, t := range all[max(0, first-indexedTurns):first] {
 			fmt.Fprintf(&b, "turn %d: %s\n", t.number, cut(strings.Join(strings.Fields(t.question), " "), indexPreview))
