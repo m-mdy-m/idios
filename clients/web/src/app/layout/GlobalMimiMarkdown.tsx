@@ -180,8 +180,8 @@ function renderBlocks(value: string, keyPrefix = 'mimi-md'): ReactNode[] {
           {renderInline(item.text, key + '-item-' + itemIndex)}
         </li>
       ));
-      if (list.ordered) output.push(<ol className="global-mimi__markdown-list" start={Number(list.marker) || 1} key={key}>{children}</ol>);
-      else output.push(<ul className="global-mimi__markdown-list" key={key}>{children}</ul>);
+      if (list.ordered) output.push(<ol className="global-mimi__markdown-list" dir="auto" start={Number(list.marker) || 1} key={key}>{children}</ol>);
+      else output.push(<ul className="global-mimi__markdown-list" dir="auto" key={key}>{children}</ul>);
       continue;
     }
 
