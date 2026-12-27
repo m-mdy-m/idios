@@ -165,4 +165,3 @@ The current `internal/mimi/nodecode` RPC adapter and `internal/mimi/engine` inte
 6. Extract the harness package/repository when its API and tests no longer depend on IDIOS internals.
 
 See [#151](https://github.com/m-mdy-m/idios/issues/151) for the implementation plan and [#152](https://github.com/m-mdy-m/idios/issues/152) for the unified chat/workspace UX.
-
