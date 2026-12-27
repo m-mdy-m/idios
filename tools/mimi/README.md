@@ -28,7 +28,7 @@ Or choose an output directory:
 .\tools\mimi\build-nodecode.ps1 -OutputDirectory 'D:\build\mimi-nodecode'
 ```
 
-The output is a Nodecode distribution root suitable for the existing `nodecode.RPCEngine` path contract: `nodecode.exe`, the runtime DLLs, and `src\src`, `src\cells\context`, `src\fasl`, and `src\nodecode.asd`. The executable is smoke-tested with `--version`.
+The output is a Nodecode distribution root suitable for the existing `nodecode.RPCEngine` path contract: `nodecode.exe`, the runtime DLLs, and `src\src`, `src\cells\context`, a reduced `src\cells\bundle.json` that names only the vendored context Cell, `src\fasl`, and `src\nodecode.asd`. The executable is smoke-tested with `--version`.
 
 ## Security boundary
 

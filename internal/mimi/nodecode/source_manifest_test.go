@@ -75,7 +75,8 @@ func TestVendoredNodecodeSourcesMatchPinnedUpstream(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(buildScript), manifest.Engine.Commit) ||
-		!strings.Contains(string(buildScript), manifest.Cells.Commit) {
+		!strings.Contains(string(buildScript), manifest.Cells.Commit) ||
+		!strings.Contains(string(buildScript), `"cells":{"context":"tools/nodecode-context"}`) {
 		t.Fatal("Nodecode source build script does not use both manifest pins")
 	}
 

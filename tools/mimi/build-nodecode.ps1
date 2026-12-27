@@ -84,6 +84,8 @@ try {
   Copy-Item (Join-Path $contextSource '*') $contextTarget -Recurse
   @('https://github.com/nodecode-ai/cells', $cellsCommit, 'tools/nodecode-context') |
     Set-Content -Path (Join-Path $contextTarget '.bundle') -Encoding ascii
+  $bundleJson = '{"git":"https://github.com/nodecode-ai/cells","commit":"' + $cellsCommit + '","cells":{"context":"tools/nodecode-context"}}'
+  Set-Content -Path (Join-Path $stageSrc 'cells\bundle.json') -Value $bundleJson -Encoding ascii
 
   Copy-Item $sqlite $stage
   Copy-Item $ssl $stage
@@ -138,6 +140,7 @@ try {
   Copy-Item (Join-Path $vendor 'nodecode.asd') (Join-Path $runtimeSrc 'nodecode.asd')
   Copy-Item (Join-Path $contextSource '*') (Join-Path $runtimeSrc 'cells\context') -Recurse
   Copy-Item (Join-Path $contextTarget '.bundle') (Join-Path $runtimeSrc 'cells\context\.bundle')
+  Copy-Item (Join-Path $stageSrc 'cells\bundle.json') (Join-Path $runtimeSrc 'cells\bundle.json')
   Copy-Item $builtExe (Join-Path $out 'nodecode.exe')
   Copy-Item $sqlite $out
   Copy-Item $ssl $out
