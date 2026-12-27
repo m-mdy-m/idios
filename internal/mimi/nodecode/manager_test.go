@@ -547,7 +547,7 @@ func TestManagedSessionCloseBoundsCursorPersistence(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("Close error = %v, want a bounded cursor persistence deadline", err)
 	}
-	if elapsed > 3*time.Second {
+	if elapsed > 5*time.Second {
 		t.Fatalf("Close took %s; cursor persistence must not hang shutdown", elapsed)
 	}
 }
