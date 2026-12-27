@@ -1012,6 +1012,12 @@ export function GlobalMimi() {
             {activeModule} · {activeRoute ? `${activeRoute.local ? 'Local' : 'Cloud'} ${activeRoute.model}` : (mimiSettings.provider_id ? 'Model selected' : 'Auto model')}
           </small>
         </div>
+        <button type="button" className={runtimeSettingsOpen ? 'global-mimi__icon-button is-active' : 'global-mimi__icon-button'} onClick={() => void toggleMimiSettings()} aria-label="Mimi model and connection settings" title="Mimi settings" aria-expanded={runtimeSettingsOpen}><Settings2 size={16} /></button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => setExpanded((value) => !value)} aria-label={expanded ? 'Restore chat size' : 'Expand chat'} title={expanded ? 'Restore size' : 'Expand'}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => { setOpen(false); setExpanded(false); }} aria-label="Minimize Mimi" title="Minimize"><Minus size={16} /></button>
+      </header>
+
+      <div className="global-mimi__conversation-toolbar" aria-label="Conversation controls">
         <button type="button" className="global-mimi__icon-button" onClick={() => void startNewConversation()} disabled={busy || !conversationReady} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
         <input className="global-mimi__conversation-search" type="search" aria-label="Search conversations" placeholder="Search chats" value={conversationSearch} disabled={!conversationReady} onChange={(event) => setConversationSearch(event.target.value)} />
         <select className="global-mimi__conversation-select" aria-label="Switch conversation" value={conversationID} disabled={busy || !conversationReady} onChange={(event) => void switchConversation(event.target.value)}>
@@ -1023,11 +1029,8 @@ export function GlobalMimi() {
           setRenameDraft(current?.title ?? '');
           setRenameOpen(true);
         }} aria-label="Rename conversation" title="Rename conversation"><Pencil size={15} /></button>
-        <button type="button" className={runtimeSettingsOpen ? 'global-mimi__icon-button is-active' : 'global-mimi__icon-button'} onClick={() => void toggleMimiSettings()} aria-label="Mimi model and connection settings" title="Mimi settings" aria-expanded={runtimeSettingsOpen}><Settings2 size={16} /></button>
         <button type="button" className="global-mimi__icon-button" onClick={() => void clearConversation()} disabled={busy || !conversationReady || messages.length === 0} aria-label="Delete conversation" title="Delete conversation"><Trash2 size={15} /></button>
-        <button type="button" className="global-mimi__icon-button" onClick={() => setExpanded((value) => !value)} aria-label={expanded ? 'Restore chat size' : 'Expand chat'} title={expanded ? 'Restore size' : 'Expand'}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
-        <button type="button" className="global-mimi__icon-button" onClick={() => { setOpen(false); setExpanded(false); }} aria-label="Minimize Mimi" title="Minimize"><Minus size={16} /></button>
-      </header>
+      </div>
 
       {renameOpen && <form className="global-mimi__rename-form" onSubmit={(event) => void renameConversation(event)}>
         <label htmlFor="global-mimi-rename-title">Conversation title</label>
