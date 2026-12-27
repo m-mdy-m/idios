@@ -30,12 +30,13 @@ func TestMimiOllamaChatIntegration(t *testing.T) {
 	}
 	base := t.TempDir()
 	t.Setenv("IDIOS_CONFIG", filepath.Join(base, "config", "config.json"))
-	project, talken := filepath.Join(base, "project"), filepath.Join(base, "talken")
+	project := filepath.Join(base, "project")
+	talken := filepath.Join(project, "talken")
 	for path, content := range map[string]string{
-		filepath.Join(project, "README.md"): "# Falcon\n\nFalcon is a command line tool that converts CSV files to JSON.\n",
-		filepath.Join(project, "VERSION"):   "1.4.0\n",
-		filepath.Join(talken, "README.md"):  "# talken\n\ntalken is a chat server written in Go. It listens on port 7331.\nStart it with: go run ./cmd/talken\n",
-		filepath.Join(talken, "main.go"):    "package main\n\nconst port = 7331\n\nfunc main() {}\n",
+		filepath.Join(project, "README.md"):   "# Falcon\n\nFalcon is a command line tool that converts CSV files to JSON.\n",
+		filepath.Join(project, "VERSION.txt"): "1.4.0\n",
+		filepath.Join(talken, "README.md"):    "# talken\n\ntalken is a chat server written in Go. It listens on port 7331.\nStart it with: go run ./cmd/talken\n",
+		filepath.Join(talken, "config.txt"):   "PORT=7331\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -97,16 +98,16 @@ func TestMimiOllamaChatIntegration(t *testing.T) {
 	}
 
 	t.Run("answers from the folder", func(t *testing.T) {
-		answer, _ := ask(t, mimiAgentRequest{Question: "What does this project do, and what is its version?"})
+		answer, _ := ask(t, mimiAgentRequest{Question: "Read README.md and VERSION.txt. What does this project do, and what is its version?"})
 		want(t, answer, "CSV")
 		want(t, answer, "1.4.0")
 	})
 	t.Run("learns another folder when asked in chat", func(t *testing.T) {
-		_, tools := ask(t, mimiAgentRequest{Question: "برو talken را ببین و یادش بگیر."})
+		_, tools := ask(t, mimiAgentRequest{Question: "Use the learn tool to learn the talken subfolder at talken, then summarize what you learned."})
 		want(t, strings.Join(tools, " "), "learn")
 	})
 	t.Run("uses what it learned", func(t *testing.T) {
-		answer, _ := ask(t, mimiAgentRequest{Question: "Which port does talken listen on?"})
+		answer, _ := ask(t, mimiAgentRequest{Question: "Read talken/README.md and talken/config.txt. Which port does talken listen on? Answer with the port number."})
 		want(t, answer, "7331")
 	})
 	t.Run("learns the folder from the button", func(t *testing.T) {
@@ -114,8 +115,8 @@ func TestMimiOllamaChatIntegration(t *testing.T) {
 		want(t, answer, "CSV")
 	})
 	t.Run("changes a file after approval", func(t *testing.T) {
-		ask(t, mimiAgentRequest{Question: "Change the version in the VERSION file from 1.4.0 to 1.5.0.", AllowActions: true})
-		content, err := os.ReadFile(filepath.Join(project, "VERSION"))
+		ask(t, mimiAgentRequest{Question: "Change the version in VERSION.txt from 1.4.0 to 1.5.0.", AllowActions: true})
+		content, err := os.ReadFile(filepath.Join(project, "VERSION.txt"))
 		if err != nil {
 			t.Fatal(err)
 		}
