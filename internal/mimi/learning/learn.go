@@ -427,6 +427,29 @@ func ProjectTools(projects project.Store, files agent.Files, directory string) [
 				}
 				return b.String(), nil
 			}},
+		{Name: "references", Description: `find uses of a declared Go function or type. args: {"name": "text"}`,
+			Run: func(ctx context.Context, args map[string]string) (string, error) {
+				m, err := current(ctx)
+				if err != nil {
+					return "", err
+				}
+				name := args["name"]
+				refs := m.FindReferences(name, 50)
+				if len(refs) == 0 {
+					if len(m.Find(name, 1)) == 0 {
+						return "no declaration matches; use search for other text", nil
+					}
+					return "no indexed references; only Go package-level functions and types are indexed", nil
+				}
+				var b strings.Builder
+				for _, ref := range refs {
+					fmt.Fprintf(&b, "%s:%d: %s %s declared at %s:%d\n", ref.Path, ref.Line, ref.Kind, ref.Name, ref.DeclPath, ref.DeclLine)
+				}
+				if m.ReferencesTruncated {
+					b.WriteString("The bounded reference index omitted some uses.\n")
+				}
+				return b.String(), nil
+			}},
 	}
 }
 

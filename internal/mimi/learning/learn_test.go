@@ -131,13 +131,18 @@ func TestLearnKeepsNotesUntilASourceChanges(t *testing.T) {
 	projects := Projects()
 	projects.Dir = filepath.Join(base, "projects")
 	tools := ProjectTools(projects, root, root.Path())
-	if len(tools) != 2 {
+	if len(tools) != 3 {
 		t.Fatalf("tools = %d", len(tools))
 	}
 	write("new.py", "def later(): pass\n")
 	got, err := tools[1].Run(t.Context(), map[string]string{"name": "later"})
 	if err != nil || !strings.Contains(got, "new.py:1: function later (pattern)") {
 		t.Fatalf("symbols = %q, %v", got, err)
+	}
+	write("main.go", "package main\nfunc main() { helper() }\nfunc helper() {}\n")
+	got, err = tools[2].Run(t.Context(), map[string]string{"name": "helper"})
+	if err != nil || !strings.Contains(got, "main.go:2: function helper declared at main.go:3") {
+		t.Fatalf("references = %q, %v", got, err)
 	}
 	if _, err := Forget(learner.Store, projects, root.Path()); err != nil {
 		t.Fatal(err)
@@ -146,7 +151,6 @@ func TestLearnKeepsNotesUntilASourceChanges(t *testing.T) {
 		t.Fatal("forget must remove the map")
 	}
 }
-
 
 func TestForgetRemovesProjectMapWithoutKnowledgeNote(t *testing.T) {
 	directory := t.TempDir()

@@ -19,7 +19,7 @@ import (
 )
 
 // version changes when analysis changes, so old caches are rebuilt.
-const version = 1
+const version = 2
 
 // Record is one indexed file.
 type Record struct {
@@ -37,6 +37,10 @@ type Map struct {
 	Files     map[string]Record `json:"files"`
 	Facts     []Fact            `json:"facts"`
 	Important []Important       `json:"important"`
+	// References indexes uses of Go package-level functions and types. It is
+	// bounded; ReferencesTruncated reports when later uses were omitted.
+	References          []Reference `json:"references,omitempty"`
+	ReferencesTruncated bool        `json:"references_truncated,omitempty"`
 }
 
 // Changes lists what differs between two maps of one folder.
@@ -70,7 +74,8 @@ func Build(ctx context.Context, files Files, directory string, previous Map) (Ma
 	if err != nil {
 		return Map{}, err
 	}
-	if previous.Version != version {
+	sameVersion := previous.Version == version
+	if !sameVersion {
 		previous.Files = nil
 	}
 	cache := map[string]Analysis{}
@@ -93,8 +98,13 @@ func Build(ctx context.Context, files Files, directory string, previous Map) (Ma
 	}
 	sort.Strings(b.paths)
 	facts, important := b.build()
+	references, referencesTruncated := previous.References, previous.ReferencesTruncated
+	if !sameVersion || referenceInputsChanged(previous.Files, b.files) {
+		references, referencesTruncated = referenceIndex(b.files, b.contents)
+	}
 	return Map{Version: version, Directory: directory, Extracted: time.Now().UTC().Truncate(time.Second),
-		Coverage: coverage, Files: b.files, Facts: facts, Important: important}, nil
+		Coverage: coverage, Files: b.files, Facts: facts, Important: important,
+		References: references, ReferencesTruncated: referencesTruncated}, nil
 }
 
 func cacheKey(path, sum string) string { return path + "\x00" + sum }
@@ -169,7 +179,7 @@ type Found struct {
 // Find returns declarations whose name contains query, exact matches first.
 func (m Map) Find(query string, limit int) []Found {
 	query = strings.ToLower(strings.TrimSpace(query))
-	if query == "" {
+	if query == "" || limit <= 0 {
 		return nil
 	}
 	var out []Found
@@ -189,6 +199,42 @@ func (m Map) Find(query string, limit int) []Found {
 			return out[i].Path < out[j].Path
 		}
 		return out[i].Line < out[j].Line
+	})
+	return out[:min(len(out), limit)]
+}
+
+// FindReferences returns uses of Go package-level functions and types whose
+// name contains query, exact names first.
+func (m Map) FindReferences(query string, limit int) []Reference {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" || limit <= 0 {
+		return nil
+	}
+	var out []Reference
+	for _, reference := range m.References {
+		if strings.Contains(strings.ToLower(reference.Name), query) {
+			out = append(out, reference)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		left, right := out[i], out[j]
+		leftExact, rightExact := strings.ToLower(left.Name) == query, strings.ToLower(right.Name) == query
+		if leftExact != rightExact {
+			return leftExact
+		}
+		if left.Name != right.Name {
+			return left.Name < right.Name
+		}
+		if left.DeclPath != right.DeclPath {
+			return left.DeclPath < right.DeclPath
+		}
+		if left.DeclLine != right.DeclLine {
+			return left.DeclLine < right.DeclLine
+		}
+		if left.Path != right.Path {
+			return left.Path < right.Path
+		}
+		return left.Line < right.Line
 	})
 	return out[:min(len(out), limit)]
 }
