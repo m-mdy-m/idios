@@ -1162,7 +1162,9 @@ export function RepositoryHubPanel({ repositoryID, repositoryView, standalone = 
                 <Button type="button" variant="secondary" disabled={explorePreviewBusy} onClick={() => void previewPublicRepository(item)}><Eye size={13}/> Preview</Button>
                 <Button type="button" variant="secondary" disabled={busy || (!item.clone_url && !item.clone_ssh_url)} onClick={() => void clonePublicRepository(item)}><Download size={13}/> Clone</Button>
                 <Button type="button" disabled={busy || alreadyLinked || !matchingConnection} onClick={() => void linkPublicRepository(item)}><Plus size={13}/> {alreadyLinked ? 'Linked' : 'Link'}</Button>
-                {item.fork_supported && <Button type="button" variant="secondary" disabled={busy || !matchingConnection} onClick={() => void forkPublicRepository(item)}><GitFork size={13}/> Fork</Button>}
+                {item.fork_supported
+                  ? <Button type="button" variant="secondary" disabled={busy || !matchingConnection} onClick={() => void forkPublicRepository(item)}><GitFork size={13}/> Fork</Button>
+                  : <span className="hub-muted">Forking is not allowed by this repository</span>}
                 <a href={item.web_url} target="_blank" rel="noreferrer" aria-label={`Open ${item.full_path} at provider`}><ExternalLink size={14}/></a>
               </div>
             </article>;
