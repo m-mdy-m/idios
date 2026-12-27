@@ -16,7 +16,13 @@ const [app, shell, companion, context, api, styles, provider] = await Promise.al
 assert.ok(app.includes("import { GlobalMimi } from '@/app/layout/GlobalMimi'"), 'Mimi must be mounted by the application root');
 assert.ok(app.includes('<GlobalMimi />'), 'Mimi must render outside the workspace shell');
 assert.ok(companion.includes("const MIMI_AGENT_ID = 'discussion-chair'"), 'Global Mimi must use the persistent built-in Mimi identity for database records');
-assert.ok(companion.includes("const MIMI_CONVERSATION_ID = 'global-mimi'"), 'Global Mimi must keep one stable persistent conversation');
+assert.ok(companion.includes("const LEGACY_MIMI_CONVERSATION_ID = 'global-mimi'") && companion.includes('ACTIVE_MIMI_CONVERSATION_KEY'), 'Global Mimi must migrate the original persistent thread into selectable conversations');
+assert.ok(companion.includes('api.aiAgentConversations') && companion.includes('setConversations(historyResult.value)'), 'Global Mimi must load the persistent conversation catalogue');
+assert.ok(companion.includes('function switchConversation') && companion.includes('function startNewConversation'), 'Global Mimi must support switching and creating durable conversations');
+assert.ok(companion.includes('id: conversationID') && companion.includes('api.deleteAIAgentConversation(deletedID'), 'Global Mimi must save and delete the selected conversation rather than a fixed global thread');
+assert.ok(companion.includes('global-mimi__conversation-select') && companion.includes('aria-label="Switch conversation"'), 'Global Mimi must expose an accessible conversation switcher');
+assert.ok(companion.includes('function renameConversation') && companion.includes('api.saveAIAgentConversation(updated)'), 'Global Mimi must rename conversations through persistent storage');
+assert.ok(companion.includes('global-mimi__conversation-search') && companion.includes('item.messages.some'), 'Global Mimi must search conversation titles and message content');
 assert.ok(companion.includes('api.aiAgentConversations') && companion.includes('api.saveAIAgentConversation') && companion.includes('api.deleteAIAgentConversation'), 'Global Mimi chat history must load, save, and clear through the database API');
 assert.ok(companion.includes('api.aiAgentMemories') && companion.includes('api.createAIAgentMemory') && companion.includes('api.deleteAIAgentMemory'), 'Global Mimi long-term memory must use persisted agent-memory records');
 assert.ok(companion.includes('USER-SAVED LONG-TERM MEMORY') && companion.includes('MAX_MIMI_MEMORY_CONTEXT_CHARACTERS'), 'saved memory must be bounded and supplied to future model requests');
@@ -153,3 +159,6 @@ assert.ok(styles.includes('.global-mimi :is(button, input, select, textarea, sum
 assert.ok(styles.includes('outline: 2px solid var(--accent-strong, currentColor)'), 'focus indicators must have a fallback color when the accent token is unavailable');
 
 console.log('PASS: Global Mimi accessibility contracts, persistent history and explicit workspace context at the application root; selected workspace context is explicit, bounded, searchable, removable, read-only, and capability-checked.');
+
+assert.ok(companion.includes('messages.length ? undefined : historyResult.value.find'), 'Loading history must not replace a browser-only thread with another conversation');
+assert.ok(companion.includes('<MimiConversationList') && companion.includes('setRetryPrompt(prompt)'), 'The full-size workspace must list conversations and failed turns must be retryable');

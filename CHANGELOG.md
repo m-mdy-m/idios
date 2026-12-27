@@ -2,11 +2,17 @@
 
 ## [Unreleased]
 
-### Mimi on large projects (#151)
+### Mimi chat workspace (#152)
 
-- Learning a project with more than 60 files summarizes it area by area in small requests, instead of one request that a local model could not finish.
-- A request that times out or exceeds the context is retried with less text. Areas that still fail are named in the note, the rest is kept, and the next **Learn** tries again.
-- On a local model each agent step may take up to ten minutes instead of two, which fixes "The AI provider request timed out" on slow machines.
+- Conversations can be created, switched, searched, renamed and deleted (deleting asks for a second click).
+- The expanded chat fills the window, with a conversation list and a centred reading column.
+- Persian and Arabic text takes its own direction per paragraph; code stays left to right.
+- A failed or stopped answer can be retried, and new text no longer pulls you down while you read earlier messages.
+### Mimi Nodecode runtime (#151)
+
+- Saving the resume cursor is bounded, so a stalled store cannot block shutdown.
+- A session replay up to Nodecode's own 16 MiB frame limit is accepted (was 2 MiB).
+- An opt-in test runs the pinned release: two turns in one process and a resume from the cursor. Model-driven execution stays disabled; there is no sandbox yet.
 
 ### Mimi project intelligence (#130, M6)
 

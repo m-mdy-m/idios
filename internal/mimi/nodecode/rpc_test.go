@@ -282,3 +282,25 @@ func engineSpec(t *testing.T) (engine.SessionSpec, *RPCEngine) {
 	}
 	return spec, &RPCEngine{BinaryPath: binary, DistributionRoot: dist}
 }
+
+func TestRPCSessionAcceptsAReplayAsLargeAsNodecodeSends(t *testing.T) {
+	spec, runtime := engineSpec(t)
+	process := newFakeProcess()
+	runtime.Launcher = &fakeLauncher{process: process}
+	session, err := runtime.OpenSession(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("OpenSession: %v", err)
+	}
+	replay := `{"cursor":9,"payload":{"type":"session_stream_resumed","text":"` + strings.Repeat("x", 3<<20) + `"}}` + "\n"
+	go func() {
+		_, _ = io.WriteString(process.stdoutWriter, replay)
+		_ = process.stdoutWriter.Close()
+	}()
+	frame, ok := <-session.Frames()
+	if !ok || frame.Cursor != 9 || frame.Type != "session_stream_resumed" {
+		t.Fatalf("frame = %q cursor %d ok %v: %v", frame.Type, frame.Cursor, ok, <-session.Errors())
+	}
+	if err := session.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
