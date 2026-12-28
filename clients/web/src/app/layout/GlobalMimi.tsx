@@ -1547,7 +1547,7 @@ export function GlobalMimi() {
           </button>}
         </div>
       </form>
-    </section> : <button ref={launcherRef} type="button" className="global-mimi__launcher" onClick={() => setOpen(true)} aria-label="Open Mimi assistant" title="Talk to Mimi">
+    </section> : <button ref={launcherRef} type="button" className="global-mimi__launcher" onClick={() => { setExpanded(true); setOpen(true); }} aria-label="Open Mimi workspace" title="Open Mimi workspace">
       <span className="global-mimi__launcher-glyph" aria-hidden="true">m</span>
     </button>}
   </div>;
