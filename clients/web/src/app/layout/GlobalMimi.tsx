@@ -22,6 +22,7 @@ type MimiTaskStatus = 'running' | 'saving' | 'completed' | 'failed' | 'cancelled
 type MimiTaskPhase = 'resolving_model' | 'connecting' | 'reading_workspace' | 'running_tool' | 'awaiting_approval' | 'generating' | 'saving' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 type MimiTaskState = {
   taskID: string;
+  conversationID: string;
   prompt: string;
   status: MimiTaskStatus;
   phase: MimiTaskPhase;
@@ -488,6 +489,7 @@ export function GlobalMimi() {
     : `chat:${conversationID}`;
   const busy = runningKeys.includes(activeRunKey);
   const activeTaskState = taskStates[activeRunKey] ?? taskStates[`conversation:${conversationID}`];
+  const hasConversationTask = Object.values(taskStates).some((task) => task.conversationID === conversationID && (task.status === 'running' || task.status === 'saving'));
   const streamingMessageID = streamingMessageIDs[activeRunKey] ?? '';
   const streamingSummary = streamingSummaries[activeRunKey] ?? '';
   const [toolSteps, setToolSteps] = useState<Record<string, MimiToolStep[]>>({});
@@ -563,6 +565,7 @@ export function GlobalMimi() {
             const status: MimiTaskStatus = marked.marker.status === 'pending' ? 'interrupted' : marked.marker.status;
             restoredStates[marked.marker.runKey] = {
               taskID: marked.marker.id,
+              conversationID: item.id,
               prompt: previousUser?.content ?? '',
               status,
               phase: status,
@@ -915,6 +918,7 @@ export function GlobalMimi() {
       ...current,
       [runKey]: {
         taskID: assistantMessage.id,
+        conversationID: targetConversationID,
         prompt,
         status: 'running',
         phase: 'resolving_model',
@@ -1251,7 +1255,6 @@ export function GlobalMimi() {
     if (!conversationReady || !id || id === conversationID) return;
     const selected = conversations.find((item) => item.id === id);
     if (!selected) return;
-    await persistenceQueueRef.current;
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
     setRenameOpen(false);
@@ -1273,7 +1276,7 @@ export function GlobalMimi() {
     event.preventDefault();
     const current = conversations.find((item) => item.id === conversationID);
     const title = renameDraft.trim().slice(0, 72);
-    if (!conversationReady || busy || renamingConversation || !current || !title) return;
+    if (!conversationReady || hasConversationTask || renamingConversation || !current || !title) return;
     setRenamingConversation(true);
     try {
       await persistenceQueueRef.current;
@@ -1291,7 +1294,6 @@ export function GlobalMimi() {
 
   async function startNewConversation() {
     if (!conversationReady) return;
-    await persistenceQueueRef.current;
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
     setRenameOpen(false);
@@ -1307,10 +1309,11 @@ export function GlobalMimi() {
   }
 
   async function clearConversation() {
-    if (!conversationReady || busy) return;
+    if (!conversationReady || hasConversationTask) return;
     if (!confirmingDelete) { setConfirmingDelete(true); return; }
     const deletedID = conversationID;
     const deleted = conversations.find((item) => item.id === deletedID);
+    deletedConversationIDsRef.current.add(deletedID);
     await persistenceQueueRef.current;
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
@@ -1328,6 +1331,7 @@ export function GlobalMimi() {
     try {
       await api.deleteAIAgentConversation(deletedID, MIMI_AGENT_ID);
     } catch {
+      deletedConversationIDsRef.current.delete(deletedID);
       // A chat that was never saved has nothing to delete in the database.
       if (!deleted) return;
       setConversations((current) => [deleted, ...current]);
@@ -1367,12 +1371,12 @@ export function GlobalMimi() {
           {!visibleConversations.some((item) => item.id === conversationID) && <option value={conversationID}>Current conversation</option>}
           {visibleConversations.map((item) => <option key={item.id} value={item.id}>{item.title || 'Untitled conversation'}</option>)}
         </select>
-        <button type="button" className="global-mimi__icon-button" disabled={busy || !conversationReady || renameOpen || renamingConversation || !conversations.some((item) => item.id === conversationID)} onClick={() => {
+        <button type="button" className="global-mimi__icon-button" disabled={hasConversationTask || !conversationReady || renameOpen || renamingConversation || !conversations.some((item) => item.id === conversationID)} onClick={() => {
           const current = conversations.find((item) => item.id === conversationID);
           setRenameDraft(current?.title ?? '');
           setRenameOpen(true);
         }} aria-label="Rename conversation" title="Rename conversation"><Pencil size={15} /></button>
-        <button type="button" className="global-mimi__icon-button" onClick={() => void clearConversation()} disabled={busy || !conversationReady || renameOpen || renamingConversation || messages.length === 0} aria-label={confirmingDelete ? 'Confirm delete conversation' : 'Delete conversation'} title={confirmingDelete ? 'Click again to delete' : 'Delete conversation'} onBlur={() => setConfirmingDelete(false)}>{confirmingDelete ? <Check size={15} /> : <Trash2 size={15} />}</button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => void clearConversation()} disabled={hasConversationTask || !conversationReady || renameOpen || renamingConversation || messages.length === 0} aria-label={confirmingDelete ? 'Confirm delete conversation' : 'Delete conversation'} title={confirmingDelete ? 'Click again to delete' : 'Delete conversation'} onBlur={() => setConfirmingDelete(false)}>{confirmingDelete ? <Check size={15} /> : <Trash2 size={15} />}</button>
       </div>
 
       {renameOpen && <form className="global-mimi__rename-form" onSubmit={(event) => void renameConversation(event)}>
