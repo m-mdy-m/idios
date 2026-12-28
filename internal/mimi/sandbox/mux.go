@@ -207,6 +207,9 @@ func (m *mux) read(in io.Reader, open func(id uint32, target int)) error {
 // ServeHost is the trusted end. It reads what the sandbox sends on in and dials
 // only the addresses in targets; the sandbox chooses an index, never an address.
 func ServeHost(in io.Reader, out io.Writer, targets []string) error {
+	if len(targets) > 256 {
+		return errors.New("sandbox bridge supports at most 256 target addresses")
+	}
 	normalized := make([]string, len(targets))
 	for index, target := range targets {
 		host, port, err := net.SplitHostPort(target)
