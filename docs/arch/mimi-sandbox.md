@@ -33,7 +33,7 @@ The decision above is about commands Mimi asks to run. The Nodecode runtime is d
 | Windows | AppContainer with no capability, inside a job object |
 | Linux, macOS, mobile | Does not start |
 
-- Files: the pinned distribution read-only and one private home read-write are granted to the container identity. The launcher canonicalizes both paths and refuses any extra, overlapping, or incorrectly-modeled grant before changing ACLs.
+- Files: the pinned distribution read-only and one private home read-write are granted to a fresh, random AppContainer identity for each launch. The launcher canonicalizes both paths and refuses extra, overlapping, or incorrectly-modeled grants before changing ACLs. After the process tree exits, it removes that identity's recursive ACL grants and deletes the AppContainer profile.
 - Network: none inside AppContainer. `mimi-bridge`, the first process inside, listens on the container's loopback and forwards over two inherited pipes. The host accepts only numeric loopback destinations (with `localhost` pinned to `127.0.0.1`); DNS names and external IPs are rejected by both the launcher and host multiplexer.
 - Bridge flow control: at most 16 streams, an 8-frame write queue per stream, and a two-second host dial limit. A stream whose destination stops accepting data is closed when its bounded queue fills; it does not hold the shared frame reader while `Write` blocks.
 - Processes: all are in the job from their first instruction, limited in number and memory, and die with it.
@@ -45,5 +45,4 @@ Known limits:
 
 - Verified on the `windows-2025` CI runner only, not on a desktop Windows 10 or 11 with a standard user account.
 - An AppContainer can still read what Windows grants every app package, such as `C:\Windows` and `C:\Program Files`.
-- The access entries added to the two folders stay after the session.
-- Nothing in the product starts the runtime yet.
+- The Nodecode runtime is still not wired into the product's normal Mimi request path.
