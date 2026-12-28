@@ -88,10 +88,12 @@ func createSandboxLeaseAt(directory, profile, sid string, paths []string) (*sand
 		record:     record,
 	}
 	encoded, err := json.Marshal(record)
+	recordCreated := false
 	if err == nil {
 		var file *os.File
 		file, err = os.OpenFile(lease.recordPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err == nil {
+			recordCreated = true
 			_, writeErr := file.Write(encoded)
 			syncErr := file.Sync()
 			closeErr := file.Close()
@@ -99,6 +101,11 @@ func createSandboxLeaseAt(directory, profile, sid string, paths []string) (*sand
 		}
 	}
 	if err != nil {
+		if recordCreated {
+			if removeErr := os.Remove(lease.recordPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				err = errors.Join(err, fmt.Errorf("remove incomplete AppContainer lease record: %w", removeErr))
+			}
+		}
 		lease.release()
 		_ = os.Remove(lease.lockPath)
 		return nil, fmt.Errorf("persist AppContainer lease %s: %w", profile, err)
