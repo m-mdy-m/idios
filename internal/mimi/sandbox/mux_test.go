@@ -139,8 +139,8 @@ func TestSlowDestinationHasABoundedWriteQueue(t *testing.T) {
 			break
 		}
 	}
-	if accepted > maxQueuedWritesPerStream {
-		t.Fatalf("slow stream accepted %d queued writes, want at most %d", accepted, maxQueuedWritesPerStream)
+	if accepted > maxQueuedWritesPerStream+1 {
+		t.Fatalf("slow stream accepted %d queued writes, want at most one in-flight plus %d queued frames", accepted, maxQueuedWritesPerStream)
 	}
 	if m.get(1) != nil {
 		t.Fatal("slow stream was not dropped after its bounded queue filled")
