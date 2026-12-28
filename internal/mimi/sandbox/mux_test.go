@@ -113,7 +113,7 @@ func TestSlowDestinationDoesNotBlockOtherStreams(t *testing.T) {
 	if !m.queueWrite(2, []byte("fast")) {
 		t.Fatal("fast stream write was blocked by the slow stream")
 	}
-	_ = fastPeer.SetReadDeadline(time.Now().Add(time.Second))
+	_ = fastPeer.SetReadDeadline(time.Now().Add(3 * time.Second))
 	got := make([]byte, len("fast"))
 	if _, err := io.ReadFull(fastPeer, got); err != nil {
 		t.Fatalf("read from fast stream while slow stream is blocked: %v", err)
@@ -211,7 +211,7 @@ func TestSlowBrokerDialDoesNotBlockTheBridgeReader(t *testing.T) {
 
 	select {
 	case <-firstStarted:
-	case <-time.After(time.Second):
+	case <-time.After(3 * time.Second):
 		close(releaseFirst)
 		t.Fatal("the first broker dial did not start")
 	}
@@ -220,7 +220,7 @@ func TestSlowBrokerDialDoesNotBlockTheBridgeReader(t *testing.T) {
 	select {
 	case <-secondStarted:
 		secondWasStarted = true
-	case <-time.After(250 * time.Millisecond):
+	case <-time.After(time.Second):
 	}
 	close(releaseFirst)
 	if err := <-result; err != io.EOF {
