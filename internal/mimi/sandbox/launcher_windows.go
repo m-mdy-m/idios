@@ -213,7 +213,7 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 	if err != nil {
 		var deleteErr error
 		if name, nameErr := syscall.UTF16PtrFromString(profileName); nameErr == nil {
-			if result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name))); result != 0 {
+			if result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name))); int32(result) < 0 {
 				deleteErr = fmt.Errorf("delete AppContainer profile after SID failure: HRESULT 0x%08x", uint32(result))
 			}
 		} else {
@@ -238,7 +238,7 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 		name, nameErr := syscall.UTF16PtrFromString(profileName)
 		if nameErr != nil {
 			cleanupErrors = append(cleanupErrors, nameErr)
-		} else if result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name))); result != 0 {
+		} else if result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name))); int32(result) < 0 {
 			cleanupErrors = append(cleanupErrors, fmt.Errorf("delete AppContainer profile: HRESULT 0x%08x", uint32(result)))
 		}
 		return errors.Join(cleanupErrors...)
