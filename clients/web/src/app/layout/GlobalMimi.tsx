@@ -544,27 +544,52 @@ export function GlobalMimi() {
       ]);
       if (!active) return;
       if (historyResult.status === 'fulfilled') {
-        setConversations(historyResult.value);
-        for (const item of historyResult.value) {
-          conversationMessagesRef.current.set(item.id, item.messages.slice(-MAX_MESSAGES).map((message) => ({
-            id: message.id,
-            role: message.role,
-            content: message.content.slice(0, MAX_MESSAGE_LENGTH),
-            created_at: message.created_at,
-          })));
+        const restoredStates: Record<string, MimiTaskState> = {};
+        const restoredConversations = historyResult.value.map((item) => {
+          const restoredMessages = item.messages.slice(-MAX_MESSAGES).map((message) => {
+            const marker = readPersistedTaskMessageID(message.id);
+            return {
+              id: marker?.id ?? message.id,
+              role: message.role,
+              content: message.content.slice(0, MAX_MESSAGE_LENGTH),
+              created_at: message.created_at,
+            };
+          });
+          const marked = item.messages.map((message) => ({ message, marker: readPersistedTaskMessageID(message.id) }))
+            .filter((entry) => entry.marker !== null)
+            .at(-1);
+          if (marked?.marker) {
+            const previousUser = [...restoredMessages].reverse().find((message) => message.role === 'user');
+            const status: MimiTaskStatus = marked.marker.status === 'pending' ? 'interrupted' : marked.marker.status;
+            restoredStates[marked.marker.runKey] = {
+              taskID: marked.marker.id,
+              prompt: previousUser?.content ?? '',
+              status,
+              phase: status,
+              startedAt: item.updated_at,
+              error: status === 'interrupted'
+                ? 'This task was interrupted when IDIOS or the page stopped.'
+                : status === 'cancelled'
+                  ? 'This task was stopped before completion.'
+                  : 'This task ended with an error before completion.',
+            };
+            restoredStates[`conversation:${item.id}`] = restoredStates[marked.marker.runKey]!;
+          }
+          return { ...item, messages: restoredMessages };
+        });
+        setTaskStates((current) => ({ ...current, ...restoredStates }));
+        setConversations(restoredConversations);
+        for (const item of restoredConversations) {
+          conversationMessagesRef.current.set(item.id, item.messages);
         }
-        const saved = historyResult.value.find((item) => item.id === conversationID)
+        const saved = restoredConversations.find((item) => item.id === conversationID)
           // Never replace a thread that only this browser holds with another one.
-          ?? (messages.length ? undefined : historyResult.value.find((item) => item.id === LEGACY_MIMI_CONVERSATION_ID));
+          ?? (messages.length ? undefined : restoredConversations.find((item) => item.id === LEGACY_MIMI_CONVERSATION_ID));
         if (saved) {
+          activeConversationIDRef.current = saved.id;
           setConversationID(saved.id);
           try { localStorage.setItem(ACTIVE_MIMI_CONVERSATION_KEY, saved.id); } catch { /* Active selection remains in memory. */ }
-          setMessages(saved.messages.slice(-MAX_MESSAGES).map((message) => ({
-            id: message.id,
-            role: message.role,
-            content: message.content.slice(0, MAX_MESSAGE_LENGTH),
-            created_at: message.created_at,
-          })));
+          setMessages(saved.messages);
           setConversationCreatedAt(saved.created_at);
         }
       } else {
