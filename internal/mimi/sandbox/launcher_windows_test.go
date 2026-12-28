@@ -173,3 +173,49 @@ func copyFile(t *testing.T, from, to string) {
 		t.Fatal(err)
 	}
 }
+
+func TestLauncherRejectsUnsafeSpecificationsBeforeChangingACLs(t *testing.T) {
+	base := t.TempDir()
+	distribution := filepath.Join(base, "distribution")
+	home := filepath.Join(base, "private-home")
+	outside := filepath.Join(base, "outside")
+	for _, directory := range []string{distribution, home, outside} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bridge := filepath.Join(distribution, "mimi-bridge.exe")
+	binary := filepath.Join(distribution, "nodecode.exe")
+	for _, file := range []string{bridge, binary} {
+		if err := os.WriteFile(file, []byte("test executable placeholder"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	baseSpec := nodecode.LaunchSpec{
+		BinaryPath: binary, WorkingDirectory: home, DistributionRoot: distribution, PrivateHome: home,
+		StorePath: filepath.Join(home, "store"),
+		Filesystem: []nodecode.PathAccess{
+			{Path: distribution, ReadOnly: true},
+			{Path: home, ReadWrite: true},
+		},
+		AllowedNetworkDestinations: []string{"http://127.0.0.1:43170"},
+		NetworkPolicy: "loopback-brokers-only",
+		NoHostHome: true, NoHostCredentials: true, NoUnapprovedMounts: true,
+	}
+
+	t.Run("extra filesystem grant", func(t *testing.T) {
+		spec := baseSpec
+		spec.Filesystem = append(append([]nodecode.PathAccess{}, baseSpec.Filesystem...), nodecode.PathAccess{Path: outside, ReadOnly: true})
+		if _, err := (Launcher{BridgePath: bridge}).Launch(context.Background(), spec); err == nil {
+			t.Fatal("launcher accepted an extra host filesystem grant")
+		}
+	})
+	t.Run("external network destination", func(t *testing.T) {
+		spec := baseSpec
+		spec.AllowedNetworkDestinations = []string{"http://8.8.8.8:443"}
+		if _, err := (Launcher{BridgePath: bridge}).Launch(context.Background(), spec); err == nil {
+			t.Fatal("launcher accepted an external network destination")
+		}
+	})
+}
