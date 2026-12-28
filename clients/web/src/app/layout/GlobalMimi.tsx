@@ -1058,7 +1058,7 @@ export function GlobalMimi() {
       const finalMessages = updateConversationMessages(runConversationID, (current) => current.map((message) => message.id === assistantMessage.id
         ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH) }
         : message));
-      setPhase('saving', { status: outcome });
+      setPhase('saving', { status: 'running' });
       try {
         await persistConversationSnapshot(runConversationID, runConversationCreatedAt, finalMessages);
         if (activeConversationIDRef.current === runConversationID) {
@@ -1227,14 +1227,14 @@ export function GlobalMimi() {
         <button type="button" className="global-mimi__icon-button" onClick={() => { setOpen(false); setExpanded(false); }} aria-label="Minimize Mimi" title="Minimize"><Minus size={16} /></button>
       </header>
 
-      {expanded && <MimiConversationList conversations={visibleConversations} activeID={conversationID} search={conversationSearch}
-        disabled={busy || !conversationReady || renameOpen || renamingConversation} onSearch={setConversationSearch}
+      {expanded && <MimiConversationList conversations={visibleConversations} activeID={conversationID} search={conversationSearch} runs={activeRuns}
+        disabled={!conversationReady || renameOpen || renamingConversation} onSearch={setConversationSearch}
         onSelect={(id) => void switchConversation(id)} onNew={() => void startNewConversation()} />}
 
       <div className="global-mimi__conversation-toolbar" aria-label="Conversation controls">
-        <button type="button" className="global-mimi__icon-button" onClick={() => void startNewConversation()} disabled={busy || !conversationReady || renameOpen} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => void startNewConversation()} disabled={!conversationReady || renameOpen} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
         <input className="global-mimi__conversation-search" type="search" aria-label="Search conversations" placeholder="Search chats" value={conversationSearch} disabled={!conversationReady} onChange={(event) => setConversationSearch(event.target.value)} />
-        <select className="global-mimi__conversation-select" aria-label="Switch conversation" value={conversationID} disabled={busy || !conversationReady || renameOpen || renamingConversation} onChange={(event) => void switchConversation(event.target.value)}>
+        <select className="global-mimi__conversation-select" aria-label="Switch conversation" value={conversationID} disabled={!conversationReady || renameOpen || renamingConversation} onChange={(event) => void switchConversation(event.target.value)}>
           {!visibleConversations.some((item) => item.id === conversationID) && <option value={conversationID}>Current conversation</option>}
           {visibleConversations.map((item) => <option key={item.id} value={item.id}>{item.title || 'Untitled conversation'}</option>)}
         </select>
@@ -1462,15 +1462,30 @@ export function GlobalMimi() {
           </details>}
           {message.content ? (message.role === 'assistant' ? <GlobalMimiMarkdown content={message.content} /> : <p dir="auto">{message.content}</p>) : (message.role === 'assistant' && streamingMessageID === message.id ? <div className="global-mimi__answer-pending">Preparing the final answer…</div> : null)}
         </article>)}
-        {busy && <div className="global-mimi__thinking" role="status" aria-live="polite" aria-label="Mimi is generating a response"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /> Mimi is generating…</div>}
+        {busy && <div className="global-mimi__thinking" role="status" aria-live="polite" aria-label={mimiRunPhaseLabel(activeRun.phase)}><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /> {mimiRunPhaseLabel(activeRun.phase)}…</div>}
         <div ref={messagesEndRef} />
       </div>
-      {folder.approval && <MimiApproval key={folder.approval.approval_id} request={folder.approval} onDone={folder.approvalAnswered} />}
+      {activeApproval && <MimiApproval key={activeApproval.approval_id} request={activeApproval} onDone={(id) => setApprovalsByConversation((current) => {
+        if (current[conversationID]?.approval_id !== id) return current;
+        const next = { ...current };
+        delete next[conversationID];
+        return next;
+      })} />}
+      {activeRun && activeRun.status !== 'completed' && <section className="global-mimi__run-status" role="status" aria-live="polite">
+        <div>
+          <span className={activeRun.status === 'running' ? 'is-running' : 'is-stopped'} />
+          <strong>{activeRun.status === 'running' ? mimiRunPhaseLabel(activeRun.phase) : activeRun.phase === 'failed' ? 'Task failed' : 'Task stopped'}</strong>
+          {activeRun.model && <small>{activeRun.local ? 'Local' : 'Cloud'} · {activeRun.provider_id}/{activeRun.model}</small>}
+        </div>
+        <p>{activeRun.status === 'running' ? 'This task keeps running when you switch to another conversation.' : activeRun.error}</p>
+        {activeRun.status === 'running' && <button type="button" onClick={cancelGeneration}>Stop this task</button>}
+        {activeRun.status === 'failed' && <button type="button" onClick={() => { setDraft(activeRun.prompt); composerRef.current?.focus(); }}>Restore prompt</button>}
+      </section>}
 
       {error && <div className="global-mimi__error" role="alert">{error}
         {retryPrompt && !busy && <button type="button" className="global-mimi__retry" onClick={() => void send(retryPrompt, false)}>Retry</button>}
       </div>}
-      {folder.active && <MimiFolderBar folder={folder} busy={busy} onLearn={() => void send('Learn this folder', true)} />}
+      {folder.active && <MimiFolderBar folder={folderForConversation} busy={busy} onLearn={() => void send('Learn this folder', true)} />}
       <form className="global-mimi__composer" onSubmit={submit}>
         <textarea
           ref={composerRef}
