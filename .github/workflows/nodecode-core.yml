@@ -1,0 +1,87 @@
+name: Nodecode core
+
+on:
+  pull_request:
+    paths:
+      - third_party/nodecode/**
+      - internal/mimi/nodecode/**
+      - internal/mimi/modelproxy/**
+      - internal/mimi/engine/**
+      - .github/workflows/nodecode-core.yml
+  push:
+    branches: [main]
+    paths:
+      - third_party/nodecode/**
+      - internal/mimi/nodecode/**
+      - internal/mimi/modelproxy/**
+      - internal/mimi/engine/**
+      - .github/workflows/nodecode-core.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Build and run (linux-amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install SBCL and Quicklisp
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlite3-0 libssl3
+          curl -fsSL -o sbcl.tar.bz2 https://downloads.sourceforge.net/project/sbcl/sbcl/2.6.8/sbcl-2.6.8-x86-64-linux-binary.tar.bz2
+          tar -xjf sbcl.tar.bz2 -C "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP/sbcl-2.6.8-x86-64-linux" && sudo sh install.sh)
+          curl -fsSL -o quicklisp.lisp https://beta.quicklisp.org/quicklisp.lisp
+          sbcl --non-interactive --load quicklisp.lisp --eval '(quicklisp-quickstart:install)'
+      - name: Build the core
+        working-directory: third_party/nodecode
+        run: sbcl --dynamic-space-size 4096 --control-stack-size 8MB --non-interactive --load build.lisp
+      - name: Run it through the Go adapter
+        run: go test ./internal/mimi/nodecode/ ./internal/mimi/modelproxy/ -v
+        env:
+          IDIOS_NODECODE_BIN: ${{ github.workspace }}/third_party/nodecode/nodecode-core
+
+  windows:
+    name: Build and run (windows-amd64)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install SBCL, the DLLs and Quicklisp
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          curl.exe -fsSL -o sbcl.msi https://downloads.sourceforge.net/project/sbcl/sbcl/2.6.8/sbcl-2.6.8-x86-64-windows-binary.msi
+          $msi = Start-Process msiexec -ArgumentList '/i sbcl.msi /qn /norestart' -Wait -PassThru
+          if ($msi.ExitCode -ne 0) { throw "msiexec failed: $($msi.ExitCode)" }
+          $sbcl = Get-ChildItem "$env:ProgramFiles\Steel Bank Common Lisp" -Recurse -Filter sbcl.exe | Select-Object -First 1
+          $core = 'third_party\nodecode'
+          curl.exe -fsSL -o sqlite.zip https://www.sqlite.org/2026/sqlite-dll-win-x64-3530400.zip
+          Expand-Archive sqlite.zip sqlite
+          # The first name cl-sqlite asks for; the dumped image reopens it.
+          Copy-Item sqlite\sqlite3.dll "$core\libsqlite3.dll"
+          $git = Split-Path -Parent (Split-Path -Parent (Get-Command git.exe).Source)
+          Copy-Item "$git\mingw64\bin\libssl-3-x64.dll", "$git\mingw64\bin\libcrypto-3-x64.dll" $core
+          curl.exe -fsSL -o quicklisp.lisp https://beta.quicklisp.org/quicklisp.lisp
+          & $sbcl.FullName --non-interactive --load quicklisp.lisp --eval '(quicklisp-quickstart:install)'
+          if ($LASTEXITCODE -ne 0) { throw 'quicklisp install failed' }
+          Split-Path -Parent $sbcl.FullName | Add-Content $env:GITHUB_PATH
+          "SBCL_HOME=$(Split-Path -Parent $sbcl.FullName)" | Add-Content $env:GITHUB_ENV
+          (Resolve-Path $core).Path | Add-Content $env:GITHUB_PATH
+      - name: Build the core
+        working-directory: third_party/nodecode
+        run: sbcl --dynamic-space-size 8192 --control-stack-size 8MB --non-interactive --load build.lisp
+      - name: Run it through the Go adapter
+        run: go test ./internal/mimi/nodecode/ ./internal/mimi/modelproxy/ -v
+        env:
+          IDIOS_NODECODE_BIN: ${{ github.workspace }}/third_party/nodecode/nodecode-core.exe

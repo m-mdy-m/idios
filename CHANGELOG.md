@@ -5,6 +5,8 @@
 ### Mimi Nodecode core in the tree (#151)
 
 - `third_party/nodecode` holds the runtime core of Nodecode v0.1.23 (MIT), without its terminal UI, CLI, ACP or importers, and builds to one executable that the Go RPC adapter drives.
+- CI builds the core on Linux and Windows and runs it against a fake model.
+- A loopback model proxy keeps the real provider key outside the Nodecode process.
 - Not wired into the product: there is no sandbox yet.
 
 ### Mimi chat workspace (#152)
@@ -13,6 +15,7 @@
 - The expanded chat fills the window, with a conversation list and a centred reading column.
 - Persian and Arabic text takes its own direction per paragraph; code stays left to right.
 - A failed or stopped answer can be retried, and new text no longer pulls you down while you read earlier messages.
+
 ### Mimi Nodecode runtime (#151)
 
 - Saving the resume cursor is bounded, so a stalled store cannot block shutdown.

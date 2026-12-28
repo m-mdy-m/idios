@@ -1,6 +1,6 @@
 # Nodecode core, vendored
 
-Source: https://github.com/nodecode-ai/nodecode, release v0.1.23, commit
+Source: <https://github.com/nodecode-ai/nodecode>, release v0.1.23, commit
 `4512b74b29585f9d1260edfc60c444ddaa99037e`. MIT; see `LICENSE`, `NOTICE` and `src/term/NOTICE`.
 
 This is the runtime half of Nodecode: store, sessions, turn loop, context, provider lanes, eval/exec,
@@ -32,9 +32,10 @@ Test it with the Go adapter (from the repository root):
   It must not run model-driven turns on a user's machine without an OS sandbox (#151).
 - `NODECODE_PROVIDER` is a lane name (`openai-completions`, `openai-responses`, `anthropic`, `google`),
   not an IDIOS provider id.
-- `NODECODE_ENDPOINT` is used as the full request URL. The Go adapter passes an origin, so requests
-  arrive at `/`; the model proxy has to serve that path or the adapter has to append the API path.
-- Built and tested on Linux x86-64 only.
+- `NODECODE_ENDPOINT` is used as the full request URL. Point it at `internal/mimi/modelproxy`, which
+  ignores the path, holds the provider key and forwards to one fixed URL and model. It covers the
+  `openai-completions`, `openai-responses` and `anthropic` lanes, not `google`.
+- CI (`.github/workflows/nodecode-core.yml`) builds on Linux and Windows x64; macOS is untried.
 
 ## Updating
 
