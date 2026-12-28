@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -173,5 +174,59 @@ func TestStaleStreamWorkerCannotDropReusedID(t *testing.T) {
 	}
 	if m.get(7) != newConn {
 		t.Fatal("the newer stream was removed by a stale worker")
+	}
+}
+
+func TestSlowBrokerDialDoesNotBlockTheBridgeReader(t *testing.T) {
+	frame := func(id uint32, target byte) []byte {
+		header := make([]byte, headerBytes+1)
+		binary.BigEndian.PutUint32(header, id)
+		header[4] = frameOpen
+		binary.BigEndian.PutUint32(header[5:], 1)
+		header[headerBytes] = target
+		return header
+	}
+	input := append(frame(1, 0), frame(2, 1)...)
+	firstStarted := make(chan struct{})
+	secondStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	result := make(chan error, 1)
+
+	go func() {
+		result <- serveHostWithDial(bytes.NewReader(input), &bytes.Buffer{},
+			[]string{"127.0.0.1:43171", "127.0.0.1:43172"},
+			func(address string) (net.Conn, error) {
+				switch address {
+				case "127.0.0.1:43171":
+					close(firstStarted)
+					<-releaseFirst
+				case "127.0.0.1:43172":
+					close(secondStarted)
+				default:
+					return nil, errors.New("unexpected target")
+				}
+				return nil, errors.New("test dial failure")
+			})
+	}()
+
+	select {
+	case <-firstStarted:
+	case <-time.After(time.Second):
+		close(releaseFirst)
+		t.Fatal("the first broker dial did not start")
+	}
+
+	secondWasStarted := false
+	select {
+	case <-secondStarted:
+		secondWasStarted = true
+	case <-time.After(250 * time.Millisecond):
+	}
+	close(releaseFirst)
+	if err := <-result; err != io.EOF {
+		t.Fatalf("ServeHost returned %v, want EOF after the two open frames", err)
+	}
+	if !secondWasStarted {
+		t.Fatal("the second broker dial waited for the first dial to finish")
 	}
 }
