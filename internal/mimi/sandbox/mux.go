@@ -194,15 +194,14 @@ func (m *mux) closeAll() {
 	}
 }
 
-// queueWrite copies one payload into the destination's bounded queue. It never
-// waits for the destination socket to become writable.
 // queueWrite copies one payload into the active or pending stream's bounded
 // queue. Frames received while a broker dial is in flight are preserved and
-// transferred when that dial succeeds.
+// transferred when that dial succeeds; unknown stream IDs are discarded
+// without allocating another frame buffer.
 func (m *mux) queueWrite(id uint32, payload []byte) bool {
-	copyOfPayload := append([]byte(nil), payload...)
 	m.mu.Lock()
 	if stream := m.streams[id]; stream != nil {
+		copyOfPayload := append([]byte(nil), payload...)
 		select {
 		case <-stream.done:
 			m.mu.Unlock()
@@ -220,6 +219,7 @@ func (m *mux) queueWrite(id uint32, payload []byte) bool {
 		}
 	}
 	if reservation := m.pending[id]; reservation != nil {
+		copyOfPayload := append([]byte(nil), payload...)
 		select {
 		case <-reservation.done:
 			m.mu.Unlock()
