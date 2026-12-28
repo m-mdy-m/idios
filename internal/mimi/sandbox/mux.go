@@ -34,7 +34,11 @@ type muxStream struct {
 	once   sync.Once
 }
 
-type muxPending struct{}
+type muxPending struct {
+	writes chan []byte
+	done   chan struct{}
+	once   sync.Once
+}
 
 // mux carries several connections over one pipe in each direction. Writes to
 // each destination are queued separately so a slow reader cannot block frame
@@ -68,7 +72,8 @@ func (m *mux) add(id uint32, conn net.Conn) bool {
 		m.mu.Unlock()
 		return false
 	}
-	stream := &muxStream{conn: conn, writes: make(chan []byte, maxQueuedWritesPerStream), done: make(chan struct{})}
+	stream := &muxStream{conn: conn, writes: reservation.writes, done: make(chan struct{})}
+	reservation.once.Do(func() { close(reservation.done) })
 	m.streams[id] = stream
 	m.mu.Unlock()
 	go m.writePump(id, stream)
@@ -82,7 +87,7 @@ func (m *mux) reserveOpen(id uint32) (*muxPending, bool) {
 	if _, taken := m.streams[id]; taken || m.pending[id] != nil || len(m.streams)+len(m.pending) >= maxStreams {
 		return nil, false
 	}
-	reservation := &muxPending{}
+	reservation := &muxPending{writes: make(chan []byte, maxQueuedWritesPerStream), done: make(chan struct{})}
 	m.pending[id] = reservation
 	return reservation, true
 }
@@ -106,6 +111,7 @@ func (m *mux) failReserved(id uint32, reservation *muxPending) {
 	owned := reservation != nil && m.pending[id] == reservation
 	if owned {
 		delete(m.pending, id)
+		reservation.once.Do(func() { close(reservation.done) })
 	}
 	m.mu.Unlock()
 	if owned {
@@ -143,12 +149,16 @@ func (m *mux) removeStream(id uint32, expected *muxStream, expectedConn net.Conn
 
 func (m *mux) drop(id uint32) {
 	m.mu.Lock()
+	pending := m.pending[id]
 	delete(m.pending, id)
 	stream := m.streams[id]
 	if stream != nil {
 		delete(m.streams, id)
 	}
 	m.mu.Unlock()
+	if pending != nil {
+		pending.once.Do(func() { close(pending.done) })
+	}
 	if stream != nil {
 		stream.once.Do(func() { close(stream.done) })
 		_ = stream.conn.Close()
@@ -170,8 +180,15 @@ func (m *mux) closeAll() {
 		streams = append(streams, stream)
 		delete(m.streams, id)
 	}
-	clear(m.pending)
+	pending := make([]*muxPending, 0, len(m.pending))
+	for id, reservation := range m.pending {
+		pending = append(pending, reservation)
+		delete(m.pending, id)
+	}
 	m.mu.Unlock()
+	for _, reservation := range pending {
+		reservation.once.Do(func() { close(reservation.done) })
+	}
 	for _, stream := range streams {
 		stream.once.Do(func() { close(stream.done) })
 		_ = stream.conn.Close()
@@ -180,23 +197,47 @@ func (m *mux) closeAll() {
 
 // queueWrite copies one payload into the destination's bounded queue. It never
 // waits for the destination socket to become writable.
+// queueWrite copies one payload into the active or pending stream's bounded
+// queue. Frames received while a broker dial is in flight are preserved and
+// transferred when that dial succeeds.
 func (m *mux) queueWrite(id uint32, payload []byte) bool {
-	stream := m.getStream(id)
-	if stream == nil {
-		return false
-	}
 	copyOfPayload := append([]byte(nil), payload...)
-	select {
-	case <-stream.done:
-		return false
-	case stream.writes <- copyOfPayload:
-		return true
-	default:
-		if m.dropStream(id, stream) {
+	m.mu.Lock()
+	if stream := m.streams[id]; stream != nil {
+		select {
+		case <-stream.done:
+			m.mu.Unlock()
+			return false
+		case stream.writes <- copyOfPayload:
+			m.mu.Unlock()
+			return true
+		default:
+			delete(m.streams, id)
+			m.mu.Unlock()
+			stream.once.Do(func() { close(stream.done) })
+			_ = stream.conn.Close()
 			_ = m.send(id, frameClose, nil)
+			return false
 		}
-		return false
 	}
+	if reservation := m.pending[id]; reservation != nil {
+		select {
+		case <-reservation.done:
+			m.mu.Unlock()
+			return false
+		case reservation.writes <- copyOfPayload:
+			m.mu.Unlock()
+			return true
+		default:
+			delete(m.pending, id)
+			m.mu.Unlock()
+			reservation.once.Do(func() { close(reservation.done) })
+			_ = m.send(id, frameClose, nil)
+			return false
+		}
+	}
+	m.mu.Unlock()
+	return false
 }
 
 func (m *mux) writePump(id uint32, stream *muxStream) {
@@ -260,9 +301,7 @@ func (m *mux) read(in io.Reader, open func(id uint32, target int)) error {
 			}
 			open(id, int(payload[0]))
 		case frameData:
-			if m.get(id) != nil {
-				m.queueWrite(id, payload)
-			}
+			m.queueWrite(id, payload)
 		case frameClose:
 			m.drop(id)
 		default:
