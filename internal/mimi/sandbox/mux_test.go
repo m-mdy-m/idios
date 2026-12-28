@@ -3,6 +3,7 @@ package sandbox
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestBridgeCarriesConcurrentRequestsToTheirTargets(t *testing.T) {
@@ -79,5 +81,152 @@ func TestHostRefusesUnknownTargetsAndHugeFrames(t *testing.T) {
 	}
 	if err := ServeHost(bytes.NewReader(frame(frameData, 1<<30)), &sent, nil); err == nil || err == io.EOF {
 		t.Fatalf("a huge frame was accepted: %v", err)
+	}
+}
+
+func TestHostRejectsNonLoopbackBrokerTargets(t *testing.T) {
+	for _, target := range []string{"8.8.8.8:443", "example.com:443", "localhost.example.com:43170"} {
+		if err := ServeHost(bytes.NewReader(nil), &bytes.Buffer{}, []string{target}); err == nil {
+			t.Errorf("ServeHost accepted non-loopback target %q", target)
+		}
+	}
+}
+
+func TestSlowDestinationDoesNotBlockOtherStreams(t *testing.T) {
+	m := newMux(io.Discard)
+	defer m.closeAll()
+
+	slowLocal, slowPeer := net.Pipe()
+	defer slowPeer.Close()
+	if !m.add(1, slowLocal) {
+		t.Fatal("could not add slow stream")
+	}
+	if !m.queueWrite(1, []byte("blocked")) {
+		t.Fatal("could not queue write to the slow stream")
+	}
+
+	fastLocal, fastPeer := net.Pipe()
+	defer fastPeer.Close()
+	if !m.add(2, fastLocal) {
+		t.Fatal("could not add fast stream")
+	}
+	if !m.queueWrite(2, []byte("fast")) {
+		t.Fatal("fast stream write was blocked by the slow stream")
+	}
+	_ = fastPeer.SetReadDeadline(time.Now().Add(time.Second))
+	got := make([]byte, len("fast"))
+	if _, err := io.ReadFull(fastPeer, got); err != nil {
+		t.Fatalf("read from fast stream while slow stream is blocked: %v", err)
+	}
+	if string(got) != "fast" {
+		t.Fatalf("fast stream received %q", got)
+	}
+}
+
+func TestSlowDestinationHasABoundedWriteQueue(t *testing.T) {
+	m := newMux(io.Discard)
+	defer m.closeAll()
+
+	slowLocal, slowPeer := net.Pipe()
+	defer slowPeer.Close()
+	if !m.add(1, slowLocal) {
+		t.Fatal("could not add slow stream")
+	}
+	accepted := 0
+	for i := 0; i < maxQueuedWritesPerStream+4; i++ {
+		if m.queueWrite(1, []byte("blocked")) {
+			accepted++
+		} else {
+			break
+		}
+	}
+	if accepted > maxQueuedWritesPerStream+1 {
+		t.Fatalf("slow stream accepted %d queued writes, want at most one in-flight plus %d queued frames", accepted, maxQueuedWritesPerStream)
+	}
+	if m.get(1) != nil {
+		t.Fatal("slow stream was not dropped after its bounded queue filled")
+	}
+}
+
+func TestStaleStreamWorkerCannotDropReusedID(t *testing.T) {
+	m := newMux(io.Discard)
+	defer m.closeAll()
+
+	oldConn, oldPeer := net.Pipe()
+	defer oldPeer.Close()
+	if !m.add(7, oldConn) {
+		t.Fatal("could not add original stream")
+	}
+	oldStream := m.getStream(7)
+	m.drop(7)
+
+	newConn, newPeer := net.Pipe()
+	defer newPeer.Close()
+	if !m.add(7, newConn) {
+		t.Fatal("could not reuse the closed stream ID")
+	}
+
+	if m.dropStream(7, oldStream) {
+		t.Fatal("stale writer removed a newer stream with the same ID")
+	}
+	if m.dropConn(7, oldConn) {
+		t.Fatal("stale reader removed a newer stream with the same ID")
+	}
+	if m.get(7) != newConn {
+		t.Fatal("the newer stream was removed by a stale worker")
+	}
+}
+
+func TestSlowBrokerDialDoesNotBlockTheBridgeReader(t *testing.T) {
+	frame := func(id uint32, target byte) []byte {
+		header := make([]byte, headerBytes+1)
+		binary.BigEndian.PutUint32(header, id)
+		header[4] = frameOpen
+		binary.BigEndian.PutUint32(header[5:], 1)
+		header[headerBytes] = target
+		return header
+	}
+	input := append(frame(1, 0), frame(2, 1)...)
+	firstStarted := make(chan struct{})
+	secondStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	result := make(chan error, 1)
+
+	go func() {
+		result <- serveHostWithDial(bytes.NewReader(input), &bytes.Buffer{},
+			[]string{"127.0.0.1:43171", "127.0.0.1:43172"},
+			func(address string) (net.Conn, error) {
+				switch address {
+				case "127.0.0.1:43171":
+					close(firstStarted)
+					<-releaseFirst
+				case "127.0.0.1:43172":
+					close(secondStarted)
+				default:
+					return nil, errors.New("unexpected target")
+				}
+				return nil, errors.New("test dial failure")
+			})
+	}()
+
+	select {
+	case <-firstStarted:
+	case <-time.After(time.Second):
+		close(releaseFirst)
+		t.Fatal("the first broker dial did not start")
+	}
+
+	secondWasStarted := false
+	select {
+	case <-secondStarted:
+		secondWasStarted = true
+	case <-time.After(250 * time.Millisecond):
+	}
+	close(releaseFirst)
+	if err := <-result; err != io.EOF {
+		t.Fatalf("ServeHost returned %v, want EOF after the two open frames", err)
+	}
+	if !secondWasStarted {
+		t.Fatal("the second broker dial waited for the first dial to finish")
 	}
 }
