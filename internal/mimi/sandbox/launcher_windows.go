@@ -24,9 +24,11 @@ import (
 var (
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 	userenv  = syscall.NewLazyDLL("userenv.dll")
+	advapi32 = syscall.NewLazyDLL("advapi32.dll")
 
 	createAppContainerProfile = userenv.NewProc("CreateAppContainerProfile")
 	deleteAppContainerProfile = userenv.NewProc("DeleteAppContainerProfile")
+	freeSid = advapi32.NewProc("FreeSid")
 	deriveAppContainerSid     = userenv.NewProc("DeriveAppContainerSidFromAppContainerName")
 	initializeAttributeList   = kernel32.NewProc("InitializeProcThreadAttributeList")
 	updateAttribute           = kernel32.NewProc("UpdateProcThreadAttribute")
@@ -207,6 +209,7 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 	if err != nil {
 		return nil, err
 	}
+	defer freeSid.Call(uintptr(unsafe.Pointer(sid)))
 	sidText, err := sid.String()
 	if err != nil {
 		if name, nameErr := syscall.UTF16PtrFromString(profileName); nameErr == nil {
