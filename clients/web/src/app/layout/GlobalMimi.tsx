@@ -42,7 +42,7 @@ const MAX_MESSAGE_LENGTH = 12000;
 const MAX_ATTACHED_CONTEXTS = 6;
 const MAX_ATTACHED_CONTEXT_CHARACTERS = 32000;
 type AttachedContext = { id: string; label: string; content: string; attached_at: string };
-type MimiRunStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+type MimiRunStatus = 'running' | 'saving' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 type MimiRunPhase = 'resolving_model' | 'connecting' | 'reading_workspace' | 'running_tool' | 'awaiting_approval' | 'generating' | 'saving' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 type MimiRunState = {
   taskID: string;
@@ -467,7 +467,7 @@ export function GlobalMimi() {
   const [activeRoute, setActiveRoute] = useState<{ provider_id: string; model: string; local: boolean } | null>(null);
   const folder = useMimiFolder();
   const activeRun = activeRuns[conversationID];
-  const busy = activeRun?.status === 'running';
+  const busy = activeRun?.status === 'running' || activeRun?.status === 'saving';
   const streamingMessageID = activeRun?.status === 'running' ? activeRun.messageID : '';
   const streamingSummary = activeRun?.summary ?? '';
   currentFolderSessionRef.current = folder.sessionID;
@@ -1087,7 +1087,7 @@ export function GlobalMimi() {
       const finalMessages = updateConversationMessages(runConversationID, (current) => current.map((message) => message.id === assistantMessage.id
         ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH) }
         : message));
-      setPhase('saving', { status: 'running' });
+      setPhase('saving', { status: 'saving' });
       try {
         await persistConversationSnapshot(runConversationID, runConversationCreatedAt, finalMessages);
         if (activeConversationIDRef.current === runConversationID) {
@@ -1502,10 +1502,10 @@ export function GlobalMimi() {
       {activeRun && activeRun.status !== 'completed' && <section className="global-mimi__run-status" role="status" aria-live="polite">
         <div>
           <span className={activeRun.status === 'running' ? 'is-running' : 'is-stopped'} />
-          <strong>{activeRun.status === 'running' ? mimiRunPhaseLabel(activeRun.phase) : activeRun.status === 'interrupted' ? 'Task interrupted' : activeRun.phase === 'failed' ? 'Task failed' : 'Task stopped'}</strong>
+          <strong>{activeRun.status === 'running' || activeRun.status === 'saving' ? mimiRunPhaseLabel(activeRun.phase) : activeRun.status === 'interrupted' ? 'Task interrupted' : activeRun.phase === 'failed' ? 'Task failed' : 'Task stopped'}</strong>
           {activeRun.model && <small>{activeRun.local ? 'Local' : 'Cloud'} · {activeRun.provider_id}/{activeRun.model}</small>}
         </div>
-        <p>{activeRun.status === 'running' ? 'This task keeps running when you switch to another conversation.' : activeRun.error}</p>
+        <p>{activeRun.status === 'running' ? 'This task keeps running when you switch to another conversation.' : activeRun.status === 'saving' ? 'The response is ready; Mimi is saving this conversation.' : activeRun.error}</p>
         {activeRun.status === 'running' && <button type="button" onClick={cancelGeneration}>Stop this task</button>}
         {(activeRun.status === 'failed' || activeRun.status === 'interrupted' || activeRun.status === 'cancelled') && <button type="button" onClick={() => { setDraft(activeRun.prompt); composerRef.current?.focus(); }}>Restore prompt</button>}
       </section>}
