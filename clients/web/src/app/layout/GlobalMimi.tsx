@@ -888,6 +888,9 @@ export function GlobalMimi() {
 
     const targetConversationID = conversationID;
     const targetConversationCreatedAt = conversationCreatedAt;
+    const targetFolderSessionID = folder.sessionID;
+    const allowCloudForRun = folder.allowCloud;
+    const allowActionsForRun = folder.allowActions && !allowCloudForRun;
     const folderSelectionRevision = folder.sessionRevision;
     const existingConversation = conversations.find((item) => item.id === targetConversationID);
     const baseMessages = conversationMessagesRef.current.get(targetConversationID) ?? messages;
@@ -899,12 +902,32 @@ export function GlobalMimi() {
     let runMessages: MimiMessage[] = [...historyMessages, assistantMessage].slice(-MAX_MESSAGES);
 
     const initialRunKey = folderRoot
-      ? (folder.sessionID ? `folder:${folder.sessionID}` : `folder:new:${targetConversationID}`)
+      ? (targetFolderSessionID ? `folder:${targetFolderSessionID}` : `folder:new:${targetConversationID}`)
       : `chat:${targetConversationID}`;
     if (runAbortControllersRef.current.has(initialRunKey)) return;
     let runKey = initialRunKey;
+    let folderSessionIDForRun = targetFolderSessionID;
+    let outcome: 'completed' | 'failed' | 'cancelled' = 'completed';
     const controller = new AbortController();
     runAbortControllersRef.current.set(runKey, controller);
+    const startedAt = new Date().toISOString();
+    setTaskStates((current) => ({
+      ...current,
+      [runKey]: {
+        taskID: assistantMessage.id,
+        prompt,
+        status: 'running',
+        phase: 'resolving_model',
+        startedAt,
+      },
+    }));
+    const updateTaskState = (patch: Partial<MimiTaskState>) => {
+      setTaskStates((current) => {
+        const previous = current[runKey];
+        if (!previous) return current;
+        return { ...current, [runKey]: { ...previous, ...patch } };
+      });
+    };
     setRunningKeys((current) => current.includes(runKey) ? current : [...current, runKey]);
     setStreamingMessageIDs((current) => ({ ...current, [runKey]: assistantMessage.id }));
     setStreamingSummaries((current) => ({ ...current, [runKey]: '' }));
@@ -956,6 +979,26 @@ export function GlobalMimi() {
       setError('');
       setRetryPrompt('');
     }
+
+    // Save a durable pending marker before the model starts. If IDIOS exits
+    // mid-stream, startup can report an interrupted task instead of silently
+    // losing the request.
+    const recoveryConversation: AIAgentConversation = {
+      ...runConversation,
+      messages: runMessages.map((message) => message.id === assistantMessage.id
+        ? { ...message, id: persistTaskMessageID(message.id, runKey, 'pending') }
+        : message),
+      updated_at: new Date().toISOString(),
+    };
+    const recoverySave = persistenceQueueRef.current
+      .then(() => api.saveAIAgentConversation(recoveryConversation))
+      .then(() => undefined);
+    persistenceQueueRef.current = recoverySave.catch(() => undefined);
+    void recoverySave.catch(() => {
+      if (activeConversationIDRef.current === targetConversationID) {
+        setPersistenceNotice('Mimi started the task, but could not save its recovery point.');
+      }
+    });
 
     followLatestRef.current = true;
     let streamedContent = '';
