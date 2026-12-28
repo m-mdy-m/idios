@@ -224,10 +224,22 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 		var cleanupErrors []error
 		icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
 		for index := len(grantedPaths) - 1; index >= 0; index-- {
-			output, removeErr := exec.Command(icacls, grantedPaths[index], "/remove:g", "*"+sidText, "/T", "/Q").CombinedOutput()
-			if removeErr != nil {
-				cleanupErrors = append(cleanupErrors, fmt.Errorf("remove AppContainer ACL from %s: %w: %s", grantedPaths[index], removeErr, output))
+			var output []byte
+			var removeErr error
+			for attempt := 0; attempt < 2; attempt++ {
+				output, removeErr = exec.Command(icacls, grantedPaths[index], "/remove:g", "*"+sidText, "/T", "/Q").CombinedOutput()
+				if removeErr == nil {
+					break
+				}
 			}
+			if removeErr != nil {
+				cleanupErrors = append(cleanupErrors, fmt.Errorf("remove AppContainer SID %s ACL from %s: %w: %s", sidText, grantedPaths[index], removeErr, output))
+			}
+		}
+		// Keep the profile if an ACL could not be removed. It preserves the
+		// SID mapping for an administrator to diagnose and retry cleanup.
+		if len(cleanupErrors) != 0 {
+			return errors.Join(cleanupErrors...)
 		}
 		if err := deleteAppContainerProfileByName(profileName); err != nil {
 			cleanupErrors = append(cleanupErrors, err)
