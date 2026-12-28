@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Mimi task isolation and sandbox hardening
+
+- Each conversation now owns its task state and cancellation controller; switching or creating chats no longer stops another conversation's response.
+- Background answers are routed back to their originating conversation, with per-conversation Folder sessions and approval state.
+- A task's prompt and pending turn are saved before generation; unfinished turns are restored as interrupted after a restart.
+- Task phase, selected provider/model, cancellation and failure are visible in the conversation workspace.
+- Advanced generation tuning is collapsed by default; provider/model setting descriptions now match their actual scope.
+- The Windows sandbox rejects non-loopback or hostname-based egress targets, accepts only the pinned distribution and private-home grants, and bounds per-stream bridge writes and dialing.
+
 ### Mimi runtime sandbox (#151)
 
 - On Windows the Nodecode runtime can start in an AppContainer with no network and no access to the user's files; it reaches only the model proxy and workspace broker through a bridge.
