@@ -87,12 +87,16 @@ export function useMimiFolder() {
     return root;
   }), [root, run]);
 
+  const markSessionStarted = useCallback((id: string) => {
+    if (id) startedHere.current.add(id);
+  }, []);
+
   const sessionStarted = useCallback((id: string) => {
-    if (id !== sessionID) startedHere.current.add(id);
+    markSessionStarted(id);
     setSessionID(id);
     // The list is cosmetic here; a failure must not break the running answer.
     void reloadSessions().catch(() => undefined);
-  }, [reloadSessions, sessionID]);
+  }, [markSessionStarted, reloadSessions]);
 
   const newSession = useCallback(() => setSessionID(''), []);
   // The next request can arrive on the stream before the decision's response
@@ -125,7 +129,7 @@ export function useMimiFolder() {
 
   return {
     active, loading, root, error, allowCloud, setAllowCloud, allowActions, setAllowActions, approval, setApproval, approvalAnswered, toggle, refresh, connect, revoke,
-    sessions, transcript: active && root && loaded.id === sessionID ? loaded.turns : [], sessionID: sessionID ?? '', setSessionID, sessionStarted, newSession, deleteSession,
+    sessions, transcript: active && root && loaded.id === sessionID ? loaded.turns : [], sessionID: sessionID ?? '', setSessionID, sessionStarted, markSessionStarted, newSession, deleteSession,
   };
 }
 
