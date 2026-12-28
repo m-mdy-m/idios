@@ -445,6 +445,8 @@ export function GlobalMimi() {
   const [conversationCreatedAt, setConversationCreatedAt] = useState(() => new Date().toISOString());
   const [persistenceNotice, setPersistenceNotice] = useState('');
   const [runningKeys, setRunningKeys] = useState<string[]>([]);
+  const [taskStates, setTaskStates] = useState<Record<string, MimiTaskState>>({});
+  const deletedConversationIDsRef = useRef(new Set<string>());
   const [error, setError] = useState('');
   const [showContextPicker, setShowContextPicker] = useState(false);
   const [contextSources, setContextSources] = useState<MimiContextSource[]>([]);
@@ -485,6 +487,7 @@ export function GlobalMimi() {
     ? (folder.sessionID ? `folder:${folder.sessionID}` : `folder:new:${conversationID}`)
     : `chat:${conversationID}`;
   const busy = runningKeys.includes(activeRunKey);
+  const activeTaskState = taskStates[activeRunKey] ?? taskStates[`conversation:${conversationID}`];
   const streamingMessageID = streamingMessageIDs[activeRunKey] ?? '';
   const streamingSummary = streamingSummaries[activeRunKey] ?? '';
   const [toolSteps, setToolSteps] = useState<Record<string, MimiToolStep[]>>({});
