@@ -899,6 +899,10 @@ export function GlobalMimi() {
     const runConversationCreatedAt = conversationCreatedAt;
     const folderRoot = folder.active ? folder.root : '';
     const runFolderSessionID = folder.sessionID;
+    // Capture one-shot cloud consent and action permission with the task. A later
+    // conversation switch must not change the capabilities of an already-started run.
+    const allowCloudForRun = folder.allowCloud;
+    const allowActionsForRun = folder.allowActions && !allowCloudForRun;
     folderSessionsByConversationRef.current.set(runConversationID, runFolderSessionID);
     if (folder.active && !folderRoot) {
       setError('Connect a folder first, or turn off folder mode.');
@@ -968,9 +972,8 @@ export function GlobalMimi() {
     );
 
     const runFolderAgent = async () => {
-      const allowCloud = folder.allowCloud;
       folder.setAllowCloud(false); // consent covers one question
-      const route = await resolveMimiModelRoute(mimiSettings, !allowCloud);
+      const route = await resolveMimiModelRoute(mimiSettings, !allowCloudForRun);
       setActiveRoute(route);
       setPhase('connecting', { provider_id: route.provider_id, model: route.model, local: route.local });
       await api.mimiAgentStream({
@@ -978,8 +981,8 @@ export function GlobalMimi() {
         root: folderRoot,
         provider_id: route.provider_id,
         model: route.model,
-        allow_actions: folder.allowActions && !allowCloud,
-        allow_cloud: allowCloud,
+        allow_actions: allowActionsForRun,
+        allow_cloud: allowCloudForRun,
         session_id: runFolderSessionID,
         learn,
         skills: selectedMimiSkills(activeSkillIDs),
