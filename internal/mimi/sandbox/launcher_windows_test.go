@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -229,7 +230,7 @@ func assertNoAppContainerACL(t *testing.T, path string) {
 	if err != nil {
 		t.Fatalf("inspect ACLs under %s: %v: %s", path, err, output)
 	}
-	if strings.Contains(string(output), "S-1-15-2-") {
+	if regexp.MustCompile(`S-1-15-2-(?:[0-9]+-){6}[0-9]+`).Match(output) {
 		t.Errorf("temporary AppContainer ACE remains under %s:\n%s", path, output)
 	}
 }
