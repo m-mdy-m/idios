@@ -146,3 +146,32 @@ func TestSlowDestinationHasABoundedWriteQueue(t *testing.T) {
 		t.Fatal("slow stream was not dropped after its bounded queue filled")
 	}
 }
+
+func TestStaleStreamWorkerCannotDropReusedID(t *testing.T) {
+	m := newMux(io.Discard)
+	defer m.closeAll()
+
+	oldConn, oldPeer := net.Pipe()
+	defer oldPeer.Close()
+	if !m.add(7, oldConn) {
+		t.Fatal("could not add original stream")
+	}
+	oldStream := m.getStream(7)
+	m.drop(7)
+
+	newConn, newPeer := net.Pipe()
+	defer newPeer.Close()
+	if !m.add(7, newConn) {
+		t.Fatal("could not reuse the closed stream ID")
+	}
+
+	if m.dropStream(7, oldStream) {
+		t.Fatal("stale writer removed a newer stream with the same ID")
+	}
+	if m.dropConn(7, oldConn) {
+		t.Fatal("stale reader removed a newer stream with the same ID")
+	}
+	if m.get(7) != newConn {
+		t.Fatal("the newer stream was removed by a stale worker")
+	}
+}
