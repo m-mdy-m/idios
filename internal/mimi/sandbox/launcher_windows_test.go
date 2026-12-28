@@ -145,6 +145,8 @@ func TestSandboxedProgramCannotEscape(t *testing.T) {
 	if err := process.Wait(); err != nil {
 		t.Fatalf("probe: %v", err)
 	}
+	assertNoAppContainerACL(t, distribution)
+	assertNoAppContainerACL(t, home)
 	for _, prefix := range []string{"", "child."} {
 		for name, want := range map[string]string{
 			"read-secret": "denied", "list-outside": "denied", "write-outside": "denied", "write-distribution": "denied",
@@ -218,4 +220,16 @@ func TestLauncherRejectsUnsafeSpecificationsBeforeChangingACLs(t *testing.T) {
 			t.Fatal("launcher accepted an external network destination")
 		}
 	})
+}
+
+func assertNoAppContainerACL(t *testing.T, path string) {
+	t.Helper()
+	icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
+	output, err := exec.Command(icacls, path, "/T", "/Q").CombinedOutput()
+	if err != nil {
+		t.Fatalf("inspect ACLs under %s: %v: %s", path, err, output)
+	}
+	if strings.Contains(string(output), "S-1-15-2-") {
+		t.Errorf("temporary AppContainer ACE remains under %s:\n%s", path, output)
+	}
 }
