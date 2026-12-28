@@ -369,14 +369,25 @@ func TestMimiAgentRevokeVoidsAPendingApproval(t *testing.T) {
 	}
 }
 
-func TestMimiAgentIsReadOnlyByDefault(t *testing.T) {
-	s, root, _ := mimiAgentFixture(t, nil, editReply, `{"tool":"read","args":{"path":"README.md"}}`, `{"answer":"done"}`)
-	events := drive(t, actingServer(t, s), mimiAgentRequest{Question: "q", Root: root}, func() bool {
-		t.Fatal("asked for approval without actions")
-		return false
-	})
-	data, _ := os.ReadFile(filepath.Join(root, "README.md"))
-	if string(data) != "# Falcon project" || !events[1].Failed {
-		t.Fatalf("content = %q, events = %+v", data, events)
+func TestMimiAgentProposesFileEditsByDefaultButRequiresApproval(t *testing.T) {
+	for _, approve := range []bool{false, true} {
+		s, root, _ := mimiAgentFixture(t, nil, editReply, `{"answer":"done"}`)
+		events := drive(t, actingServer(t, s), mimiAgentRequest{Question: "rename", Root: root}, func() bool {
+			return approve
+		})
+		var asked, declined, answered bool
+		for _, event := range events {
+			asked = asked || event.Type == "approval" && strings.Contains(event.Detail, "+# Eagle project")
+			declined = declined || event.Declined
+			answered = answered || event.Type == "answer"
+		}
+		data, _ := os.ReadFile(filepath.Join(root, "README.md"))
+		want := "# Falcon project"
+		if approve {
+			want = "# Eagle project"
+		}
+		if string(data) != want || !asked || declined == approve || !answered {
+			t.Fatalf("approve=%t content=%q events=%+v", approve, data, events)
+		}
 	}
 }
