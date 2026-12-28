@@ -397,7 +397,7 @@ export function GlobalMimi() {
   const persistenceQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [conversationCreatedAt, setConversationCreatedAt] = useState(() => new Date().toISOString());
   const [persistenceNotice, setPersistenceNotice] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [runningKeys, setRunningKeys] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [showContextPicker, setShowContextPicker] = useState(false);
   const [contextSources, setContextSources] = useState<MimiContextSource[]>([]);
@@ -407,15 +407,16 @@ export function GlobalMimi() {
   const [attachingContext, setAttachingContext] = useState(false);
   const [attachedContexts, setAttachedContexts] = useState<AttachedContext[]>(readAttachedContexts);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const streamAbortRef = useRef<AbortController | null>(null);
+  const runAbortControllersRef = useRef(new Map<string, AbortController>());
+  const activeConversationIDRef = useRef(conversationID);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const memoryToggleRef = useRef<HTMLButtonElement>(null);
   const memoryDraftRef = useRef<HTMLTextAreaElement>(null);
   const wasOpenRef = useRef(false);
   const wasMemoryPanelOpenRef = useRef(false);
-  const [streamingMessageID, setStreamingMessageID] = useState('');
-  const [streamingSummary, setStreamingSummary] = useState('');
+  const [streamingMessageIDs, setStreamingMessageIDs] = useState<Record<string, string>>({});
+  const [streamingSummaries, setStreamingSummaries] = useState<Record<string, string>>({});
   const [mimiSettings, setMimiSettings] = useState<MimiModelPreferences>(readMimiSettings);
   const [maxTokensDraft, setMaxTokensDraft] = useState(() => String(mimiSettings.max_tokens));
   const [runtimeSettingsOpen, setRuntimeSettingsOpen] = useState(false);
@@ -430,6 +431,14 @@ export function GlobalMimi() {
   const [runtimeNotice, setRuntimeNotice] = useState('');
   const [activeRoute, setActiveRoute] = useState<{ provider_id: string; model: string; local: boolean } | null>(null);
   const folder = useMimiFolder();
+  // Folder sessions and global conversations have independent run keys. A
+  // request blocks only the conversation/session it is actually using.
+  const activeRunKey = folder.active
+    ? (folder.sessionID ? `folder:${folder.sessionID}` : `folder:new:${conversationID}`)
+    : `chat:${conversationID}`;
+  const busy = runningKeys.includes(activeRunKey);
+  const streamingMessageID = streamingMessageIDs[activeRunKey] ?? '';
+  const streamingSummary = streamingSummaries[activeRunKey] ?? '';
   const [toolSteps, setToolSteps] = useState<Record<string, MimiToolStep[]>>({});
   const [notesStatus, setNotesStatus] = useState<Record<string, 'current' | 'stale'>>({});
   const activeModule = useMemo(() => moduleLabel(location.pathname), [location.pathname]);
@@ -468,8 +477,13 @@ export function GlobalMimi() {
   const selectedMimiProviderLocal = Boolean(selectedMimiProvider?.local);
   const isShelfReaderRoute = location.pathname.startsWith('/shelf/') && location.pathname.endsWith('/read') && location.pathname.split('/').filter(Boolean).length === 3;
 
-  // Abort work on unmount and when the dedicated Shelf reader takes over this route.
-  useEffect(() => () => { streamAbortRef.current?.abort(); }, []);
+  // Every active conversation/session owns its own controller.
+  useEffect(() => () => {
+    for (const controller of runAbortControllersRef.current.values()) controller.abort();
+  }, []);
+  useEffect(() => {
+    activeConversationIDRef.current = conversationID;
+  }, [conversationID]);
   useEffect(() => {
     let active = true;
     const loadPersistentMimiState = async () => {
@@ -509,7 +523,9 @@ export function GlobalMimi() {
     catch { /* The active selection remains available for this page. */ }
   }, [conversationID]);
   useEffect(() => {
-    if (isShelfReaderRoute) streamAbortRef.current?.abort();
+    if (isShelfReaderRoute) {
+      for (const controller of runAbortControllersRef.current.values()) controller.abort();
+    }
   }, [isShelfReaderRoute]);
 
   // The PDF reader already hosts the page-aware Mimi companion. Avoid rendering a second floating Mimi there.
@@ -602,13 +618,13 @@ export function GlobalMimi() {
       if (showContextPicker) { setShowContextPicker(false); return; }
       if (memoryPanelOpen) { setMemoryPanelOpen(false); return; }
       if (runtimeSettingsOpen) { setRuntimeSettingsOpen(false); return; }
-      if (busy) streamAbortRef.current?.abort();
+      if (busy) runAbortControllersRef.current.get(activeRunKey)?.abort();
       setOpen(false);
       setExpanded(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [busy, memoryPanelOpen, open, runtimeSettingsOpen, showContextPicker]);
+  }, [activeRunKey, busy, memoryPanelOpen, open, runtimeSettingsOpen, showContextPicker]);
 
   // Move keyboard focus into the assistant when it opens and return it to the
   // launcher when it closes. Do not steal focus on the component's first mount.
@@ -1021,7 +1037,7 @@ export function GlobalMimi() {
   }
 
   function cancelGeneration() {
-    streamAbortRef.current?.abort();
+    runAbortControllersRef.current.get(activeRunKey)?.abort();
   }
 
   if (isShelfReaderRoute) return null;
@@ -1042,13 +1058,13 @@ export function GlobalMimi() {
       </header>
 
       {expanded && <MimiConversationList conversations={visibleConversations} activeID={conversationID} search={conversationSearch}
-        disabled={busy || !conversationReady || renameOpen || renamingConversation} onSearch={setConversationSearch}
+        disabled={!conversationReady || renameOpen || renamingConversation} onSearch={setConversationSearch}
         onSelect={(id) => void switchConversation(id)} onNew={() => void startNewConversation()} />}
 
       <div className="global-mimi__conversation-toolbar" aria-label="Conversation controls">
-        <button type="button" className="global-mimi__icon-button" onClick={() => void startNewConversation()} disabled={busy || !conversationReady || renameOpen} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
+        <button type="button" className="global-mimi__icon-button" onClick={() => void startNewConversation()} disabled={!conversationReady || renameOpen} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
         <input className="global-mimi__conversation-search" type="search" aria-label="Search conversations" placeholder="Search chats" value={conversationSearch} disabled={!conversationReady} onChange={(event) => setConversationSearch(event.target.value)} />
-        <select className="global-mimi__conversation-select" aria-label="Switch conversation" value={conversationID} disabled={busy || !conversationReady || renameOpen || renamingConversation} onChange={(event) => void switchConversation(event.target.value)}>
+        <select className="global-mimi__conversation-select" aria-label="Switch conversation" value={conversationID} disabled={!conversationReady || renameOpen || renamingConversation} onChange={(event) => void switchConversation(event.target.value)}>
           {!visibleConversations.some((item) => item.id === conversationID) && <option value={conversationID}>Current conversation</option>}
           {visibleConversations.map((item) => <option key={item.id} value={item.id}>{item.title || 'Untitled conversation'}</option>)}
         </select>
@@ -1279,7 +1295,7 @@ export function GlobalMimi() {
         {busy && <div className="global-mimi__thinking" role="status" aria-live="polite" aria-label="Mimi is generating a response"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /> Mimi is generating…</div>}
         <div ref={messagesEndRef} />
       </div>
-      {folder.approval && <MimiApproval key={folder.approval.approval_id} request={folder.approval} onDone={folder.approvalAnswered} />}
+      {folder.approvals.map((approval) => <MimiApproval key={approval.approval_id} request={approval} onDone={folder.approvalAnswered} />)}
 
       {error && <div className="global-mimi__error" role="alert">{error}
         {retryPrompt && !busy && <button type="button" className="global-mimi__retry" onClick={() => void send(retryPrompt, false)}>Retry</button>}
