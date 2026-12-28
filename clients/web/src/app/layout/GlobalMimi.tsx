@@ -1045,13 +1045,14 @@ export function GlobalMimi() {
   }
 
   async function switchConversation(id: string) {
-    if (!conversationReady || busy || !id || id === conversationID) return;
+    if (!conversationReady || !id || id === conversationID) return;
     const selected = conversations.find((item) => item.id === id);
     if (!selected) return;
     await persistenceQueueRef.current;
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
     setRenameOpen(false);
+    activeConversationIDRef.current = selected.id;
     setConversationID(selected.id);
     setMessages(selected.messages.slice(-MAX_MESSAGES).map((message) => ({
       id: message.id,
@@ -1084,12 +1085,14 @@ export function GlobalMimi() {
   }
 
   async function startNewConversation() {
-    if (!conversationReady || busy) return;
+    if (!conversationReady) return;
     await persistenceQueueRef.current;
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
     setRenameOpen(false);
-    setConversationID(createMimiConversationID());
+    const nextID = createMimiConversationID();
+    activeConversationIDRef.current = nextID;
+    setConversationID(nextID);
     setMessages([]);
     folder.newSession(); // folder sessions remain separate and are not deleted
     setConversationCreatedAt(new Date().toISOString());
