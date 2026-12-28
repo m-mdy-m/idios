@@ -144,8 +144,16 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 		return nil, fmt.Errorf("resolve Nodecode store directory: %w", err)
 	}
 	storePath = filepath.Join(storeParent, filepath.Base(storePath))
-	if resolved, resolveErr := filepath.EvalSymlinks(storePath); resolveErr == nil {
+	if _, statErr := os.Lstat(storePath); statErr == nil {
+		// If the store already exists, resolve it strictly. In particular,
+		// reject dangling symlinks instead of treating them as a new in-home file.
+		resolved, resolveErr := filepath.EvalSymlinks(storePath)
+		if resolveErr != nil {
+			return nil, fmt.Errorf("resolve existing Nodecode store path: %w", resolveErr)
+		}
 		storePath = resolved
+	} else if !os.IsNotExist(statErr) {
+		return nil, fmt.Errorf("inspect Nodecode store path: %w", statErr)
 	}
 	if !insideWindowsPath(home, storePath) {
 		return nil, errors.New("Nodecode store must be inside its private home")
