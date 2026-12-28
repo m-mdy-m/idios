@@ -126,6 +126,14 @@ func TestRPCEnginePassesOnlyPrivateAndDistributionFilesystems(t *testing.T) {
 	if len(launch.Arguments) != 4 || launch.Arguments[0] != "rpc" || launch.Arguments[1] != spec.ID || launch.Arguments[2] != "--store" {
 		t.Fatalf("Nodecode arguments = %#v", launch.Arguments)
 	}
+	expectedStoreParent, err := filepath.EvalSymlinks(filepath.Dir(spec.StorePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectedStore := filepath.Join(expectedStoreParent, filepath.Base(spec.StorePath))
+	if launch.Arguments[3] != expectedStore {
+		t.Fatalf("Nodecode store argument = %q, want %q", launch.Arguments[3], expectedStore)
+	}
 
 	// io.Pipe is synchronous: send the command concurrently with the read,
 	// otherwise the writer blocks forever before the test starts consuming stdin.

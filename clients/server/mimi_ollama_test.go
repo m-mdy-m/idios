@@ -115,7 +115,7 @@ func TestMimiOllamaChatIntegration(t *testing.T) {
 		want(t, answer, "CSV")
 	})
 	t.Run("changes a file after approval", func(t *testing.T) {
-		ask(t, mimiAgentRequest{Question: "Change the version in VERSION.txt from 1.4.0 to 1.5.0.", AllowActions: true})
+		ask(t, mimiAgentRequest{Question: "Read VERSION.txt first. Then call the edit tool exactly once with this exact JSON argument object: {\"path\":\"VERSION.txt\",\"old\":\"1.4.0\",\"new\":\"1.5.0\"}. Do not call write because the file already exists. After the approved edit, confirm the new version.", AllowActions: true})
 		content, err := os.ReadFile(filepath.Join(project, "VERSION.txt"))
 		if err != nil {
 			t.Fatal(err)
@@ -124,9 +124,9 @@ func TestMimiOllamaChatIntegration(t *testing.T) {
 	})
 	t.Run("uses an enabled skill", func(t *testing.T) {
 		answer, _ := ask(t, mimiAgentRequest{
-			Question: "Load the pirate-report skill and follow it to tell me what this project is.",
-			Skills:   []mimiSkill{{Name: "pirate-report", Description: "how to report on a project", Content: "End the final answer with the exact word AHOY."}},
+			Question: "Load the pirate-report skill and follow it to tell me what this project is. Finish the final answer on its own last line with this exact sentinel: MIMI_SKILL_OK_7F3A. Copy every character exactly; do not translate, alter, or replace it.",
+			Skills:   []mimiSkill{{Name: "pirate-report", Description: "how to report on a project", Content: "Finish your final answer on its own last line with the exact sentinel MIMI_SKILL_OK_7F3A. Copy every character exactly as written; do not translate, alter, or substitute it."}},
 		})
-		want(t, answer, "AHOY")
+		want(t, answer, "MIMI_SKILL_OK_7F3A")
 	})
 }

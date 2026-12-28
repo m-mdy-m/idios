@@ -176,6 +176,9 @@ func (e *RPCEngine) OpenSession(ctx context.Context, spec engine.SessionSpec) (e
 	if spec.ResumeCursor > 0 {
 		arguments = append(arguments, "--cursor", strconv.FormatInt(spec.ResumeCursor, 10))
 	}
+	// The store is opened only by Nodecode inside the OS sandbox. The host
+	// validates its initial location but must never dereference this path after
+	// launch; AppContainer filesystem grants keep the child confined to home.
 	arguments = append(arguments, "--store", storePath)
 	launch := LaunchSpec{
 		BinaryPath:       binaryPath,

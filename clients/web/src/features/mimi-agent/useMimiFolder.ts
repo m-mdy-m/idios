@@ -26,8 +26,10 @@ export function useMimiFolder() {
   // null follows the newest saved session, '' means a new one.
   const [sessionID, setSessionID] = useState<string | null>(null);
   const sessionSelectionRevision = useRef(0);
+  const [sessionRevision, setSessionRevision] = useState(0);
   const selectSession = useCallback((id: string | null) => {
     sessionSelectionRevision.current += 1;
+    setSessionRevision(sessionSelectionRevision.current);
     setSessionID(id);
   }, []);
   const [loaded, setLoaded] = useState<{ id: string; turns: MimiTranscriptTurn[] }>({ id: '', turns: [] });
@@ -136,7 +138,7 @@ export function useMimiFolder() {
   return {
     active, loading, root, error, allowCloud, setAllowCloud, allowActions, setAllowActions, approvals, setApproval, clearApproval, approvalAnswered, toggle, refresh, connect, revoke,
     sessions, transcript: active && root && loaded.id === sessionID ? loaded.turns : [], sessionID: sessionID ?? '', setSessionID: selectSession,
-    sessionRevision: sessionSelectionRevision.current, sessionStarted, newSession, deleteSession,
+    sessionRevision, sessionStarted, newSession, deleteSession,
   };
 }
 

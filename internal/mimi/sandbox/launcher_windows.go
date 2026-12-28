@@ -2,11 +2,12 @@ package sandbox
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,9 +25,11 @@ import (
 var (
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 	userenv  = syscall.NewLazyDLL("userenv.dll")
+	advapi32 = syscall.NewLazyDLL("advapi32.dll")
 
 	createAppContainerProfile = userenv.NewProc("CreateAppContainerProfile")
-	deriveAppContainerSid     = userenv.NewProc("DeriveAppContainerSidFromAppContainerName")
+	deleteAppContainerProfile = userenv.NewProc("DeleteAppContainerProfile")
+	freeSid                   = advapi32.NewProc("FreeSid")
 	initializeAttributeList   = kernel32.NewProc("InitializeProcThreadAttributeList")
 	updateAttribute           = kernel32.NewProc("UpdateProcThreadAttribute")
 	deleteAttributeList       = kernel32.NewProc("DeleteProcThreadAttributeList")
@@ -92,76 +95,373 @@ func noInherit(handle uintptr) {
 }
 
 // Launch implements nodecode.SandboxLauncher. Any failure leaves nothing running.
-func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecode.Process, error) {
+func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodecode.Process, launchErr error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if spec.NetworkPolicy != "loopback-brokers-only" || spec.RawWorkspaceMounted || l.BridgePath == "" {
+	if spec.NetworkPolicy != "loopback-brokers-only" || spec.RawWorkspaceMounted ||
+		!spec.NoHostHome || !spec.NoHostCredentials || !spec.NoUnapprovedMounts || l.BridgePath == "" {
 		return nil, errors.New("launch specification is not one this sandbox can enforce")
 	}
-	bridge, err := filepath.EvalSymlinks(l.BridgePath)
-	if err != nil {
-		return nil, fmt.Errorf("resolve the sandbox bridge: %w", err)
-	}
-	// Both sides are resolved: a short 8.3 name and its long form differ.
-	root, err := filepath.EvalSymlinks(spec.DistributionRoot)
+
+	// Resolve every executable and directory before changing ACLs. The launcher
+	// accepts exactly two filesystem grants: read-only distribution and the
+	// private, read/write Nodecode home.
+	root, err := resolveDirectory(spec.DistributionRoot)
 	if err != nil {
 		return nil, fmt.Errorf("resolve the distribution: %w", err)
 	}
-	if relative, err := filepath.Rel(root, bridge); err != nil || !filepath.IsLocal(relative) {
-		return nil, errors.New("the sandbox bridge must be inside the distribution")
+	home, err := resolveDirectory(spec.PrivateHome)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the private Nodecode home: %w", err)
 	}
-	sid, err := containerSID(spec.PrivateHome)
+	if sameWindowsPath(root, home) || insideWindowsPath(root, home) || insideWindowsPath(home, root) {
+		return nil, errors.New("the private Nodecode home must be separate from the distribution")
+	}
+	bridge, err := resolveFile(l.BridgePath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the sandbox bridge: %w", err)
+	}
+	binary, err := resolveFile(spec.BinaryPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the Nodecode executable: %w", err)
+	}
+	if !insideWindowsPath(root, bridge) || !insideWindowsPath(root, binary) {
+		return nil, errors.New("the bridge and Nodecode executable must be inside the pinned distribution")
+	}
+	working, err := resolveDirectory(spec.WorkingDirectory)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the working directory: %w", err)
+	}
+	if !sameWindowsPath(home, working) && !insideWindowsPath(home, working) {
+		return nil, errors.New("the working directory must be inside the private Nodecode home")
+	}
+	storePath, err := filepath.Abs(filepath.Clean(spec.StorePath))
+	if err != nil {
+		return nil, fmt.Errorf("resolve Nodecode store path: %w", err)
+	}
+	storeParent, err := filepath.EvalSymlinks(filepath.Dir(storePath))
+	if err != nil {
+		return nil, fmt.Errorf("resolve Nodecode store directory: %w", err)
+	}
+	storePath = filepath.Join(storeParent, filepath.Base(storePath))
+	if _, statErr := os.Lstat(storePath); statErr == nil {
+		// If the store already exists, resolve it strictly. In particular,
+		// reject dangling symlinks instead of treating them as a new in-home file.
+		resolved, resolveErr := filepath.EvalSymlinks(storePath)
+		if resolveErr != nil {
+			return nil, fmt.Errorf("resolve existing Nodecode store path: %w", resolveErr)
+		}
+		storePath = resolved
+	} else if !os.IsNotExist(statErr) {
+		return nil, fmt.Errorf("inspect Nodecode store path: %w", statErr)
+	}
+	if !insideWindowsPath(home, storePath) {
+		return nil, errors.New("Nodecode store must be inside its private home")
+	}
+
+	filesystem := make([]nodecode.PathAccess, 0, len(spec.Filesystem))
+	if len(spec.Filesystem) != 2 {
+		return nil, errors.New("sandbox requires exactly the distribution and private-home filesystem grants")
+	}
+	seenDistribution, seenHome := false, false
+	for _, access := range spec.Filesystem {
+		path, err := resolveDirectory(access.Path)
+		if err != nil {
+			return nil, fmt.Errorf("resolve sandbox filesystem grant: %w", err)
+		}
+		switch {
+		case sameWindowsPath(path, root) && access.ReadOnly && !access.ReadWrite && !seenDistribution:
+			seenDistribution = true
+			filesystem = append(filesystem, nodecode.PathAccess{Path: root, ReadOnly: true})
+		case sameWindowsPath(path, home) && access.ReadWrite && !access.ReadOnly && !seenHome:
+			seenHome = true
+			filesystem = append(filesystem, nodecode.PathAccess{Path: home, ReadWrite: true})
+		default:
+			return nil, fmt.Errorf("sandbox filesystem grant %q is outside the approved distribution/private-home policy", access.Path)
+		}
+	}
+	if !seenDistribution || !seenHome {
+		return nil, errors.New("sandbox filesystem grants are incomplete")
+	}
+	if err := validateGrantTree(root); err != nil {
+		return nil, fmt.Errorf("validate Nodecode distribution tree: %w", err)
+	}
+	if err := validateGrantTree(home); err != nil {
+		return nil, fmt.Errorf("validate private Nodecode home tree: %w", err)
+	}
+
+	for name, value := range spec.Environment {
+		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "=\x00") || strings.ContainsRune(value, 0) {
+			return nil, fmt.Errorf("invalid sandbox environment entry %q", name)
+		}
+		switch strings.ToUpper(name) {
+		case "SYSTEMROOT", "PATH", "USERPROFILE", "APPDATA", "LOCALAPPDATA":
+			return nil, fmt.Errorf("sandbox environment cannot override reserved variable %q", name)
+		}
+	}
+	if len(spec.AllowedNetworkDestinations) > 256 {
+		return nil, errors.New("sandbox supports at most 256 loopback destinations")
+	}
+	var targets, origins []string
+	for _, origin := range spec.AllowedNetworkDestinations {
+		target, err := normalizeLoopbackOrigin(origin)
+		if err != nil {
+			return nil, fmt.Errorf("allowed destination %q: %w", origin, err)
+		}
+		targets, origins = append(targets, target), append(origins, origin)
+	}
+
+	// Reclaim ACLs left by a host crash before creating another AppContainer.
+	// Active launches hold an exclusive lease lock and are skipped.
+	if err := sweepStaleSandboxLeases(); err != nil {
+		return nil, fmt.Errorf("recover abandoned Windows sandbox leases: %w", err)
+	}
+
+	spec.DistributionRoot = root
+	spec.PrivateHome = home
+	spec.BinaryPath = binary
+	spec.WorkingDirectory = working
+	spec.StorePath = storePath
+	spec.Filesystem = filesystem
+
+	sid, profileName, err := containerSID()
 	if err != nil {
 		return nil, err
 	}
+	defer freeSid.Call(uintptr(unsafe.Pointer(sid)))
 	sidText, err := sid.String()
 	if err != nil {
-		return nil, err
+		deleteErr := deleteAppContainerProfileByName(profileName)
+		return nil, errors.Join(err, deleteErr)
 	}
+
+	// Persist the SID and canonical grant roots before the first ACL change.
+	// The exclusive lock remains open until cleanup has completed.
+	lease, err := createSandboxLease(profileName, sidText, []string{root, home})
+	if err != nil {
+		deleteErr := deleteAppContainerProfileByName(profileName)
+		return nil, errors.Join(fmt.Errorf("create AppContainer recovery lease: %w", err), deleteErr)
+	}
+
+	// AppContainer identities are unique per launch. That makes removing the
+	// grant safe: this SID cannot have been present in the user's ACL before
+	// this run, even when two Mimi sessions share the same private home.
+	grantedPaths := make([]string, 0, len(spec.Filesystem))
+	cleanup := func() error {
+		var cleanupErrors []error
+		for index := len(grantedPaths) - 1; index >= 0; index-- {
+			if removeErr := removeSandboxACL(grantedPaths[index], sidText); removeErr != nil {
+				cleanupErrors = append(cleanupErrors, removeErr)
+			}
+		}
+		// Keep the manifest and profile if cleanup is incomplete. A later
+		// launch will retry after this lease lock has been released.
+		if len(cleanupErrors) != 0 {
+			lease.release()
+			return fmt.Errorf("AppContainer profile %s cleanup is incomplete: %w", profileName, errors.Join(cleanupErrors...))
+		}
+		if err := deleteAppContainerProfileByName(profileName); err != nil {
+			lease.release()
+			return fmt.Errorf("AppContainer profile %s cleanup failed: %w", profileName, err)
+		}
+		if err := lease.complete(); err != nil {
+			return fmt.Errorf("complete AppContainer lease cleanup for %s: %w", profileName, err)
+		}
+		return nil
+	}
+	ownershipTransferred := false
+	defer func() {
+		if !ownershipTransferred {
+			launchErr = errors.Join(launchErr, cleanup())
+		}
+	}()
+
 	for _, access := range spec.Filesystem {
 		rights := "(OI)(CI)(RX)"
 		if access.ReadWrite {
 			rights = "(OI)(CI)(M)"
 		}
 		icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
-		if output, err := exec.CommandContext(ctx, icacls, access.Path, "/grant", "*"+sidText+":"+rights, "/T", "/Q").CombinedOutput(); err != nil {
+		// Record before invoking icacls: /T may have applied the ACE to some
+		// descendants before returning an error.
+		grantedPaths = append(grantedPaths, access.Path)
+		if output, err := exec.CommandContext(ctx, icacls, access.Path, "/grant", "*"+sidText+":"+rights, "/T", "/L", "/Q").CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("grant the sandbox access to %s: %w: %s", access.Path, err, output)
 		}
-	}
-
-	var targets, origins []string
-	for _, origin := range spec.AllowedNetworkDestinations {
-		parsed, err := url.Parse(origin)
-		if err != nil || parsed.Port() == "" {
-			return nil, fmt.Errorf("allowed destination %q has no port", origin)
-		}
-		targets, origins = append(targets, parsed.Host), append(origins, origin)
 	}
 	stderr := l.Stderr
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	return start(sid, bridge, targets, origins, spec, stderr)
-}
-
-// containerSID creates, or finds again, the identity that owns this private home.
-func containerSID(home string) (*syscall.SID, error) {
-	digest := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(home))))
-	name, err := syscall.UTF16PtrFromString(fmt.Sprintf("idios.mimi.%x", digest[:12]))
+	process, err := start(sid, bridge, targets, origins, spec, stderr)
 	if err != nil {
 		return nil, err
 	}
-	var sid *syscall.SID
-	result, _, _ := createAppContainerProfile.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)),
-		uintptr(unsafe.Pointer(name)), 0, 0, uintptr(unsafe.Pointer(&sid)))
-	if uint32(result) == 0x800700B7 { // the profile already exists
-		result, _, _ = deriveAppContainerSid.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&sid)))
+	windowsSandboxProcess, ok := process.(*windowsProcess)
+	if !ok {
+		_ = process.Kill()
+		return nil, errors.New("Windows launcher created an unexpected process type")
 	}
-	if uint32(result) != 0 {
-		return nil, fmt.Errorf("create the AppContainer profile: HRESULT 0x%08x", uint32(result))
+	windowsSandboxProcess.cleanup = cleanup
+	ownershipTransferred = true
+	return process, nil
+}
+
+const maxGrantTreeEntries = 100000
+
+// validateGrantTree prevents a recursive ACL grant from crossing a directory
+// reparse point or from granting access to the target of an in-tree hard link.
+func validateGrantTree(root string) error {
+	entries := 0
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		entries++
+		if entries > maxGrantTreeEntries {
+			return fmt.Errorf("grant tree exceeds %d entries", maxGrantTreeEntries)
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		attributes, ok := info.Sys().(*syscall.Win32FileAttributeData)
+		if !ok {
+			return fmt.Errorf("cannot inspect Windows file attributes for %s", path)
+		}
+		if attributes.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+			return fmt.Errorf("reparse point is not allowed in an ACL grant tree: %s", path)
+		}
+		if info.IsDir() {
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("non-regular file is not allowed in an ACL grant tree: %s", path)
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		var details syscall.ByHandleFileInformation
+		infoErr := syscall.GetFileInformationByHandle(syscall.Handle(file.Fd()), &details)
+		closeErr := file.Close()
+		if infoErr != nil {
+			return fmt.Errorf("inspect hard-link count for %s: %w", path, infoErr)
+		}
+		if closeErr != nil {
+			return fmt.Errorf("close file inspected for ACL grant: %w", closeErr)
+		}
+		if details.NumberOfLinks != 1 {
+			return fmt.Errorf("hard-linked file is not allowed in an ACL grant tree: %s has %d links", path, details.NumberOfLinks)
+		}
+		return nil
+	})
+}
+
+func resolveDirectory(path string) (string, error) {
+	absolute, err := filepath.Abs(filepath.Clean(path))
+	if err != nil {
+		return "", err
 	}
-	return sid, nil
+	canonical, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(canonical)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", errors.New("path is not a directory")
+	}
+	return canonical, nil
+}
+
+func resolveFile(path string) (string, error) {
+	absolute, err := filepath.Abs(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	canonical, err := filepath.EvalSymlinks(absolute)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(canonical)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("path is not a regular file")
+	}
+	return canonical, nil
+}
+
+func sameWindowsPath(left, right string) bool {
+	return strings.EqualFold(filepath.Clean(left), filepath.Clean(right))
+}
+
+func insideWindowsPath(root, candidate string) bool {
+	relative, err := filepath.Rel(root, candidate)
+	if err != nil || relative == "." || filepath.IsAbs(relative) || !filepath.IsLocal(relative) {
+		return false
+	}
+	return relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}
+
+// containerSID creates a fresh AppContainer identity for one sandbox launch.
+func containerSID() (*syscall.SID, string, error) {
+	// Never reuse a previous SID: Launch removes this identity's ACL entries
+	// and deletes its profile when its process tree exits.
+	for attempt := 0; attempt < 4; attempt++ {
+		random := make([]byte, 16)
+		if _, err := rand.Read(random); err != nil {
+			return nil, "", fmt.Errorf("create a unique AppContainer identity: %w", err)
+		}
+		profileName := "idios.mimi." + hex.EncodeToString(random)
+		name, err := syscall.UTF16PtrFromString(profileName)
+		if err != nil {
+			return nil, "", err
+		}
+		var sid *syscall.SID
+		result, _, _ := createAppContainerProfile.Call(
+			uintptr(unsafe.Pointer(name)),
+			uintptr(unsafe.Pointer(name)),
+			uintptr(unsafe.Pointer(name)),
+			0, 0,
+			uintptr(unsafe.Pointer(&sid)),
+		)
+		if uint32(result) == 0x800700B7 { // random profile name already exists; choose a fresh one.
+			continue
+		}
+		if uint32(result) != 0 {
+			return nil, "", fmt.Errorf("create the AppContainer profile: HRESULT 0x%08x", uint32(result))
+		}
+		if sid == nil {
+			cleanupErr := deleteAppContainerProfileByName(profileName)
+			return nil, "", errors.Join(errors.New("create the AppContainer profile: Windows returned no SID"), cleanupErr)
+		}
+		return sid, profileName, nil
+	}
+	return nil, "", errors.New("could not allocate a unique AppContainer profile after repeated name collisions")
+}
+
+func deleteAppContainerProfileByName(profileName string) error {
+	name, err := syscall.UTF16PtrFromString(profileName)
+	if err != nil {
+		return err
+	}
+	var lastErr error
+	// DeleteAppContainerProfile documents that a failed call leaves profile
+	// state undetermined and recommends calling it again to complete cleanup.
+	for attempt := 0; attempt < 2; attempt++ {
+		result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name)))
+		if int32(result) >= 0 || uint32(result) == 0x80070002 { // Missing profiles are already clean.
+			return nil
+		}
+		lastErr = fmt.Errorf("delete AppContainer profile: HRESULT 0x%08x", uint32(result))
+	}
+	return lastErr
 }
 
 func start(sid *syscall.SID, bridge string, targets, origins []string, spec nodecode.LaunchSpec, stderr io.Writer) (_ nodecode.Process, err error) {
@@ -316,7 +616,9 @@ func environmentBlock(spec nodecode.LaunchSpec) []uint16 {
 type windowsProcess struct {
 	stdin, stdout *os.File
 	mu            sync.Mutex
+	waitMu        sync.Mutex
 	process, job  syscall.Handle
+	cleanup       func() error
 }
 
 func (p *windowsProcess) Stdin() io.WriteCloser { return p.stdin }
@@ -324,6 +626,8 @@ func (p *windowsProcess) Stdout() io.ReadCloser { return p.stdout }
 
 // Wait ends with the first process and takes the rest of the tree with it.
 func (p *windowsProcess) Wait() error {
+	p.waitMu.Lock()
+	defer p.waitMu.Unlock()
 	p.mu.Lock()
 	process := p.process
 	p.mu.Unlock()
@@ -336,11 +640,16 @@ func (p *windowsProcess) Wait() error {
 	var code uint32
 	err := syscall.GetExitCodeProcess(process, &code)
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	var cleanup func() error
 	if p.process != 0 {
-		_ = syscall.CloseHandle(p.job) // kill on close
+		_ = syscall.CloseHandle(p.job) // kill on close; all descendants are now gone.
 		_ = syscall.CloseHandle(p.process)
 		p.process, p.job = 0, 0
+		cleanup, p.cleanup = p.cleanup, nil
+	}
+	p.mu.Unlock()
+	if cleanup != nil {
+		err = errors.Join(err, cleanup())
 	}
 	if err == nil && code != 0 {
 		err = fmt.Errorf("exit status %d", code)

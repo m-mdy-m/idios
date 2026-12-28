@@ -11,9 +11,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"idios/internal/mimi/nodecode"
 )
@@ -115,7 +117,9 @@ func TestSandboxedProgramCannotEscape(t *testing.T) {
 	defer cancel()
 	process, err := Launcher{BridgePath: bridge}.Launch(ctx, nodecode.LaunchSpec{
 		BinaryPath: program, WorkingDirectory: home, DistributionRoot: distribution, PrivateHome: home,
+		StorePath:  filepath.Join(home, "store"),
 		Filesystem: []nodecode.PathAccess{{Path: distribution, ReadOnly: true}, {Path: home, ReadWrite: true}},
+		NoHostHome: true, NoHostCredentials: true, NoUnapprovedMounts: true,
 		Environment: map[string]string{
 			"IDIOS_PROBE": "parent", "PROBE_SECRET": secret, "PROBE_HOST": forbidden.Listener.Addr().String(),
 			"PROBE_ALLOWED": allowed.URL, "TEMP": home, "TMP": home,
@@ -143,6 +147,8 @@ func TestSandboxedProgramCannotEscape(t *testing.T) {
 	if err := process.Wait(); err != nil {
 		t.Fatalf("probe: %v", err)
 	}
+	assertNoAppContainerACL(t, distribution)
+	assertNoAppContainerACL(t, home)
 	for _, prefix := range []string{"", "child."} {
 		for name, want := range map[string]string{
 			"read-secret": "denied", "list-outside": "denied", "write-outside": "denied", "write-distribution": "denied",
@@ -169,5 +175,169 @@ func copyFile(t *testing.T, from, to string) {
 	defer target.Close()
 	if _, err := io.Copy(target, source); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLauncherRejectsUnsafeSpecificationsBeforeChangingACLs(t *testing.T) {
+	base := t.TempDir()
+	distribution := filepath.Join(base, "distribution")
+	home := filepath.Join(base, "private-home")
+	outside := filepath.Join(base, "outside")
+	for _, directory := range []string{distribution, home, outside} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bridge := filepath.Join(distribution, "mimi-bridge.exe")
+	binary := filepath.Join(distribution, "nodecode.exe")
+	for _, file := range []string{bridge, binary} {
+		if err := os.WriteFile(file, []byte("test executable placeholder"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	baseSpec := nodecode.LaunchSpec{
+		BinaryPath: binary, WorkingDirectory: home, DistributionRoot: distribution, PrivateHome: home,
+		StorePath: filepath.Join(home, "store"),
+		Filesystem: []nodecode.PathAccess{
+			{Path: distribution, ReadOnly: true},
+			{Path: home, ReadWrite: true},
+		},
+		AllowedNetworkDestinations: []string{"http://127.0.0.1:43170"},
+		NetworkPolicy:              "loopback-brokers-only",
+		NoHostHome:                 true, NoHostCredentials: true, NoUnapprovedMounts: true,
+	}
+
+	t.Run("extra filesystem grant", func(t *testing.T) {
+		spec := baseSpec
+		spec.Filesystem = append(append([]nodecode.PathAccess{}, baseSpec.Filesystem...), nodecode.PathAccess{Path: outside, ReadOnly: true})
+		if _, err := (Launcher{BridgePath: bridge}).Launch(context.Background(), spec); err == nil {
+			t.Fatal("launcher accepted an extra host filesystem grant")
+		}
+	})
+	t.Run("external network destination", func(t *testing.T) {
+		spec := baseSpec
+		spec.AllowedNetworkDestinations = []string{"http://8.8.8.8:443"}
+		if _, err := (Launcher{BridgePath: bridge}).Launch(context.Background(), spec); err == nil {
+			t.Fatal("launcher accepted an external network destination")
+		}
+	})
+
+	t.Run("store symlink escape", func(t *testing.T) {
+		externalStore := filepath.Join(outside, "nodecode-store.db")
+		if err := os.WriteFile(externalStore, []byte("outside"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(home, "store-link")
+		if err := os.Symlink(externalStore, link); err != nil {
+			t.Skipf("symlink creation is unavailable on this Windows runner: %v", err)
+		}
+		defer os.Remove(link)
+		spec := baseSpec
+		spec.StorePath = link
+		if _, err := (Launcher{BridgePath: bridge}).Launch(context.Background(), spec); err == nil {
+			t.Fatal("launcher accepted a Nodecode store symlink outside the private home")
+		}
+	})
+
+	t.Run("dangling store symlink", func(t *testing.T) {
+		link := filepath.Join(home, "broken-store-link")
+		if err := os.Symlink(filepath.Join(outside, "missing-store.db"), link); err != nil {
+			t.Skipf("symlink creation is unavailable on this Windows runner: %v", err)
+		}
+		defer os.Remove(link)
+		spec := baseSpec
+		spec.StorePath = link
+		if _, err := (Launcher{BridgePath: bridge}).Launch(context.Background(), spec); err == nil {
+			t.Fatal("launcher accepted a dangling Nodecode store symlink")
+		}
+	})
+}
+
+func assertNoAppContainerACL(t *testing.T, path string) {
+	t.Helper()
+	icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
+	output, err := exec.Command(icacls, path, "/T", "/Q").CombinedOutput()
+	if err != nil {
+		t.Fatalf("inspect ACLs under %s: %v: %s", path, err, output)
+	}
+	if regexp.MustCompile(`S-1-15-2(?:-[0-9]+)+`).Match(output) {
+		t.Errorf("temporary AppContainer ACE remains under %s:\n%s", path, output)
+	}
+}
+
+func TestStaleSandboxLeaseRecoversAbandonedACLs(t *testing.T) {
+	distribution, home, leaseDir := t.TempDir(), t.TempDir(), t.TempDir()
+	sid, profile, err := containerSID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer freeSid.Call(uintptr(unsafe.Pointer(sid)))
+	sidText, err := sid.String()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := createSandboxLeaseAt(leaseDir, profile, sidText, []string{distribution, home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.release()
+
+	icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
+	for _, path := range []string{distribution, home} {
+		if output, err := exec.Command(icacls, path, "/grant", "*"+sidText+":(OI)(CI)(RX)", "/T", "/L", "/Q").CombinedOutput(); err != nil {
+			lease.release()
+			t.Fatalf("grant test AppContainer ACL on %s: %v: %s", path, err, output)
+		}
+	}
+
+	// A live lease must never be reclaimed by another launch.
+	if err := sweepStaleSandboxLeasesAt(leaseDir); err != nil {
+		t.Fatalf("sweep while the launch is active: %v", err)
+	}
+	if _, err := os.Stat(lease.recordPath); err != nil {
+		t.Fatalf("active lease record was removed: %v", err)
+	}
+
+	// Releasing the process-owned lock simulates an unexpected host exit.
+	lease.release()
+	if err := sweepStaleSandboxLeasesAt(leaseDir); err != nil {
+		t.Fatalf("recover abandoned lease: %v", err)
+	}
+	assertNoAppContainerACL(t, distribution)
+	assertNoAppContainerACL(t, home)
+	if _, err := os.Stat(lease.recordPath); !os.IsNotExist(err) {
+		t.Fatalf("stale lease record still exists (stat error: %v)", err)
+	}
+}
+
+func TestValidateGrantTreeRejectsHardLinks(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	target := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(target, []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "hardlink.txt")
+	if err := os.Link(target, link); err != nil {
+		t.Skipf("hard links are unavailable on this Windows runner: %v", err)
+	}
+	if err := validateGrantTree(root); err == nil {
+		t.Fatal("grant tree accepted a hard link to a file outside the tree")
+	}
+}
+
+func TestValidateGrantTreeRejectsJunctions(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	junction := filepath.Join(root, "redirect")
+	quotePowerShell := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
+	script := "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path " + quotePowerShell(junction) + " -Target " + quotePowerShell(outside) + " | Out-Null"
+	output, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
+	if err != nil {
+		t.Skipf("directory junction creation is unavailable on this Windows runner: %v: %s", err, output)
+	}
+	if err := validateGrantTree(root); err == nil {
+		t.Fatal("grant tree accepted a junction to a directory outside the tree")
 	}
 }
