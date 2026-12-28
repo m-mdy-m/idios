@@ -816,6 +816,7 @@ export function GlobalMimi() {
     const folderSelectionRevision = folder.sessionRevision;
     const existingConversation = conversations.find((item) => item.id === targetConversationID);
     const baseMessages = conversationMessagesRef.current.get(targetConversationID) ?? messages;
+    conversationMessagesRef.current.set(targetConversationID, baseMessages);
     const userMessage = createMessage('user', prompt);
     const historyMessages = [...baseMessages, userMessage].slice(-MAX_MESSAGES);
     const assistantMessage = createMessage('assistant', '');
@@ -846,7 +847,9 @@ export function GlobalMimi() {
     const publishRunMessages = (nextMessages: MimiMessage[]) => {
       const currentMessages = conversationMessagesRef.current.get(targetConversationID) ?? [];
       const runMessageIDs = new Set([userMessage.id, assistantMessage.id]);
-      const nextRunMessages = new Map(nextMessages.filter((message) => runMessageIDs.has(message.id)).map((message) => [message.id, message]));
+      const nextRunMessages = new Map<string, MimiMessage>(
+        nextMessages.filter((message) => runMessageIDs.has(message.id)).map((message): [string, MimiMessage] => [message.id, message]),
+      );
       const removedRunMessageIDs = [...runMessageIDs].filter((id) => !nextRunMessages.has(id));
       const merged = currentMessages
         .filter((message) => !removedRunMessageIDs.includes(message.id))
