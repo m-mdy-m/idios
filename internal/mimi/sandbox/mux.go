@@ -72,8 +72,7 @@ func (m *mux) add(id uint32, conn net.Conn) bool {
 		m.mu.Unlock()
 		return false
 	}
-	stream := &muxStream{conn: conn, writes: reservation.writes, done: make(chan struct{})}
-	reservation.once.Do(func() { close(reservation.done) })
+	stream := &muxStream{conn: conn, writes: make(chan []byte, maxQueuedWritesPerStream), done: make(chan struct{})}
 	m.streams[id] = stream
 	m.mu.Unlock()
 	go m.writePump(id, stream)
@@ -99,7 +98,7 @@ func (m *mux) addReserved(id uint32, reservation *muxPending, conn net.Conn) boo
 		return false
 	}
 	delete(m.pending, id)
-	stream := &muxStream{conn: conn, writes: make(chan []byte, maxQueuedWritesPerStream), done: make(chan struct{})}
+	stream := &muxStream{conn: conn, writes: reservation.writes, done: make(chan struct{})}
 	m.streams[id] = stream
 	m.mu.Unlock()
 	go m.writePump(id, stream)
