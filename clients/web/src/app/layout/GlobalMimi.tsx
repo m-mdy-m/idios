@@ -824,8 +824,8 @@ export function GlobalMimi() {
     let runMessages: MimiMessage[] = [...historyMessages, assistantMessage].slice(-MAX_MESSAGES);
 
     const initialRunKey = folderRoot
-      ? (folder.sessionID ? `folder:\${folder.sessionID}` : `folder:new:\${targetConversationID}`)
-      : `chat:\${targetConversationID}`;
+      ? (folder.sessionID ? `folder:${folder.sessionID}` : `folder:new:${targetConversationID}`)
+      : `chat:${targetConversationID}`;
     if (runAbortControllersRef.current.has(initialRunKey)) return;
     let runKey = initialRunKey;
     const controller = new AbortController();
@@ -905,7 +905,7 @@ export function GlobalMimi() {
       }, (streamEvent) => {
         if (streamEvent.type === 'start') {
           folder.sessionStarted(streamEvent.session_id, folderSelectionRevision);
-          const nextRunKey = `folder:\${streamEvent.session_id}`;
+          const nextRunKey = `folder:${streamEvent.session_id}`;
           if (nextRunKey !== runKey) {
             setRunningKeys((current) => current.map((key) => key === runKey ? nextRunKey : key));
             const activeController = runAbortControllersRef.current.get(runKey);
