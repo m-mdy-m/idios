@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"time"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestBridgeCarriesConcurrentRequestsToTheirTargets(t *testing.T) {
