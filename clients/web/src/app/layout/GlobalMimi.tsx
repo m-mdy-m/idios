@@ -1003,8 +1003,9 @@ export function GlobalMimi() {
         if (folderRoot) void folder.refresh(); // the grant may have changed
       }
       if (!streamedContent) {
-        publishRunMessages(runMessages.filter((message) => message.id !== assistantMessage.id
-          && (wasCancelled || message.id !== userMessage.id)));
+        // Keep the user's prompt in its conversation even when this run fails
+        // in the background; the retry action may be shown in another chat.
+        publishRunMessages(runMessages.filter((message) => message.id !== assistantMessage.id));
       }
     } finally {
       for (const approvalID of approvalIDs) folder.clearApproval(approvalID);
