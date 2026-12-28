@@ -264,3 +264,33 @@ func assertNoAppContainerACL(t *testing.T, path string) {
 		t.Errorf("temporary AppContainer ACE remains under %s:\n%s", path, output)
 	}
 }
+
+func TestValidateGrantTreeRejectsHardLinks(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	target := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(target, []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "hardlink.txt")
+	if err := os.Link(target, link); err != nil {
+		t.Skipf("hard links are unavailable on this Windows runner: %v", err)
+	}
+	if err := validateGrantTree(root); err == nil {
+		t.Fatal("grant tree accepted a hard link to a file outside the tree")
+	}
+}
+
+func TestValidateGrantTreeRejectsJunctions(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	junction := filepath.Join(root, "redirect")
+	command := `mklink /J "` + junction + `" "` + outside + `"`
+	output, err := exec.Command("cmd.exe", "/c", command).CombinedOutput()
+	if err != nil {
+		t.Skipf("directory junction creation is unavailable on this Windows runner: %v: %s", err, output)
+	}
+	if err := validateGrantTree(root); err == nil {
+		t.Fatal("grant tree accepted a junction to a directory outside the tree")
+	}
+}
