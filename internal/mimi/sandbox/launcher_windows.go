@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -183,6 +184,12 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 	if !seenDistribution || !seenHome {
 		return nil, errors.New("sandbox filesystem grants are incomplete")
 	}
+	if err := validateGrantTree(root); err != nil {
+		return nil, fmt.Errorf("validate Nodecode distribution tree: %w", err)
+	}
+	if err := validateGrantTree(home); err != nil {
+		return nil, fmt.Errorf("validate private Nodecode home tree: %w", err)
+	}
 
 	for name, value := range spec.Environment {
 		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "=\x00") || strings.ContainsRune(value, 0) {
@@ -235,7 +242,7 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 			var output []byte
 			var removeErr error
 			for attempt := 0; attempt < 2; attempt++ {
-				output, removeErr = exec.Command(icacls, grantedPaths[index], "/remove:g", "*"+sidText, "/T", "/Q").CombinedOutput()
+				output, removeErr = exec.Command(icacls, grantedPaths[index], "/remove:g", "*"+sidText, "/T", "/L", "/Q").CombinedOutput()
 				if removeErr == nil {
 					break
 				}
@@ -273,7 +280,7 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 		// Record before invoking icacls: /T may have applied the ACE to some
 		// descendants before returning an error.
 		grantedPaths = append(grantedPaths, access.Path)
-		if output, err := exec.CommandContext(ctx, icacls, access.Path, "/grant", "*"+sidText+":"+rights, "/T", "/Q").CombinedOutput(); err != nil {
+		if output, err := exec.CommandContext(ctx, icacls, access.Path, "/grant", "*"+sidText+":"+rights, "/T", "/L", "/Q").CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("grant the sandbox access to %s: %w: %s", access.Path, err, output)
 		}
 	}
@@ -293,6 +300,57 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 	windowsSandboxProcess.cleanup = cleanup
 	ownershipTransferred = true
 	return process, nil
+}
+
+const maxGrantTreeEntries = 100000
+
+// validateGrantTree prevents a recursive ACL grant from crossing a directory
+// reparse point or from granting access to the target of an in-tree hard link.
+func validateGrantTree(root string) error {
+	entries := 0
+	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		entries++
+		if entries > maxGrantTreeEntries {
+			return fmt.Errorf("grant tree exceeds %d entries", maxGrantTreeEntries)
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		attributes, ok := info.Sys().(*syscall.Win32FileAttributeData)
+		if !ok {
+			return fmt.Errorf("cannot inspect Windows file attributes for %s", path)
+		}
+		if attributes.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+			return fmt.Errorf("reparse point is not allowed in an ACL grant tree: %s", path)
+		}
+		if info.IsDir() {
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("non-regular file is not allowed in an ACL grant tree: %s", path)
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		var details syscall.ByHandleFileInformation
+		infoErr := syscall.GetFileInformationByHandle(syscall.Handle(file.Fd()), &details)
+		closeErr := file.Close()
+		if infoErr != nil {
+			return fmt.Errorf("inspect hard-link count for %s: %w", path, infoErr)
+		}
+		if closeErr != nil {
+			return fmt.Errorf("close file inspected for ACL grant: %w", closeErr)
+		}
+		if details.NumberOfLinks != 1 {
+			return fmt.Errorf("hard-linked file is not allowed in an ACL grant tree: %s has %d links", path, details.NumberOfLinks)
+		}
+		return nil
+	})
 }
 
 func resolveDirectory(path string) (string, error) {
