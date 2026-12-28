@@ -1385,7 +1385,12 @@ export function GlobalMimi() {
               <button type="button" onClick={() => {
                 if (folderTask) {
                   if (!folder.active) folder.toggle();
-                  folder.setSessionID(runKey.slice('folder:'.length));
+                  if (runKey.startsWith('folder:new:')) {
+                    folder.newSession();
+                    void switchConversation(task.conversationID);
+                  } else {
+                    folder.setSessionID(runKey.slice('folder:'.length));
+                  }
                 } else {
                   void switchConversation(task.conversationID);
                 }
