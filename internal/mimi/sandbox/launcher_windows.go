@@ -351,10 +351,8 @@ func containerSID() (*syscall.SID, string, error) {
 			return nil, "", fmt.Errorf("create the AppContainer profile: HRESULT 0x%08x", uint32(result))
 		}
 		if sid == nil {
-			if result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name))); result != 0 {
-				return nil, "", fmt.Errorf("AppContainer creation returned no SID and profile cleanup failed: HRESULT 0x%08x", uint32(result))
-			}
-			return nil, "", errors.New("create the AppContainer profile: Windows returned no SID")
+			cleanupErr := deleteAppContainerProfileByName(profileName)
+			return nil, "", errors.Join(errors.New("create the AppContainer profile: Windows returned no SID"), cleanupErr)
 		}
 		return sid, profileName, nil
 	}
