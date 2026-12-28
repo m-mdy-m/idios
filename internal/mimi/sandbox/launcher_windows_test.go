@@ -115,7 +115,9 @@ func TestSandboxedProgramCannotEscape(t *testing.T) {
 	defer cancel()
 	process, err := Launcher{BridgePath: bridge}.Launch(ctx, nodecode.LaunchSpec{
 		BinaryPath: program, WorkingDirectory: home, DistributionRoot: distribution, PrivateHome: home,
+		StorePath: filepath.Join(home, "store"),
 		Filesystem: []nodecode.PathAccess{{Path: distribution, ReadOnly: true}, {Path: home, ReadWrite: true}},
+		NoHostHome: true, NoHostCredentials: true, NoUnapprovedMounts: true,
 		Environment: map[string]string{
 			"IDIOS_PROBE": "parent", "PROBE_SECRET": secret, "PROBE_HOST": forbidden.Listener.Addr().String(),
 			"PROBE_ALLOWED": allowed.URL, "TEMP": home, "TMP": home,
