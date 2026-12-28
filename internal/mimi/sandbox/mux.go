@@ -42,10 +42,11 @@ type mux struct {
 	writeMu sync.Mutex
 	mu      sync.Mutex
 	streams map[uint32]*muxStream
+	pending map[uint32]struct{}
 	next    uint32
 }
 
-func newMux(out io.Writer) *mux { return &mux{out: out, streams: map[uint32]*muxStream{}} }
+func newMux(out io.Writer) *mux { return &mux{out: out, streams: map[uint32]*muxStream{}, pending: map[uint32]struct{}{}} }
 
 func (m *mux) send(id uint32, kind byte, payload []byte) error {
 	frame := make([]byte, headerBytes+len(payload))
@@ -61,14 +62,50 @@ func (m *mux) send(id uint32, kind byte, payload []byte) error {
 
 func (m *mux) add(id uint32, conn net.Conn) bool {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, taken := m.streams[id]; taken || len(m.streams) >= maxStreams {
+	if _, taken := m.streams[id]; taken || len(m.streams)+len(m.pending) >= maxStreams {
+		m.mu.Unlock()
 		return false
 	}
 	stream := &muxStream{conn: conn, writes: make(chan []byte, maxQueuedWritesPerStream), done: make(chan struct{})}
 	m.streams[id] = stream
+	m.mu.Unlock()
 	go m.writePump(id, stream)
 	return true
+}
+
+// reserveOpen bounds concurrent dials before any network operation starts.
+func (m *mux) reserveOpen(id uint32) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, taken := m.streams[id]; taken {
+		return false
+	}
+	if _, taken := m.pending[id]; taken || len(m.streams)+len(m.pending) >= maxStreams {
+		return false
+	}
+	m.pending[id] = struct{}{}
+	return true
+}
+
+func (m *mux) addReserved(id uint32, conn net.Conn) bool {
+	m.mu.Lock()
+	if _, reserved := m.pending[id]; !reserved {
+		m.mu.Unlock()
+		return false
+	}
+	delete(m.pending, id)
+	stream := &muxStream{conn: conn, writes: make(chan []byte, maxQueuedWritesPerStream), done: make(chan struct{})}
+	m.streams[id] = stream
+	m.mu.Unlock()
+	go m.writePump(id, stream)
+	return true
+}
+
+func (m *mux) failReserved(id uint32) {
+	m.mu.Lock()
+	delete(m.pending, id)
+	m.mu.Unlock()
+	_ = m.send(id, frameClose, nil)
 }
 
 func (m *mux) getStream(id uint32) *muxStream {
@@ -118,6 +155,7 @@ func (m *mux) closeAll() {
 		streams = append(streams, stream)
 		delete(m.streams, id)
 	}
+	clear(m.pending)
 	m.mu.Unlock()
 	for _, stream := range streams {
 		stream.once.Do(func() { close(stream.done) })
@@ -237,17 +275,25 @@ func ServeHost(in io.Reader, out io.Writer, targets []string) error {
 	}
 	m := newMux(out)
 	return m.read(in, func(id uint32, target int) {
-		if target >= 0 && target < len(normalized) {
-			// The target was validated as loopback before the bridge started.
-			if conn, err := net.DialTimeout("tcp", normalized[target], maxDialWait); err == nil {
-				if m.add(id, conn) {
-					go m.pump(id, conn)
-					return
-				}
-				_ = conn.Close()
-			}
+		if target < 0 || target >= len(normalized) || !m.reserveOpen(id) {
+			_ = m.send(id, frameClose, nil)
+			return
 		}
-		_ = m.send(id, frameClose, nil)
+		// Dialing must not run in the shared frame-reader goroutine. It is
+		// bounded both by the active-stream reservation and by a short timeout.
+		go func() {
+			conn, err := net.DialTimeout("tcp", normalized[target], maxDialWait)
+			if err != nil {
+				m.failReserved(id)
+				return
+			}
+			if !m.addReserved(id, conn) {
+				_ = conn.Close()
+				m.failReserved(id)
+				return
+			}
+			go m.pump(id, conn)
+		}()
 	})
 }
 
