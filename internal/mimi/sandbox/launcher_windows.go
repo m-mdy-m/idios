@@ -173,6 +173,15 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 		return nil, errors.New("sandbox filesystem grants are incomplete")
 	}
 
+	for name, value := range spec.Environment {
+		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "=\\x00") || strings.ContainsRune(value, 0) {
+			return nil, fmt.Errorf("invalid sandbox environment entry %q", name)
+		}
+		switch strings.ToUpper(name) {
+		case "SYSTEMROOT", "PATH", "USERPROFILE", "APPDATA", "LOCALAPPDATA":
+			return nil, fmt.Errorf("sandbox environment cannot override reserved variable %q", name)
+		}
+	}
 	if len(spec.AllowedNetworkDestinations) > 256 {
 		return nil, errors.New("sandbox supports at most 256 loopback destinations")
 	}
