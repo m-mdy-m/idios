@@ -70,8 +70,19 @@ jobs:
           Expand-Archive sqlite.zip sqlite
           # The first name cl-sqlite asks for; the dumped image reopens it.
           Copy-Item sqlite\sqlite3.dll "$core\libsqlite3.dll"
+          # The runner images do not keep OpenSSL 3 in one fixed place.
           $git = Split-Path -Parent (Split-Path -Parent (Get-Command git.exe).Source)
-          Copy-Item "$git\mingw64\bin\libssl-3-x64.dll", "$git\mingw64\bin\libcrypto-3-x64.dll" $core
+          $ssl = "$git\mingw64\bin", "$git\usr\bin", "$env:ProgramFiles\OpenSSL\bin",
+            "$env:ProgramFiles\OpenSSL-Win64\bin", 'C:\msys64\mingw64\bin' |
+            Where-Object { (Test-Path "$_\libssl-3-x64.dll") -and (Test-Path "$_\libcrypto-3-x64.dll") } |
+            Select-Object -First 1
+          if (-not $ssl) {
+            & C:\msys64\usr\bin\pacman.exe -Sy --noconfirm mingw-w64-x86_64-openssl
+            if ($LASTEXITCODE -ne 0) { throw 'no OpenSSL 3 DLLs' }
+            $ssl = 'C:\msys64\mingw64\bin'
+          }
+          Write-Host "OpenSSL from $ssl"
+          Copy-Item "$ssl\libssl-3-x64.dll", "$ssl\libcrypto-3-x64.dll" $core
           curl.exe -fsSL -o quicklisp.lisp https://beta.quicklisp.org/quicklisp.lisp
           & $sbcl.FullName --non-interactive --load quicklisp.lisp --eval '(quicklisp-quickstart:install)'
           if ($LASTEXITCODE -ne 0) { throw 'quicklisp install failed' }
