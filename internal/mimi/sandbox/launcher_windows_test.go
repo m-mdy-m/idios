@@ -221,6 +221,36 @@ func TestLauncherRejectsUnsafeSpecificationsBeforeChangingACLs(t *testing.T) {
 			t.Fatal("launcher accepted an external network destination")
 		}
 	})
+
+	t.Run("store symlink escape", func(t *testing.T) {
+		externalStore := filepath.Join(outside, "nodecode-store.db")
+		if err := os.WriteFile(externalStore, []byte("outside"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(home, "store-link")
+		if err := os.Symlink(externalStore, link); err != nil {
+			t.Skipf("symlink creation is unavailable on this Windows runner: %v", err)
+		}
+		defer os.Remove(link)
+		spec := baseSpec
+		spec.StorePath = link
+		if _, err := (Launcher{BridgePath: bridge}).Launch(context.Background(), spec); err == nil {
+			t.Fatal("launcher accepted a Nodecode store symlink outside the private home")
+		}
+	})
+
+	t.Run("dangling store symlink", func(t *testing.T) {
+		link := filepath.Join(home, "broken-store-link")
+		if err := os.Symlink(filepath.Join(outside, "missing-store.db"), link); err != nil {
+			t.Skipf("symlink creation is unavailable on this Windows runner: %v", err)
+		}
+		defer os.Remove(link)
+		spec := baseSpec
+		spec.StorePath = link
+		if _, err := (Launcher{BridgePath: bridge}).Launch(context.Background(), spec); err == nil {
+			t.Fatal("launcher accepted a dangling Nodecode store symlink")
+		}
+	})
 }
 
 func assertNoAppContainerACL(t *testing.T, path string) {
