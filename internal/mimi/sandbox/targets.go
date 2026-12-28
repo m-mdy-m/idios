@@ -33,7 +33,7 @@ func loopbackAddress(host, port string) (string, error) {
 func normalizeLoopbackOrigin(value string) (string, error) {
 	parsed, err := url.Parse(strings.TrimSpace(value))
 	if err != nil || parsed == nil || parsed.Host == "" || parsed.User != nil ||
-		parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Opaque != "" {
+		parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawFragment != "" || parsed.Opaque != "" {
 		return "", errors.New("must be an HTTP loopback origin without credentials, query, or fragment")
 	}
 	if parsed.Scheme != "http" || parsed.Path != "" && parsed.Path != "/" {
