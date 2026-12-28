@@ -209,7 +209,9 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 	}
 	sidText, err := sid.String()
 	if err != nil {
-		_, _, _ = deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(mustUTF16(profileName))))
+		if name, nameErr := syscall.UTF16PtrFromString(profileName); nameErr == nil {
+			_, _, _ = deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name)))
+		}
 		return nil, err
 	}
 
@@ -510,7 +512,6 @@ func (p *windowsProcess) Wait() error {
 	var code uint32
 	err := syscall.GetExitCodeProcess(process, &code)
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	var cleanup func() error
 	if p.process != 0 {
 		_ = syscall.CloseHandle(p.job) // kill on close; all descendants are now gone.
