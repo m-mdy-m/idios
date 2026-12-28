@@ -4,6 +4,7 @@
 package sandbox
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -20,7 +21,7 @@ const (
 	headerBytes = 9
 	chunkBytes  = 32 << 10
 	// maxStreams bounds what a hostile runtime can make the host open.
-	maxStreams               = 16
+	maxStreams = 16
 	// Each stream may buffer at most 8 frames while its destination is slow.
 	maxQueuedWritesPerStream = 8
 	maxDialWait              = 2 * time.Second
@@ -52,7 +53,9 @@ type mux struct {
 	next    uint32
 }
 
-func newMux(out io.Writer) *mux { return &mux{out: out, streams: map[uint32]*muxStream{}, pending: map[uint32]*muxPending{}} }
+func newMux(out io.Writer) *mux {
+	return &mux{out: out, streams: map[uint32]*muxStream{}, pending: map[uint32]*muxPending{}}
+}
 
 func (m *mux) send(id uint32, kind byte, payload []byte) error {
 	frame := make([]byte, headerBytes+len(payload))
@@ -312,14 +315,27 @@ func (m *mux) read(in io.Reader, open func(id uint32, target int)) error {
 // ServeHost is the trusted end. It reads what the sandbox sends on in and dials
 // only the addresses in targets; the sandbox chooses an index, never an address.
 func ServeHost(in io.Reader, out io.Writer, targets []string) error {
-	return serveHostWithDial(in, out, targets, func(address string) (net.Conn, error) {
-		return net.DialTimeout("tcp", address, maxDialWait)
+	return serveHostWithDialContext(in, out, targets, func(ctx context.Context, address string) (net.Conn, error) {
+		dialer := net.Dialer{Timeout: maxDialWait}
+		return dialer.DialContext(ctx, "tcp", address)
 	})
 }
 
 // serveHostWithDial keeps the shared reader independent from potentially slow
 // broker connection attempts. The dialer is injectable for deterministic tests.
 func serveHostWithDial(in io.Reader, out io.Writer, targets []string, dial func(string) (net.Conn, error)) error {
+	if dial == nil {
+		return errors.New("sandbox bridge dialer is required")
+	}
+	return serveHostWithDialContext(in, out, targets, func(_ context.Context, address string) (net.Conn, error) {
+		return dial(address)
+	})
+}
+
+// serveHostWithDialContext cancels in-flight broker dials as soon as the bridge
+// reader exits, so malformed or closed pipes do not hold shutdown for the
+// remaining dial timeout.
+func serveHostWithDialContext(in io.Reader, out io.Writer, targets []string, dial func(context.Context, string) (net.Conn, error)) error {
 	if len(targets) > 256 {
 		return errors.New("sandbox bridge supports at most 256 target addresses")
 	}
@@ -337,6 +353,8 @@ func serveHostWithDial(in io.Reader, out io.Writer, targets []string, dial func(
 			return errors.New("sandbox bridge target must be a numeric loopback address")
 		}
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	m := newMux(out)
 	var dials sync.WaitGroup
 	err := m.read(in, func(id uint32, target int) {
@@ -352,7 +370,7 @@ func serveHostWithDial(in io.Reader, out io.Writer, targets []string, dial func(
 		dials.Add(1)
 		go func() {
 			defer dials.Done()
-			conn, err := dial(normalized[target])
+			conn, err := dial(ctx, normalized[target])
 			if err != nil {
 				m.failReserved(id, reservation)
 				return
@@ -365,10 +383,10 @@ func serveHostWithDial(in io.Reader, out io.Writer, targets []string, dial func(
 			go m.pump(id, conn)
 		}()
 	})
+	cancel()
 	dials.Wait()
 	return err
 }
-
 // ServeSandbox is the end inside the sandbox: connections accepted by
 // listeners[i] come out of the host connected to targets[i].
 func ServeSandbox(in io.Reader, out io.Writer, listeners []net.Listener) error {
