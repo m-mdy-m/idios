@@ -409,6 +409,7 @@ export function GlobalMimi() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const runAbortControllersRef = useRef(new Map<string, AbortController>());
   const activeConversationIDRef = useRef(conversationID);
+  const conversationMessagesRef = useRef(new Map<string, MimiMessage[]>());
   const launcherRef = useRef<HTMLButtonElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const memoryToggleRef = useRef<HTMLButtonElement>(null);
@@ -494,6 +495,14 @@ export function GlobalMimi() {
       if (!active) return;
       if (historyResult.status === 'fulfilled') {
         setConversations(historyResult.value);
+        for (const item of historyResult.value) {
+          conversationMessagesRef.current.set(item.id, item.messages.slice(-MAX_MESSAGES).map((message) => ({
+            id: message.id,
+            role: message.role,
+            content: message.content.slice(0, MAX_MESSAGE_LENGTH),
+            created_at: message.created_at,
+          })));
+        }
         const saved = historyResult.value.find((item) => item.id === conversationID)
           // Never replace a thread that only this browser holds with another one.
           ?? (messages.length ? undefined : historyResult.value.find((item) => item.id === LEGACY_MIMI_CONVERSATION_ID));
@@ -806,8 +815,9 @@ export function GlobalMimi() {
     const targetConversationCreatedAt = conversationCreatedAt;
     const folderSelectionRevision = folder.sessionRevision;
     const existingConversation = conversations.find((item) => item.id === targetConversationID);
+    const baseMessages = conversationMessagesRef.current.get(targetConversationID) ?? messages;
     const userMessage = createMessage('user', prompt);
-    const historyMessages = [...messages, userMessage].slice(-MAX_MESSAGES);
+    const historyMessages = [...baseMessages, userMessage].slice(-MAX_MESSAGES);
     const assistantMessage = createMessage('assistant', '');
     if (folderRoot) assistantMessage.id = FOLDER_ANSWER_PREFIX + assistantMessage.id;
     let runMessages: MimiMessage[] = [...historyMessages, assistantMessage].slice(-MAX_MESSAGES);
@@ -834,7 +844,22 @@ export function GlobalMimi() {
       updated_at: new Date().toISOString(),
     };
     const publishRunMessages = (nextMessages: MimiMessage[]) => {
-      runMessages = nextMessages.slice(-MAX_MESSAGES);
+      const currentMessages = conversationMessagesRef.current.get(targetConversationID) ?? [];
+      const runMessageIDs = new Set([userMessage.id, assistantMessage.id]);
+      const nextRunMessages = new Map(nextMessages.filter((message) => runMessageIDs.has(message.id)).map((message) => [message.id, message]));
+      const removedRunMessageIDs = [...runMessageIDs].filter((id) => !nextRunMessages.has(id));
+      const merged = currentMessages
+        .filter((message) => !removedRunMessageIDs.includes(message.id))
+        .map((message) => nextRunMessages.get(message.id) ?? message);
+      const present = new Set(merged.map((message) => message.id));
+      for (const message of nextMessages) {
+        if (runMessageIDs.has(message.id) && !present.has(message.id)) {
+          merged.push(message);
+          present.add(message.id);
+        }
+      }
+      runMessages = merged.sort((left, right) => left.created_at.localeCompare(right.created_at)).slice(-MAX_MESSAGES);
+      conversationMessagesRef.current.set(targetConversationID, runMessages);
       runConversation = { ...runConversation, messages: runMessages, updated_at: new Date().toISOString() };
       setConversations((current) => [
         runConversation,
@@ -1053,12 +1078,14 @@ export function GlobalMimi() {
     setRenameOpen(false);
     activeConversationIDRef.current = selected.id;
     setConversationID(selected.id);
-    setMessages(selected.messages.slice(-MAX_MESSAGES).map((message) => ({
+    const selectedMessages = conversationMessagesRef.current.get(selected.id) ?? selected.messages.slice(-MAX_MESSAGES).map((message) => ({
       id: message.id,
       role: message.role,
       content: message.content.slice(0, MAX_MESSAGE_LENGTH),
       created_at: message.created_at,
-    })));
+    }));
+    conversationMessagesRef.current.set(selected.id, selectedMessages);
+    setMessages(selectedMessages);
     setConversationCreatedAt(selected.created_at);
     setPersistenceNotice('');
   }
@@ -1091,6 +1118,7 @@ export function GlobalMimi() {
     setRenameOpen(false);
     const nextID = createMimiConversationID();
     activeConversationIDRef.current = nextID;
+    conversationMessagesRef.current.set(nextID, []);
     setConversationID(nextID);
     setMessages([]);
     folder.newSession(); // folder sessions remain separate and are not deleted
@@ -1109,9 +1137,11 @@ export function GlobalMimi() {
     setConversationDirty(false);
     setRenameOpen(false);
     setMessages([]);
+    conversationMessagesRef.current.delete(deletedID);
     folder.newSession(); // the saved folder session stays until deleted
     const nextID = createMimiConversationID();
     activeConversationIDRef.current = nextID;
+    conversationMessagesRef.current.set(nextID, []);
     setConversationID(nextID);
     setConversationCreatedAt(new Date().toISOString());
     setPersistenceNotice('');
