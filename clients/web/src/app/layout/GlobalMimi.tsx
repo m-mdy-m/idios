@@ -44,14 +44,16 @@ const MAX_ATTACHED_CONTEXT_CHARACTERS = 32000;
 type AttachedContext = { id: string; label: string; content: string; attached_at: string };
 type MimiRunStatus = 'running' | 'saving' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 type MimiRunPhase = 'resolving_model' | 'connecting' | 'reading_workspace' | 'running_tool' | 'awaiting_approval' | 'generating' | 'saving' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+type MimiPersistedRunStatus = 'failed' | 'cancelled' | 'interrupted';
+type MimiRunOutcome = 'completed' | 'failed' | 'cancelled';
 const MIMI_RUN_STATUS_MARKER = ':mimi-run-';
 
-function mimiRunStatusFromMessageID(id: string): MimiRunStatus | null {
+function mimiRunStatusFromMessageID(id: string): MimiPersistedRunStatus | null {
   const match = /:mimi-run-(failed|cancelled|interrupted)$/.exec(id);
-  return match ? match[1] as MimiRunStatus : null;
+  return match ? match[1] as MimiPersistedRunStatus : null;
 }
 
-function mimiMessageIDWithRunStatus(id: string, status: MimiRunStatus): string {
+function mimiMessageIDWithRunStatus(id: string, status: MimiRunOutcome): string {
   return status === 'completed' ? id : id + MIMI_RUN_STATUS_MARKER + status;
 }
 
@@ -982,7 +984,7 @@ export function GlobalMimi() {
 
     let streamedContent = '';
     let streamedSummary = '';
-    let outcome: MimiRunStatus = 'completed';
+    let outcome: MimiRunOutcome = 'completed';
     const setPhase = (phase: MimiRunPhase, extra: Partial<MimiRunState> = {}) => {
       updateRun(runConversationID, taskID, (current) => ({ ...current, ...extra, phase }));
     };
