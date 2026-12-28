@@ -3,13 +3,14 @@ import { readFile } from 'node:fs/promises';
 
 const root = new URL('../src/', import.meta.url);
 const repositoryRoot = new URL('../../../', import.meta.url);
-const [app, shell, companion, context, api, styles, provider] = await Promise.all([
+const [app, shell, companion, context, api, styles, workspaceStyles, provider] = await Promise.all([
   readFile(new URL('app/App.tsx', root), 'utf8'),
   readFile(new URL('app/layout/AppShell.tsx', root), 'utf8'),
   readFile(new URL('app/layout/GlobalMimi.tsx', root), 'utf8'),
   readFile(new URL('app/layout/global-mimi-context.ts', root), 'utf8'),
   readFile(new URL('lib/api.ts', root), 'utf8'),
   readFile(new URL('app/layout/GlobalMimi.css', root), 'utf8'),
+  readFile(new URL('app/layout/GlobalMimi.workspace.css', root), 'utf8'),
   readFile(new URL('internal/ai/provider.go', repositoryRoot), 'utf8'),
 ]);
 
@@ -74,7 +75,7 @@ assert.ok(styles.includes('.global-mimi__progress-summary') && !styles.includes(
 assert.ok(provider.includes('summary = strings.Join(parts, " ")'), 'all explicitly typed summary fragments in a provider delta must be combined');
 assert.ok(!companion.includes('message.reasoning') && !companion.includes('streamedReasoning'), 'private reasoning must never be stored in Mimi chat history');
 assert.ok(api.includes("reasoning_summary"), 'the shared API must recognize only explicitly labelled progress summaries');
-assert.ok(companion.includes('publishRunMessages(runMessages.filter((message) => message.id !== assistantMessage.id))'), "failed background runs must retain the user's prompt in its original conversation");
+assert.ok(companion.includes('if (!streamedContent) publishRunMessages(runMessages)'), "failed and cancelled runs must retain the user's prompt and an explicit pending assistant turn");
 assert.ok(companion.includes('for (const controller of runAbortControllersRef.current.values()) controller.abort()') && companion.includes('[isShelfReaderRoute]'), 'all active conversation/session streams must stop when Mimi unmounts or the Shelf reader takes over');
 
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
@@ -162,3 +163,18 @@ console.log('PASS: Global Mimi accessibility contracts, persistent history and e
 
 assert.ok(companion.includes('messages.length ? undefined : historyResult.value.find'), 'Loading history must not replace a browser-only thread with another conversation');
 assert.ok(companion.includes('<MimiConversationList') && companion.includes('setRetryPrompt(prompt)'), 'The full-size workspace must list conversations and failed turns must be retryable');
+assert.ok(companion.includes("type MimiTaskStatus = 'running' | 'saving' | 'completed' | 'failed' | 'cancelled' | 'interrupted'"), 'Mimi must track explicit task lifecycle states instead of a generic generating flag');
+assert.ok(companion.includes('MimiTaskPhase') && companion.includes('mimiTaskPhaseLabel'), 'task activity must expose typed, user-safe phase labels');
+assert.ok(companion.includes('taskStates: Record<string, MimiTaskState>') && companion.includes('runKey'), 'task state must be keyed independently for each chat or Folder session');
+assert.ok(companion.includes('const targetFolderSessionID = folder.sessionID') && companion.includes('session_id: targetFolderSessionID'), 'Folder runs must stay bound to the session selected when the request was sent');
+assert.ok(companion.includes('const allowCloudForRun = folder.allowCloud') && companion.includes('const allowActionsForRun = folder.allowActions && !allowCloudForRun'), 'cloud consent and action permission must be captured per task');
+assert.ok(companion.includes('persistTaskMessageID') && companion.includes('readPersistedTaskMessageID'), 'unfinished, failed and cancelled turns must survive restart with an explicit recovery state');
+assert.ok(companion.includes("status === 'interrupted'") && companion.includes("status === 'cancelled'"), 'restart recovery must distinguish interrupted work from user cancellation');
+assert.ok(companion.includes('backgroundTasks.length > 0') && companion.includes('global-mimi__background-tasks'), 'tasks must remain discoverable after switching conversations or Folder sessions');
+assert.ok(companion.includes('This task continues when you switch to another conversation or Folder session.'), 'task status must explain that background work continues after navigation');
+assert.ok(companion.includes('disabled={hasConversationTask || !conversationReady'), 'a conversation with an active task cannot be deleted while its result is being persisted');
+assert.ok(companion.includes('deletedConversationIDsRef.current.add(deletedID)') && companion.includes('deletedConversationIDsRef.current.has(targetConversationID)'), 'a deleted conversation must not be resurrected by a late stream or save');
+assert.ok(companion.includes("Advanced generation · Global chat") && companion.includes('Provider and model defaults for new Global and Folder tasks.'), 'routine model routing must be separated from advanced generation tuning with accurate scope text');
+assert.ok(companion.includes('setExpanded(true); setOpen(true);') && companion.includes('aria-label="Open Mimi workspace"'), 'Mimi must open into the full workspace by default');
+assert.ok(workspaceStyles.includes('.global-mimi__background-tasks') && workspaceStyles.includes('.global-mimi__task-status'), 'background tasks and active task state must have dedicated readable UI');
+assert.ok(companion.includes('folderSessionIDRef') || companion.includes('sessionIDRef'), 'Folder selection must be backed by a ref for safe asynchronous session-list refreshes');
