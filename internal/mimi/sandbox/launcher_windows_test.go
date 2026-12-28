@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -115,7 +116,9 @@ func TestSandboxedProgramCannotEscape(t *testing.T) {
 	defer cancel()
 	process, err := Launcher{BridgePath: bridge}.Launch(ctx, nodecode.LaunchSpec{
 		BinaryPath: program, WorkingDirectory: home, DistributionRoot: distribution, PrivateHome: home,
+		StorePath: filepath.Join(home, "store"),
 		Filesystem: []nodecode.PathAccess{{Path: distribution, ReadOnly: true}, {Path: home, ReadWrite: true}},
+		NoHostHome: true, NoHostCredentials: true, NoUnapprovedMounts: true,
 		Environment: map[string]string{
 			"IDIOS_PROBE": "parent", "PROBE_SECRET": secret, "PROBE_HOST": forbidden.Listener.Addr().String(),
 			"PROBE_ALLOWED": allowed.URL, "TEMP": home, "TMP": home,
@@ -143,6 +146,8 @@ func TestSandboxedProgramCannotEscape(t *testing.T) {
 	if err := process.Wait(); err != nil {
 		t.Fatalf("probe: %v", err)
 	}
+	assertNoAppContainerACL(t, distribution)
+	assertNoAppContainerACL(t, home)
 	for _, prefix := range []string{"", "child."} {
 		for name, want := range map[string]string{
 			"read-secret": "denied", "list-outside": "denied", "write-outside": "denied", "write-distribution": "denied",
@@ -169,5 +174,63 @@ func copyFile(t *testing.T, from, to string) {
 	defer target.Close()
 	if _, err := io.Copy(target, source); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLauncherRejectsUnsafeSpecificationsBeforeChangingACLs(t *testing.T) {
+	base := t.TempDir()
+	distribution := filepath.Join(base, "distribution")
+	home := filepath.Join(base, "private-home")
+	outside := filepath.Join(base, "outside")
+	for _, directory := range []string{distribution, home, outside} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bridge := filepath.Join(distribution, "mimi-bridge.exe")
+	binary := filepath.Join(distribution, "nodecode.exe")
+	for _, file := range []string{bridge, binary} {
+		if err := os.WriteFile(file, []byte("test executable placeholder"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	baseSpec := nodecode.LaunchSpec{
+		BinaryPath: binary, WorkingDirectory: home, DistributionRoot: distribution, PrivateHome: home,
+		StorePath: filepath.Join(home, "store"),
+		Filesystem: []nodecode.PathAccess{
+			{Path: distribution, ReadOnly: true},
+			{Path: home, ReadWrite: true},
+		},
+		AllowedNetworkDestinations: []string{"http://127.0.0.1:43170"},
+		NetworkPolicy: "loopback-brokers-only",
+		NoHostHome: true, NoHostCredentials: true, NoUnapprovedMounts: true,
+	}
+
+	t.Run("extra filesystem grant", func(t *testing.T) {
+		spec := baseSpec
+		spec.Filesystem = append(append([]nodecode.PathAccess{}, baseSpec.Filesystem...), nodecode.PathAccess{Path: outside, ReadOnly: true})
+		if _, err := (Launcher{BridgePath: bridge}).Launch(context.Background(), spec); err == nil {
+			t.Fatal("launcher accepted an extra host filesystem grant")
+		}
+	})
+	t.Run("external network destination", func(t *testing.T) {
+		spec := baseSpec
+		spec.AllowedNetworkDestinations = []string{"http://8.8.8.8:443"}
+		if _, err := (Launcher{BridgePath: bridge}).Launch(context.Background(), spec); err == nil {
+			t.Fatal("launcher accepted an external network destination")
+		}
+	})
+}
+
+func assertNoAppContainerACL(t *testing.T, path string) {
+	t.Helper()
+	icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
+	output, err := exec.Command(icacls, path, "/T", "/Q").CombinedOutput()
+	if err != nil {
+		t.Fatalf("inspect ACLs under %s: %v: %s", path, err, output)
+	}
+	if regexp.MustCompile(`S-1-15-2-(?:[0-9]+-){6}[0-9]+`).Match(output) {
+		t.Errorf("temporary AppContainer ACE remains under %s:\n%s", path, output)
 	}
 }
