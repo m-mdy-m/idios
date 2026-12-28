@@ -42,6 +42,38 @@ const MAX_MESSAGE_LENGTH = 12000;
 const MAX_ATTACHED_CONTEXTS = 6;
 const MAX_ATTACHED_CONTEXT_CHARACTERS = 32000;
 type AttachedContext = { id: string; label: string; content: string; attached_at: string };
+type MimiRunStatus = 'running' | 'completed' | 'failed' | 'cancelled';
+type MimiRunPhase = 'resolving_model' | 'connecting' | 'reading_workspace' | 'running_tool' | 'awaiting_approval' | 'generating' | 'saving' | 'completed' | 'failed' | 'cancelled';
+type MimiRunState = {
+  taskID: string;
+  messageID: string;
+  prompt: string;
+  status: MimiRunStatus;
+  phase: MimiRunPhase;
+  summary: string;
+  startedAt: string;
+  provider_id?: string;
+  model?: string;
+  local?: boolean;
+  error?: string;
+};
+
+function mimiRunPhaseLabel(phase: MimiRunPhase): string {
+  const labels: Record<MimiRunPhase, string> = {
+    resolving_model: 'Selecting model',
+    connecting: 'Connecting to model',
+    reading_workspace: 'Inspecting workspace',
+    running_tool: 'Running a tool',
+    awaiting_approval: 'Waiting for approval',
+    generating: 'Generating response',
+    saving: 'Saving conversation',
+    completed: 'Completed',
+    failed: 'Failed',
+    cancelled: 'Stopped',
+  };
+  return labels[phase];
+}
+
 type MimiModelPreferences = {
   provider_id: string;
   model: string;
@@ -397,7 +429,7 @@ export function GlobalMimi() {
   const persistenceQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [conversationCreatedAt, setConversationCreatedAt] = useState(() => new Date().toISOString());
   const [persistenceNotice, setPersistenceNotice] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [activeRuns, setActiveRuns] = useState<Record<string, MimiRunState>>({});
   const [error, setError] = useState('');
   const [showContextPicker, setShowContextPicker] = useState(false);
   const [contextSources, setContextSources] = useState<MimiContextSource[]>([]);
@@ -407,15 +439,18 @@ export function GlobalMimi() {
   const [attachingContext, setAttachingContext] = useState(false);
   const [attachedContexts, setAttachedContexts] = useState<AttachedContext[]>(readAttachedContexts);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const streamAbortRef = useRef<AbortController | null>(null);
+  const activeConversationIDRef = useRef(conversationID);
+  const conversationMessagesRef = useRef(new Map<string, MimiMessage[]>());
+  const streamAbortControllersRef = useRef(new Map<string, AbortController>());
+  const folderSessionsByConversationRef = useRef(new Map<string, string>());
+  const currentFolderSessionRef = useRef('');
+  const [approvalsByConversation, setApprovalsByConversation] = useState<Record<string, MimiApprovalRequest>>({});
   const launcherRef = useRef<HTMLButtonElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const memoryToggleRef = useRef<HTMLButtonElement>(null);
   const memoryDraftRef = useRef<HTMLTextAreaElement>(null);
   const wasOpenRef = useRef(false);
   const wasMemoryPanelOpenRef = useRef(false);
-  const [streamingMessageID, setStreamingMessageID] = useState('');
-  const [streamingSummary, setStreamingSummary] = useState('');
   const [mimiSettings, setMimiSettings] = useState<MimiModelPreferences>(readMimiSettings);
   const [maxTokensDraft, setMaxTokensDraft] = useState(() => String(mimiSettings.max_tokens));
   const [runtimeSettingsOpen, setRuntimeSettingsOpen] = useState(false);
@@ -430,6 +465,18 @@ export function GlobalMimi() {
   const [runtimeNotice, setRuntimeNotice] = useState('');
   const [activeRoute, setActiveRoute] = useState<{ provider_id: string; model: string; local: boolean } | null>(null);
   const folder = useMimiFolder();
+  const activeRun = activeRuns[conversationID];
+  const busy = activeRun?.status === 'running';
+  const streamingMessageID = busy ? activeRun.messageID : '';
+  const streamingSummary = activeRun?.summary ?? '';
+  currentFolderSessionRef.current = folder.sessionID;
+  const setFolderSessionForConversation: typeof folder.setSessionID = (value) => {
+    const next = typeof value === 'function' ? value(folder.sessionID) : value;
+    folderSessionsByConversationRef.current.set(activeConversationIDRef.current, next ?? '');
+    folder.setSessionID(next);
+  };
+  const folderForConversation = { ...folder, setSessionID: setFolderSessionForConversation };
+  const activeApproval = approvalsByConversation[conversationID];
   const [toolSteps, setToolSteps] = useState<Record<string, MimiToolStep[]>>({});
   const [notesStatus, setNotesStatus] = useState<Record<string, 'current' | 'stale'>>({});
   const activeModule = useMemo(() => moduleLabel(location.pathname), [location.pathname]);
@@ -468,8 +515,11 @@ export function GlobalMimi() {
   const selectedMimiProviderLocal = Boolean(selectedMimiProvider?.local);
   const isShelfReaderRoute = location.pathname.startsWith('/shelf/') && location.pathname.endsWith('/read') && location.pathname.split('/').filter(Boolean).length === 3;
 
-  // Abort work on unmount and when the dedicated Shelf reader takes over this route.
-  useEffect(() => () => { streamAbortRef.current?.abort(); }, []);
+  // Each conversation owns its own stream controller. Switching chats never cancels another task.
+  useEffect(() => () => {
+    for (const controller of streamAbortControllersRef.current.values()) controller.abort();
+    streamAbortControllersRef.current.clear();
+  }, []);
   useEffect(() => {
     let active = true;
     const loadPersistentMimiState = async () => {
@@ -484,14 +534,17 @@ export function GlobalMimi() {
           // Never replace a thread that only this browser holds with another one.
           ?? (messages.length ? undefined : historyResult.value.find((item) => item.id === LEGACY_MIMI_CONVERSATION_ID));
         if (saved) {
+          activeConversationIDRef.current = saved.id;
           setConversationID(saved.id);
           try { localStorage.setItem(ACTIVE_MIMI_CONVERSATION_KEY, saved.id); } catch { /* Active selection remains in memory. */ }
-          setMessages(saved.messages.slice(-MAX_MESSAGES).map((message) => ({
+          const restoredMessages = saved.messages.slice(-MAX_MESSAGES).map((message) => ({
             id: message.id,
             role: message.role,
             content: message.content.slice(0, MAX_MESSAGE_LENGTH),
             created_at: message.created_at,
-          })));
+          }));
+          conversationMessagesRef.current.set(saved.id, restoredMessages);
+          setMessages(restoredMessages);
           setConversationCreatedAt(saved.created_at);
         }
       } else {
@@ -505,11 +558,16 @@ export function GlobalMimi() {
     return () => { active = false; };
   }, []);
   useEffect(() => {
+    activeConversationIDRef.current = conversationID;
+    conversationMessagesRef.current.set(conversationID, messages);
     try { localStorage.setItem(ACTIVE_MIMI_CONVERSATION_KEY, conversationID); }
     catch { /* The active selection remains available for this page. */ }
-  }, [conversationID]);
+  }, [conversationID, messages]);
   useEffect(() => {
-    if (isShelfReaderRoute) streamAbortRef.current?.abort();
+    folderSessionsByConversationRef.current.set(conversationID, folder.sessionID);
+  }, [conversationID, folder.sessionID]);
+  useEffect(() => {
+    if (isShelfReaderRoute) streamAbortControllersRef.current.get(activeConversationIDRef.current)?.abort();
   }, [isShelfReaderRoute]);
 
   // The PDF reader already hosts the page-aware Mimi companion. Avoid rendering a second floating Mimi there.
@@ -602,7 +660,7 @@ export function GlobalMimi() {
       if (showContextPicker) { setShowContextPicker(false); return; }
       if (memoryPanelOpen) { setMemoryPanelOpen(false); return; }
       if (runtimeSettingsOpen) { setRuntimeSettingsOpen(false); return; }
-      if (busy) streamAbortRef.current?.abort();
+      if (busy) streamAbortControllersRef.current.get(activeConversationIDRef.current)?.abort();
       setOpen(false);
       setExpanded(false);
     };
