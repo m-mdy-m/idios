@@ -19,6 +19,7 @@ func TestNormalizeLoopbackOrigin(t *testing.T) {
 		{name: "path is not an origin", origin: "http://127.0.0.1:43170/api", wantErr: true},
 		{name: "credentials are rejected", origin: "http://user:pass@127.0.0.1:43170", wantErr: true},
 		{name: "query is rejected", origin: "http://127.0.0.1:43170?next=example.com", wantErr: true},
+		{name: "empty query marker is rejected", origin: "http://127.0.0.1:43170?", wantErr: true},
 		{name: "invalid port", origin: "http://127.0.0.1:0", wantErr: true},
 	}
 	for _, test := range tests {
