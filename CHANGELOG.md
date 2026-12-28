@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Mimi task visibility and Windows sandbox hardening
+
+- Keep per-chat and per-Folder-session task phases, provider/model, approvals, cancellation and errors visible after switching elsewhere.
+- Persist a recovery marker before generation; unfinished turns resume as interrupted, while cancelled and failed turns retain distinct terminal states.
+- Show a background-task list with a direct route back to its conversation or Folder session.
+- Bind Folder session ID, one-shot cloud consent and action permission to the request that started the task; delayed session refreshes cannot replace a newer manual selection.
+- Open Mimi in the full workspace by default and move generation tuning under a collapsed Advanced section.
+- Restrict Windows sandbox broker targets to numeric loopback, bound concurrent bridge streams and writes, and buffer data while a broker connection is being established.
+- Canonicalize and validate the exact sandbox filesystem grants before ACL changes. Reference-count temporary AppContainer ACL grants across concurrent sessions and remove them after the last process exits.
+
 ### Mimi runtime sandbox (#151)
 
 - On Windows the Nodecode runtime can start in an AppContainer with no network and no access to the user's files; it reaches only the model proxy and workspace broker through a bridge.
