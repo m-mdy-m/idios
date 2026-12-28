@@ -25,9 +25,15 @@ import (
 //
 //	IDIOS_NODECODE_BIN=/path/nodecode-…/nodecode go test ./internal/mimi/nodecode/ -run Real -v
 //
-// The launcher below is NOT a sandbox. It exists only in tests, where the model
-// is a local fake that returns plain text and therefore cannot make Nodecode
-// evaluate code or run a command. Production has no launcher and stays closed.
+// On Windows the run goes through the real sandbox (sandboxed_windows_test.go).
+// Elsewhere the launcher below is NOT a sandbox. It exists only in tests, where
+// the model is a local fake that returns plain text and therefore cannot make
+// Nodecode evaluate code or run a command.
+
+// testRuntime says how to start the binary under test.
+var testRuntime = func(_ *testing.T, binary string) *RPCEngine {
+	return &RPCEngine{BinaryPath: binary, DistributionRoot: filepath.Dir(binary), Launcher: unsandboxedTestLauncher{}}
+}
 
 type unsandboxedTestLauncher struct{}
 
@@ -99,7 +105,7 @@ func TestRealNodecodeRunsTurnsAndResumesFromTheCursor(t *testing.T) {
 	defer broker.Close()
 
 	home := t.TempDir()
-	rpcEngine := &RPCEngine{BinaryPath: binary, DistributionRoot: filepath.Dir(binary), Launcher: unsandboxedTestLauncher{}}
+	rpcEngine := testRuntime(t, binary)
 	spec := engine.SessionSpec{
 		ID: "s-mimi-real", WorkspaceGrantID: "grant", WorkspaceBrokerEndpoint: broker.URL, WorkspaceBrokerToken: "broker-token",
 		ModelProxyEndpoint: proxy.Endpoint(), ModelProxyToken: proxy.Token(), ProviderID: "openai-completions", ModelID: "m",

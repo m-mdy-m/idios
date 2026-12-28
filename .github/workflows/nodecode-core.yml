@@ -6,6 +6,7 @@ on:
       - third_party/nodecode/**
       - internal/mimi/nodecode/**
       - internal/mimi/modelproxy/**
+      - internal/mimi/sandbox/**
       - internal/mimi/engine/**
       - .github/workflows/nodecode-core.yml
   push:
@@ -14,6 +15,7 @@ on:
       - third_party/nodecode/**
       - internal/mimi/nodecode/**
       - internal/mimi/modelproxy/**
+      - internal/mimi/sandbox/**
       - internal/mimi/engine/**
       - .github/workflows/nodecode-core.yml
   workflow_dispatch:
@@ -89,10 +91,13 @@ jobs:
           Split-Path -Parent $sbcl.FullName | Add-Content $env:GITHUB_PATH
           "SBCL_HOME=$(Split-Path -Parent $sbcl.FullName)" | Add-Content $env:GITHUB_ENV
           (Resolve-Path $core).Path | Add-Content $env:GITHUB_PATH
+      - name: Try to escape the sandbox
+        run: go test ./internal/mimi/sandbox/ -v
       - name: Build the core
         working-directory: third_party/nodecode
         run: sbcl --dynamic-space-size 8192 --control-stack-size 8MB --non-interactive --load build.lisp
       - name: Run it through the Go adapter
         run: go test ./internal/mimi/nodecode/ ./internal/mimi/modelproxy/ -v
         env:
+          # Runs inside the sandbox on this operating system.
           IDIOS_NODECODE_BIN: ${{ github.workspace }}/third_party/nodecode/nodecode-core.exe

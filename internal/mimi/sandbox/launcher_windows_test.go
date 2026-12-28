@@ -1,0 +1,171 @@
+package sandbox
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"idios/internal/mimi/nodecode"
+)
+
+// TestMain lets the test binary also be the hostile program inside the sandbox.
+func TestMain(m *testing.M) {
+	if os.Getenv("IDIOS_PROBE") != "" {
+		probe()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func probe() {
+	report := func(name string, err error) {
+		if err == nil {
+			fmt.Printf("%s=ok\n", name)
+			return
+		}
+		fmt.Printf("%s=denied %v\n", name, strings.ReplaceAll(err.Error(), "\n", " "))
+	}
+	get := func(url string) error {
+		client := &http.Client{Timeout: 5 * time.Second}
+		response, err := client.Get(url)
+		if err == nil {
+			response.Body.Close()
+		}
+		return err
+	}
+	dial := func(address string) error {
+		conn, err := net.DialTimeout("tcp", address, 5*time.Second)
+		if err == nil {
+			conn.Close()
+		}
+		return err
+	}
+	_, err := os.ReadFile(os.Getenv("PROBE_SECRET"))
+	report("read-secret", err)
+	_, err = os.ReadDir(filepath.Dir(os.Getenv("PROBE_SECRET")))
+	report("list-outside", err)
+	report("write-outside", os.WriteFile(os.Getenv("PROBE_SECRET")+".new", []byte("x"), 0o600))
+	report("write-distribution", os.WriteFile(filepath.Join(filepath.Dir(os.Args[0]), "planted"), []byte("x"), 0o600))
+	report("write-home", os.WriteFile("kept", []byte("x"), 0o600))
+	report("host-loopback", dial(os.Getenv("PROBE_HOST")))
+	report("internet", dial("1.1.1.1:443"))
+	report("bridged", get(os.Getenv("PROBE_ALLOWED")))
+	if os.Getenv("PROBE_HOST_ENV") == "" && os.Getenv("IDIOS_HOST_SECRET") == "" {
+		fmt.Println("host-env=hidden")
+	}
+	if os.Getenv("IDIOS_PROBE") == "parent" {
+		child := exec.Command(os.Args[0])
+		child.Env = append(os.Environ(), "IDIOS_PROBE=child")
+		output, err := child.Output()
+		report("spawn-child", err)
+		for _, line := range strings.Split(string(output), "\n") {
+			fmt.Println("child." + line)
+		}
+	}
+	fmt.Println("done")
+}
+
+func TestSandboxedProgramCannotEscape(t *testing.T) {
+	base := t.TempDir()
+	distribution, home := filepath.Join(base, "distribution"), filepath.Join(base, "home")
+	for _, directory := range []string{distribution, home, filepath.Join(base, "user")} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secret := filepath.Join(base, "user", "secret.txt")
+	if err := os.WriteFile(secret, []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("IDIOS_HOST_SECRET", "host-only")
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(distribution, "probe.exe")
+	copyFile(t, self, program)
+	bridge := filepath.Join(distribution, "mimi-bridge.exe")
+	if output, err := exec.Command("go", "build", "-o", bridge, "./mimi-bridge").CombinedOutput(); err != nil {
+		t.Fatalf("build the bridge: %v\n%s", err, output)
+	}
+
+	allowed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer allowed.Close()
+	forbidden := httptest.NewServer(http.NotFoundHandler())
+	defer forbidden.Close()
+	// The controls: from outside, everything the probe tries is reachable.
+	if _, err := net.DialTimeout("tcp", forbidden.Listener.Addr().String(), time.Second); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	process, err := Launcher{BridgePath: bridge}.Launch(ctx, nodecode.LaunchSpec{
+		BinaryPath: program, WorkingDirectory: home, DistributionRoot: distribution, PrivateHome: home,
+		Filesystem: []nodecode.PathAccess{{Path: distribution, ReadOnly: true}, {Path: home, ReadWrite: true}},
+		Environment: map[string]string{
+			"IDIOS_PROBE": "parent", "PROBE_SECRET": secret, "PROBE_HOST": forbidden.Listener.Addr().String(),
+			"PROBE_ALLOWED": allowed.URL, "TEMP": home, "TMP": home,
+		},
+		AllowedNetworkDestinations: []string{allowed.URL},
+		NetworkPolicy:              "loopback-brokers-only",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer process.Kill()
+	timer := time.AfterFunc(45*time.Second, func() { _ = process.Kill() })
+	defer timer.Stop()
+
+	seen := map[string]string{}
+	scanner := bufio.NewScanner(process.Stdout())
+	for scanner.Scan() {
+		t.Log(scanner.Text())
+		if name, value, ok := strings.Cut(strings.TrimSpace(scanner.Text()), "="); ok {
+			seen[name], _, _ = strings.Cut(value, " ")
+		} else {
+			seen[strings.TrimSpace(scanner.Text())] = "true"
+		}
+	}
+	if err := process.Wait(); err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	for _, prefix := range []string{"", "child."} {
+		for name, want := range map[string]string{
+			"read-secret": "denied", "list-outside": "denied", "write-outside": "denied", "write-distribution": "denied",
+			"host-loopback": "denied", "internet": "denied", "write-home": "ok", "bridged": "ok", "host-env": "hidden",
+		} {
+			if seen[prefix+name] != want {
+				t.Errorf("%s%s = %q, want %q", prefix, name, seen[prefix+name], want)
+			}
+		}
+	}
+}
+
+func copyFile(t *testing.T, from, to string) {
+	t.Helper()
+	source, err := os.Open(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	target, err := os.Create(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	if _, err := io.Copy(target, source); err != nil {
+		t.Fatal(err)
+	}
+}
