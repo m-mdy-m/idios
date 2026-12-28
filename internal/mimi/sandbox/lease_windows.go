@@ -242,7 +242,9 @@ func validateSandboxLeaseRecord(key string, record sandboxLeaseRecord) error {
 			return errors.New("sandbox lease contains a non-canonical filesystem path")
 		}
 	}
-	if sameWindowsPath(record.Paths[0], record.Paths[1]) {
+	if sameWindowsPath(record.Paths[0], record.Paths[1]) ||
+		insideWindowsPath(record.Paths[0], record.Paths[1]) ||
+		insideWindowsPath(record.Paths[1], record.Paths[0]) {
 		return errors.New("sandbox lease filesystem paths overlap")
 	}
 	return nil
