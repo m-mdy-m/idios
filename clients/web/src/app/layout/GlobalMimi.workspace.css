@@ -116,3 +116,82 @@
   user-select: none;
 }
 .global-mimi__advanced-settings[open] > summary { margin-bottom: 10px; }
+
+.global-mimi__background-tasks {
+  margin: 0 12px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.global-mimi__background-tasks > summary {
+  padding: 8px 10px;
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.global-mimi__background-task-list {
+  display: grid;
+  gap: 6px;
+  padding: 0 8px 8px;
+}
+.global-mimi__background-task-list article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+}
+.global-mimi__background-task-list article > div {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--text);
+  font-size: 10px;
+}
+.global-mimi__background-task-list article > div > span {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: var(--muted-2);
+}
+.global-mimi__background-task-list article > div > span.is-running {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.global-mimi__background-task-list article > div > span.is-stopped {
+  background: var(--danger, #c45b5b);
+}
+.global-mimi__background-task-list article > div small {
+  color: var(--muted-2);
+}
+.global-mimi__background-task-list article p {
+  grid-column: 1;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.global-mimi__background-task-list article > button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text-soft);
+  background: var(--surface);
+  font-size: 10px;
+  cursor: pointer;
+}
+.global-mimi__background-task-list article > button:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
