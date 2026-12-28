@@ -1506,7 +1506,7 @@ export function GlobalMimi() {
         </div>
         <p>{activeRun.status === 'running' ? 'This task keeps running when you switch to another conversation.' : activeRun.error}</p>
         {activeRun.status === 'running' && <button type="button" onClick={cancelGeneration}>Stop this task</button>}
-        {(activeRun.status === 'failed' || activeRun.status === 'interrupted') && <button type="button" onClick={() => { setDraft(activeRun.prompt); composerRef.current?.focus(); }}>Restore prompt</button>}
+        {(activeRun.status === 'failed' || activeRun.status === 'interrupted' || activeRun.status === 'cancelled') && <button type="button" onClick={() => { setDraft(activeRun.prompt); composerRef.current?.focus(); }}>Restore prompt</button>}
       </section>}
 
       {error && <div className="global-mimi__error" role="alert">{error}
