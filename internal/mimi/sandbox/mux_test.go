@@ -373,3 +373,42 @@ func TestPendingBrokerDialHasBoundedPreConnectBuffer(t *testing.T) {
 	}
 	_ = conn.Close()
 }
+
+type failingFrameWriter struct{}
+
+func (failingFrameWriter) Write([]byte) (int, error) {
+	return 0, errors.New("simulated bridge pipe failure")
+}
+
+func TestServeSandboxDropsStreamWhenOpenFrameCannotBeSent(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	result := make(chan error, 1)
+	go func() {
+		result <- ServeSandbox(reader, failingFrameWriter{}, []net.Listener{listener})
+	}()
+
+	client, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	_ = client.SetDeadline(time.Now().Add(time.Second))
+	if _, err := client.Write([]byte("hello")); err != nil {
+		t.Fatalf("write to the sandbox listener: %v", err)
+	}
+	if _, err := io.Copy(io.Discard, client); err == nil {
+		t.Fatal("client stream stayed open after the bridge could not send frameOpen")
+	}
+
+	_ = writer.Close()
+	if err := <-result; err != io.EOF {
+		t.Fatalf("ServeSandbox returned %v, want EOF", err)
+	}
+}
