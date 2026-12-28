@@ -85,15 +85,30 @@ func (m *mux) get(id uint32) net.Conn {
 	return stream.conn
 }
 
-func (m *mux) drop(id uint32) {
+func (m *mux) removeStream(id uint32, expected *muxStream, expectedConn net.Conn) bool {
 	m.mu.Lock()
 	stream := m.streams[id]
+	if stream == nil || expected != nil && stream != expected || expectedConn != nil && stream.conn != expectedConn {
+		m.mu.Unlock()
+		return false
+	}
 	delete(m.streams, id)
 	m.mu.Unlock()
-	if stream != nil {
-		stream.once.Do(func() { close(stream.done) })
-		_ = stream.conn.Close()
-	}
+	stream.once.Do(func() { close(stream.done) })
+	_ = stream.conn.Close()
+	return true
+}
+
+func (m *mux) drop(id uint32) {
+	m.removeStream(id, nil, nil)
+}
+
+func (m *mux) dropStream(id uint32, expected *muxStream) bool {
+	return m.removeStream(id, expected, nil)
+}
+
+func (m *mux) dropConn(id uint32, expected net.Conn) bool {
+	return m.removeStream(id, nil, expected)
 }
 
 func (m *mux) closeAll() {
@@ -124,8 +139,9 @@ func (m *mux) queueWrite(id uint32, payload []byte) bool {
 	case stream.writes <- copyOfPayload:
 		return true
 	default:
-		m.drop(id)
-		_ = m.send(id, frameClose, nil)
+		if m.dropStream(id, stream) {
+			_ = m.send(id, frameClose, nil)
+		}
 		return false
 	}
 }
@@ -139,8 +155,7 @@ func (m *mux) writePump(id uint32, stream *muxStream) {
 			for len(payload) > 0 {
 				n, err := stream.conn.Write(payload)
 				if err != nil || n == 0 {
-					if m.getStream(id) == stream {
-						m.drop(id)
+					if m.dropStream(id, stream) {
 						_ = m.send(id, frameClose, nil)
 					}
 					return
@@ -163,9 +178,8 @@ func (m *mux) pump(id uint32, conn net.Conn) {
 			break
 		}
 	}
-	// Only the side that still holds the stream announces its end.
-	if m.get(id) != nil {
-		m.drop(id)
+	// A stale reader must not close a newer stream that reused this ID.
+	if m.dropConn(id, conn) {
 		_ = m.send(id, frameClose, nil)
 	}
 }
