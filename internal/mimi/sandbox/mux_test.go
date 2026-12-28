@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"time"
 	"sync"
 	"testing"
 )
@@ -79,5 +80,69 @@ func TestHostRefusesUnknownTargetsAndHugeFrames(t *testing.T) {
 	}
 	if err := ServeHost(bytes.NewReader(frame(frameData, 1<<30)), &sent, nil); err == nil || err == io.EOF {
 		t.Fatalf("a huge frame was accepted: %v", err)
+	}
+}
+
+func TestHostRejectsNonLoopbackBrokerTargets(t *testing.T) {
+	for _, target := range []string{"8.8.8.8:443", "example.com:443", "localhost.example.com:43170"} {
+		if err := ServeHost(bytes.NewReader(nil), &bytes.Buffer{}, []string{target}); err == nil {
+			t.Errorf("ServeHost accepted non-loopback target %q", target)
+		}
+	}
+}
+
+func TestSlowDestinationDoesNotBlockOtherStreams(t *testing.T) {
+	m := newMux(io.Discard)
+	defer m.closeAll()
+
+	slowLocal, slowPeer := net.Pipe()
+	defer slowPeer.Close()
+	if !m.add(1, slowLocal) {
+		t.Fatal("could not add slow stream")
+	}
+	if !m.queueWrite(1, []byte("blocked")) {
+		t.Fatal("could not queue write to the slow stream")
+	}
+
+	fastLocal, fastPeer := net.Pipe()
+	defer fastPeer.Close()
+	if !m.add(2, fastLocal) {
+		t.Fatal("could not add fast stream")
+	}
+	if !m.queueWrite(2, []byte("fast")) {
+		t.Fatal("fast stream write was blocked by the slow stream")
+	}
+	_ = fastPeer.SetReadDeadline(time.Now().Add(time.Second))
+	got := make([]byte, len("fast"))
+	if _, err := io.ReadFull(fastPeer, got); err != nil {
+		t.Fatalf("read from fast stream while slow stream is blocked: %v", err)
+	}
+	if string(got) != "fast" {
+		t.Fatalf("fast stream received %q", got)
+	}
+}
+
+func TestSlowDestinationHasABoundedWriteQueue(t *testing.T) {
+	m := newMux(io.Discard)
+	defer m.closeAll()
+
+	slowLocal, slowPeer := net.Pipe()
+	defer slowPeer.Close()
+	if !m.add(1, slowLocal) {
+		t.Fatal("could not add slow stream")
+	}
+	accepted := 0
+	for i := 0; i < maxQueuedWritesPerStream+4; i++ {
+		if m.queueWrite(1, []byte("blocked")) {
+			accepted++
+		} else {
+			break
+		}
+	}
+	if accepted > maxQueuedWritesPerStream {
+		t.Fatalf("slow stream accepted %d queued writes, want at most %d", accepted, maxQueuedWritesPerStream)
+	}
+	if m.get(1) != nil {
+		t.Fatal("slow stream was not dropped after its bounded queue filled")
 	}
 }
