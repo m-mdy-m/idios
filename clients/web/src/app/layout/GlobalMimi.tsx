@@ -1376,7 +1376,7 @@ export function GlobalMimi() {
 
       {runtimeSettingsOpen && <section id="global-mimi-runtime-settings" className="global-mimi__runtime-settings" aria-label="Mimi model and connectivity settings">
         <div className="global-mimi__runtime-heading">
-          <div><strong>Model & connection</strong><small>These settings apply to Global Mimi only.</small></div>
+          <div><strong>Model & connection</strong><small>Provider and model defaults for new Global and Folder tasks. Privacy remains controlled by AI Runtime.</small></div>
           <div className="global-mimi__runtime-heading-actions">
             <button type="button" onClick={() => void loadMimiRuntimeStatus()} disabled={loadingRuntimeStatus} title="Reload runtime state">{loadingRuntimeStatus ? 'Loading…' : 'Refresh status'}</button>
             <button type="button" onClick={() => { setOpen(false); navigate('/settings/ai'); }}>AI Runtime <Settings2 size={12} /></button>
@@ -1440,19 +1440,22 @@ export function GlobalMimi() {
           </button>
         </div>
 
-        <div className="global-mimi__runtime-generation">
-          <label><span>Temperature <strong>{mimiSettings.temperature.toFixed(1)}</strong></span>
-            <input type="range" min="0" max="2" step="0.1" value={mimiSettings.temperature} onChange={(event) => setMimiSettings((current) => ({ ...current, temperature: Number(event.target.value) }))} />
-          </label>
-          <label><span>Maximum output tokens</span>
-            <input type="number" min="128" max="32768" step="128" value={maxTokensDraft} onChange={(event) => setMaxTokensDraft(event.target.value)} onBlur={commitMaxTokensDraft} />
-          </label>
-          <label><span>Reasoning effort</span>
-            <select value={mimiSettings.reasoning_effort} onChange={(event) => setMimiSettings((current) => ({ ...current, reasoning_effort: event.target.value as MimiModelPreferences['reasoning_effort'] }))}>
-              <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
-            </select>
-          </label>
-        </div>
+        <details className="global-mimi__advanced-settings">
+          <summary>Advanced generation · Global chat</summary>
+          <div className="global-mimi__runtime-generation">
+            <label><span>Temperature <strong>{mimiSettings.temperature.toFixed(1)}</strong></span>
+              <input type="range" min="0" max="2" step="0.1" value={mimiSettings.temperature} onChange={(event) => setMimiSettings((current) => ({ ...current, temperature: Number(event.target.value) }))} />
+            </label>
+            <label><span>Maximum output tokens</span>
+              <input type="number" min="128" max="32768" step="128" value={maxTokensDraft} onChange={(event) => setMaxTokensDraft(event.target.value)} onBlur={commitMaxTokensDraft} />
+            </label>
+            <label><span>Reasoning effort</span>
+              <select value={mimiSettings.reasoning_effort} onChange={(event) => setMimiSettings((current) => ({ ...current, reasoning_effort: event.target.value as MimiModelPreferences['reasoning_effort'] }))}>
+                <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+              </select>
+            </label>
+          </div>
+        </details>
 
         <section className="global-mimi__manager-section" aria-label="Manage Mimi skills">
           <div className="global-mimi__manager-heading">
@@ -1583,10 +1586,27 @@ export function GlobalMimi() {
           </details>}
           {message.content ? (message.role === 'assistant' ? <GlobalMimiMarkdown content={message.content} /> : <p dir="auto">{message.content}</p>) : (message.role === 'assistant' && streamingMessageID === message.id ? <div className="global-mimi__answer-pending">Preparing the final answer…</div> : null)}
         </article>)}
-        {busy && <div className="global-mimi__thinking" role="status" aria-live="polite" aria-label="Mimi is generating a response"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /> Mimi is generating…</div>}
+        {busy && <div className="global-mimi__thinking" role="status" aria-live="polite" aria-label={mimiTaskPhaseLabel(activeTaskState?.phase ?? 'generating')}><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /> {mimiTaskPhaseLabel(activeTaskState?.phase ?? 'generating')}…</div>}
         <div ref={messagesEndRef} />
       </div>
-      {folder.approvals.map((approval) => <MimiApproval key={approval.approval_id} request={approval} onDone={folder.approvalAnswered} />)}
+      {folder.approvals.map(({ request }) => <MimiApproval key={request.approval_id} request={request} onDone={folder.approvalAnswered} />)}
+      {activeTaskState && activeTaskState.status !== 'completed' && <section className="global-mimi__task-status" role="status" aria-live="polite">
+        <div>
+          <span className={activeTaskState.status === 'running' ? 'is-running' : 'is-stopped'} />
+          <strong>{mimiTaskPhaseLabel(activeTaskState.phase)}</strong>
+          {activeTaskState.model && <small>{activeTaskState.local ? 'Local' : 'Cloud'} · {activeTaskState.provider_id}/{activeTaskState.model}</small>}
+        </div>
+        <p>{activeTaskState.status === 'running'
+          ? 'This task continues when you switch to another conversation or Folder session.'
+          : activeTaskState.status === 'saving'
+            ? 'The response is ready; Mimi is saving this conversation.'
+            : activeTaskState.error || 'This task did not complete.'}</p>
+        {activeTaskState.status === 'running' && <button type="button" onClick={cancelGeneration}>Stop this task</button>}
+        {(activeTaskState.status === 'failed' || activeTaskState.status === 'cancelled' || activeTaskState.status === 'interrupted') && <>
+          <button type="button" onClick={() => { setDraft(activeTaskState.prompt); composerRef.current?.focus(); }}>Restore prompt</button>
+          <button type="button" onClick={() => void send(activeTaskState.prompt, false)} disabled={busy || !activeTaskState.prompt}>Retry</button>
+        </>}
+      </section>}
 
       {error && <div className="global-mimi__error" role="alert">{error}
         {retryPrompt && !busy && <button type="button" className="global-mimi__retry" onClick={() => void send(retryPrompt, false)}>Retry</button>}
@@ -1625,7 +1645,7 @@ export function GlobalMimi() {
           </button>}
         </div>
       </form>
-    </section> : <button ref={launcherRef} type="button" className="global-mimi__launcher" onClick={() => setOpen(true)} aria-label="Open Mimi assistant" title="Talk to Mimi">
+    </section> : <button ref={launcherRef} type="button" className="global-mimi__launcher" onClick={() => { setExpanded(true); setOpen(true); }} aria-label="Open Mimi workspace" title="Open Mimi workspace">
       <span className="global-mimi__launcher-glyph" aria-hidden="true">m</span>
     </button>}
   </div>;
