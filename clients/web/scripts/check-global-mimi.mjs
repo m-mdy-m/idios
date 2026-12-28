@@ -74,7 +74,7 @@ assert.ok(styles.includes('.global-mimi__progress-summary') && !styles.includes(
 assert.ok(provider.includes('summary = strings.Join(parts, " ")'), 'all explicitly typed summary fragments in a provider delta must be combined');
 assert.ok(!companion.includes('message.reasoning') && !companion.includes('streamedReasoning'), 'private reasoning must never be stored in Mimi chat history');
 assert.ok(api.includes("reasoning_summary"), 'the shared API must recognize only explicitly labelled progress summaries');
-assert.ok(companion.includes('publishRunMessages(runMessages.filter((message) => message.id !== assistantMessage.id))'), 'failed background runs must retain the user's prompt in its original conversation');
+assert.ok(companion.includes('publishRunMessages(runMessages.filter((message) => message.id !== assistantMessage.id))'), "failed background runs must retain the user's prompt in its original conversation");
 assert.ok(companion.includes('for (const controller of runAbortControllersRef.current.values()) controller.abort()') && companion.includes('[isShelfReaderRoute]'), 'all active conversation/session streams must stop when Mimi unmounts or the Shelf reader takes over');
 
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
