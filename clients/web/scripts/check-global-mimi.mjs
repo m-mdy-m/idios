@@ -75,7 +75,7 @@ assert.ok(provider.includes('summary = strings.Join(parts, " ")'), 'all explicit
 assert.ok(!companion.includes('message.reasoning') && !companion.includes('streamedReasoning'), 'private reasoning must never be stored in Mimi chat history');
 assert.ok(api.includes("reasoning_summary"), 'the shared API must recognize only explicitly labelled progress summaries');
 assert.ok(companion.includes('wasCancelled || message.id !== userMessage.id'), 'hard failures without partial output must not duplicate the restored prompt');
-assert.ok(companion.includes('streamAbortRef.current?.abort()') && companion.includes('[isShelfReaderRoute]'), 'active streaming must stop when Mimi unmounts or the Shelf reader takes over');
+assert.ok(companion.includes('streamAbortControllersRef.current.values()') && companion.includes('streamAbortControllersRef.current.get(activeConversationIDRef.current)') && companion.includes('[isShelfReaderRoute]'), 'each conversation must own its stream and active work must stop on unmount or when the Shelf reader takes over');
 
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
 assert.ok(companion.includes('preferredProviderOrder'), 'global Mimi must try the explicitly configured chat provider before fallback providers');
@@ -150,7 +150,7 @@ assert.ok(companion.includes('visibleContextSources') && companion.includes('Fil
 assert.ok(companion.includes('aria-labelledby="global-mimi-dialog-title"') && companion.includes('id="global-mimi-dialog-title"'), 'Mimi dialog must have a programmatic heading');
 assert.ok(companion.includes('role="log"') && companion.includes('aria-relevant="additions"') && companion.includes('aria-atomic="false"'), 'conversation must expose appended messages without repeatedly announcing the entire history');
 assert.ok(companion.includes('composerRef.current?.focus()') && companion.includes('launcherRef.current?.focus()'), 'opening and closing Mimi must move and restore keyboard focus');
-assert.ok(companion.includes('event.key !== \'Escape\'') && companion.includes('if (busy) streamAbortRef.current?.abort()') && companion.includes('setOpen(false)'), 'Escape must close the assistant and cancel an active response');
+assert.ok(companion.includes('event.key !== \'Escape\'') && companion.includes('if (busy) streamAbortControllersRef.current.get(activeConversationIDRef.current)?.abort()') && companion.includes('setOpen(false)'), 'Escape must close the assistant and cancel only the active conversation task');
 assert.ok(companion.includes('aria-controls="global-mimi-memory-panel"') && companion.includes('role="region" aria-labelledby="global-mimi-memory-title"'), 'Memory toggle and panel must have a labelled relationship');
 assert.ok(companion.includes('memoryDraftRef.current?.focus()') && companion.includes('memoryToggleRef.current?.focus()'), 'opening and closing Memory must move and restore keyboard focus');
 assert.ok(companion.includes('aria-describedby="global-mimi-memory-counter"'), 'Memory editor must expose its character limit to assistive technology');
@@ -162,3 +162,15 @@ console.log('PASS: Global Mimi accessibility contracts, persistent history and e
 
 assert.ok(companion.includes('messages.length ? undefined : historyResult.value.find'), 'Loading history must not replace a browser-only thread with another conversation');
 assert.ok(companion.includes('<MimiConversationList') && companion.includes('setRetryPrompt(prompt)'), 'The full-size workspace must list conversations and failed turns must be retryable');
+
+assert.ok(companion.includes('const [activeRuns, setActiveRuns] = useState<Record<string, MimiRunState>>({})'), 'task state must be independent for every conversation');
+assert.ok(companion.includes('streamAbortControllersRef.current.set(runConversationID, controller)'), 'each conversation must have its own cancellable stream');
+assert.ok(companion.includes('updateConversationMessages(runConversationID'), 'streamed and final messages must update the conversation that started the task');
+assert.ok(companion.includes('folderSessionsByConversationRef.current') && companion.includes('folder.setSessionID(folderSessionsByConversationRef.current.get(selected.id) ?? \'\')'), 'Folder sessions must restore independently when conversations are switched');
+assert.ok(companion.includes('approvalsByConversation[conversationID]') && companion.includes('setApprovalsByConversation'), 'pending approvals must be scoped to their originating conversation');
+assert.ok(companion.includes('persistConversationSnapshot(runConversationID, runConversationCreatedAt, initialMessages)'), 'the user prompt and pending assistant turn must be persisted as a recovery point before generation');
+assert.ok(companion.includes("status: 'interrupted' as const") && companion.includes("phase: 'interrupted' as const"), 'a persisted empty assistant turn must be restored as interrupted after restart');
+assert.ok(companion.includes('This task keeps running when you switch to another conversation.'), 'background tasks must remain visible after switching conversations');
+assert.ok(companion.includes('mimiRunPhaseLabel(activeRun.phase)'), 'the UI must display an explicit typed task phase');
+assert.ok(companion.includes('disabled={!conversationReady || renameOpen || renamingConversation} onSearch={setConversationSearch}'), 'conversation switching must not be disabled by another conversation running');
+assert.ok(companion.includes('runs={activeRuns}'), 'the conversation list must show background task states');
