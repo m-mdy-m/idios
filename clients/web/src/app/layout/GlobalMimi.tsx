@@ -1374,7 +1374,7 @@ export function GlobalMimi() {
         <div className="global-mimi__background-task-list">
           {backgroundTasks.map(([runKey, task]) => {
             const folderTask = runKey.startsWith('folder:');
-            const title = task.prompt.replace(/\\s+/g, ' ').slice(0, 76) || 'Mimi task';
+            const title = task.prompt.replace(/\s+/g, ' ').slice(0, 76) || 'Mimi task';
             return <article key={runKey}>
               <div>
                 <span className={task.status === 'running' ? 'is-running' : 'is-stopped'} />
