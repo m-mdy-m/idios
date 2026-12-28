@@ -986,6 +986,7 @@ export function GlobalMimi() {
       }, (streamEvent) => {
         if (streamEvent.type === 'start') {
           folderSessionsByConversationRef.current.set(runConversationID, streamEvent.session_id);
+          folder.markSessionStarted(streamEvent.session_id);
           if (activeConversationIDRef.current === runConversationID && currentFolderSessionRef.current === runFolderSessionID) {
             folder.sessionStarted(streamEvent.session_id);
           }
