@@ -286,3 +286,90 @@ func TestStaleBrokerDialCannotAttachToReusedStreamID(t *testing.T) {
 	}
 	m.closeAll()
 }
+
+func TestFramesReceivedDuringBrokerDialAreDeliveredAfterConnect(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer writer.Close()
+
+	hostConn, brokerPeer := net.Pipe()
+	defer brokerPeer.Close()
+	dialStarted := make(chan struct{})
+	releaseDial := make(chan struct{})
+	result := make(chan error, 1)
+	output := &bytes.Buffer{}
+
+	go func() {
+		result <- serveHostWithDial(reader, output, []string{"127.0.0.1:43173"}, func(address string) (net.Conn, error) {
+			if address != "127.0.0.1:43173" {
+				return nil, errors.New("unexpected broker address")
+			}
+			close(dialStarted)
+			<-releaseDial
+			return hostConn, nil
+		})
+	}()
+
+	open := make([]byte, headerBytes+1)
+	binary.BigEndian.PutUint32(open, 11)
+	open[4] = frameOpen
+	binary.BigEndian.PutUint32(open[5:], 1)
+	open[headerBytes] = 0
+	if _, err := writer.Write(open); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-dialStarted:
+	case <-time.After(time.Second):
+		t.Fatal("broker dial did not start")
+	}
+
+	payload := []byte("request arrived before connect")
+	data := make([]byte, headerBytes+len(payload))
+	binary.BigEndian.PutUint32(data, 11)
+	data[4] = frameData
+	binary.BigEndian.PutUint32(data[5:], uint32(len(payload)))
+	copy(data[headerBytes:], payload)
+	if _, err := writer.Write(data); err != nil {
+		t.Fatal(err)
+	}
+
+	close(releaseDial)
+	_ = brokerPeer.SetReadDeadline(time.Now().Add(time.Second))
+	got := make([]byte, len(payload))
+	if _, err := io.ReadFull(brokerPeer, got); err != nil {
+		t.Fatalf("read buffered request after broker connection: %v", err)
+	}
+	if string(got) != string(payload) {
+		t.Fatalf("broker received %q, want %q", got, payload)
+	}
+
+	_ = writer.Close()
+	if err := <-result; err != io.EOF {
+		t.Fatalf("serveHostWithDial returned %v, want EOF", err)
+	}
+}
+
+func TestPendingBrokerDialHasBoundedPreConnectBuffer(t *testing.T) {
+	m := newMux(io.Discard)
+	reservation, ok := m.reserveOpen(3)
+	if !ok {
+		t.Fatal("could not reserve broker stream")
+	}
+	for index := 0; index < maxQueuedWritesPerStream; index++ {
+		if !m.queueWrite(3, []byte("queued")) {
+			t.Fatalf("pre-connect frame %d was unexpectedly rejected", index)
+		}
+	}
+	if m.queueWrite(3, []byte("overflow")) {
+		t.Fatal("pending broker accepted more than its bounded pre-connect queue")
+	}
+	if m.pending[3] != nil {
+		t.Fatal("overflow did not cancel the pending broker reservation")
+	}
+	conn, peer := net.Pipe()
+	defer peer.Close()
+	if m.addReserved(3, reservation, conn) {
+		t.Fatal("a cancelled pending reservation accepted a late connection")
+	}
+	_ = conn.Close()
+}
