@@ -95,7 +95,7 @@ func noInherit(handle uintptr) {
 }
 
 // Launch implements nodecode.SandboxLauncher. Any failure leaves nothing running.
-func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecode.Process, error) {
+func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodecode.Process, launchErr error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -212,10 +212,15 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 	defer freeSid.Call(uintptr(unsafe.Pointer(sid)))
 	sidText, err := sid.String()
 	if err != nil {
+		var deleteErr error
 		if name, nameErr := syscall.UTF16PtrFromString(profileName); nameErr == nil {
-			_, _, _ = deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name)))
+			if result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name))); result != 0 {
+				deleteErr = fmt.Errorf("delete AppContainer profile after SID failure: HRESULT 0x%08x", uint32(result))
+			}
+		} else {
+			deleteErr = nameErr
 		}
-		return nil, err
+		return nil, errors.Join(err, deleteErr)
 	}
 
 	// AppContainer identities are unique per launch. That makes removing the
@@ -242,7 +247,7 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 	ownershipTransferred := false
 	defer func() {
 		if !ownershipTransferred {
-			_ = cleanup()
+			launchErr = errors.Join(launchErr, cleanup())
 		}
 	}()
 
@@ -278,7 +283,11 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 }
 
 func resolveDirectory(path string) (string, error) {
-	canonical, err := filepath.EvalSymlinks(path)
+	absolute, err := filepath.Abs(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	canonical, err := filepath.EvalSymlinks(absolute)
 	if err != nil {
 		return "", err
 	}
@@ -293,7 +302,11 @@ func resolveDirectory(path string) (string, error) {
 }
 
 func resolveFile(path string) (string, error) {
-	canonical, err := filepath.EvalSymlinks(path)
+	absolute, err := filepath.Abs(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	canonical, err := filepath.EvalSymlinks(absolute)
 	if err != nil {
 		return "", err
 	}
@@ -494,6 +507,7 @@ func environmentBlock(spec nodecode.LaunchSpec) []uint16 {
 type windowsProcess struct {
 	stdin, stdout *os.File
 	mu            sync.Mutex
+	waitMu        sync.Mutex
 	process, job  syscall.Handle
 	cleanup       func() error
 }
@@ -503,6 +517,8 @@ func (p *windowsProcess) Stdout() io.ReadCloser { return p.stdout }
 
 // Wait ends with the first process and takes the rest of the tree with it.
 func (p *windowsProcess) Wait() error {
+	p.waitMu.Lock()
+	defer p.waitMu.Unlock()
 	p.mu.Lock()
 	process := p.process
 	p.mu.Unlock()
