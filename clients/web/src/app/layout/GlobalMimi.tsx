@@ -42,8 +42,8 @@ const MAX_MESSAGE_LENGTH = 12000;
 const MAX_ATTACHED_CONTEXTS = 6;
 const MAX_ATTACHED_CONTEXT_CHARACTERS = 32000;
 type AttachedContext = { id: string; label: string; content: string; attached_at: string };
-type MimiRunStatus = 'running' | 'completed' | 'failed' | 'cancelled';
-type MimiRunPhase = 'resolving_model' | 'connecting' | 'reading_workspace' | 'running_tool' | 'awaiting_approval' | 'generating' | 'saving' | 'completed' | 'failed' | 'cancelled';
+type MimiRunStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+type MimiRunPhase = 'resolving_model' | 'connecting' | 'reading_workspace' | 'running_tool' | 'awaiting_approval' | 'generating' | 'saving' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 type MimiRunState = {
   taskID: string;
   messageID: string;
@@ -70,6 +70,7 @@ function mimiRunPhaseLabel(phase: MimiRunPhase): string {
     completed: 'Completed',
     failed: 'Failed',
     cancelled: 'Stopped',
+    interrupted: 'Interrupted',
   };
   return labels[phase];
 }
@@ -530,6 +531,24 @@ export function GlobalMimi() {
       if (!active) return;
       if (historyResult.status === 'fulfilled') {
         setConversations(historyResult.value);
+        const interrupted = historyResult.value.flatMap((item) => {
+          const last = item.messages[item.messages.length - 1];
+          if (!last || last.role !== 'assistant' || last.content.trim()) return [];
+          const previousUser = [...item.messages].reverse().find((message) => message.role === 'user');
+          return [{
+            [item.id]: {
+              taskID: last.id,
+              messageID: last.id,
+              prompt: previousUser?.content ?? '',
+              status: 'interrupted' as const,
+              phase: 'interrupted' as const,
+              summary: '',
+              startedAt: item.updated_at,
+              error: 'This task was interrupted when IDIOS or the page stopped.',
+            },
+          }];
+        });
+        if (interrupted.length) setActiveRuns((current) => Object.assign({}, current, ...interrupted));
         const saved = historyResult.value.find((item) => item.id === conversationID)
           // Never replace a thread that only this browser holds with another one.
           ?? (messages.length ? undefined : historyResult.value.find((item) => item.id === LEGACY_MIMI_CONVERSATION_ID));
@@ -928,6 +947,11 @@ export function GlobalMimi() {
     };
     setConversations((current) => [pendingConversation, ...current.filter((item) => item.id !== runConversationID)]
       .sort((left, right) => right.updated_at.localeCompare(left.updated_at)));
+    void persistConversationSnapshot(runConversationID, runConversationCreatedAt, initialMessages).catch(() => {
+      if (activeConversationIDRef.current === runConversationID) {
+        setPersistenceNotice('Mimi started the task, but could not save its recovery point.');
+      }
+    });
 
     let streamedContent = '';
     let streamedSummary = '';
@@ -1474,12 +1498,12 @@ export function GlobalMimi() {
       {activeRun && activeRun.status !== 'completed' && <section className="global-mimi__run-status" role="status" aria-live="polite">
         <div>
           <span className={activeRun.status === 'running' ? 'is-running' : 'is-stopped'} />
-          <strong>{activeRun.status === 'running' ? mimiRunPhaseLabel(activeRun.phase) : activeRun.phase === 'failed' ? 'Task failed' : 'Task stopped'}</strong>
+          <strong>{activeRun.status === 'running' ? mimiRunPhaseLabel(activeRun.phase) : activeRun.status === 'interrupted' ? 'Task interrupted' : activeRun.phase === 'failed' ? 'Task failed' : 'Task stopped'}</strong>
           {activeRun.model && <small>{activeRun.local ? 'Local' : 'Cloud'} · {activeRun.provider_id}/{activeRun.model}</small>}
         </div>
         <p>{activeRun.status === 'running' ? 'This task keeps running when you switch to another conversation.' : activeRun.error}</p>
         {activeRun.status === 'running' && <button type="button" onClick={cancelGeneration}>Stop this task</button>}
-        {activeRun.status === 'failed' && <button type="button" onClick={() => { setDraft(activeRun.prompt); composerRef.current?.focus(); }}>Restore prompt</button>}
+        {(activeRun.status === 'failed' || activeRun.status === 'interrupted') && <button type="button" onClick={() => { setDraft(activeRun.prompt); composerRef.current?.focus(); }}>Restore prompt</button>}
       </section>}
 
       {error && <div className="global-mimi__error" role="alert">{error}
