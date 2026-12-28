@@ -174,3 +174,6 @@ assert.ok(companion.includes('This task keeps running when you switch to another
 assert.ok(companion.includes('mimiRunPhaseLabel(activeRun.phase)'), 'the UI must display an explicit typed task phase');
 assert.ok(companion.includes('disabled={!conversationReady || renameOpen || renamingConversation} onSearch={setConversationSearch}'), 'conversation switching must not be disabled by another conversation running');
 assert.ok(companion.includes('runs={activeRuns}'), 'the conversation list must show background task states');
+assert.ok(companion.includes('folder.markSessionStarted(streamEvent.session_id)'), 'a background folder session must be remembered without replacing the active Folder selection');
+assert.ok(companion.includes('Advanced generation · Global chat'), 'generation tuning must be separated from routine model and connection settings');
+assert.ok(companion.includes('Provider and model defaults for new Global and Folder conversations.'), 'model-setting scope must be described accurately');
