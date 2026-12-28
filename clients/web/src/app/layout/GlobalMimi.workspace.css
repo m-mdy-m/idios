@@ -105,3 +105,17 @@
   white-space: nowrap;
 }
 .global-mimi__sidebar li .global-mimi__run-indicator.is-failed { color: var(--red); }
+
+.global-mimi__advanced-settings {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+.global-mimi__advanced-settings > summary {
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+.global-mimi__advanced-settings[open] > summary { margin-bottom: 10px; }
