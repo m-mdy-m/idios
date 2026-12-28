@@ -66,6 +66,8 @@ func probe() {
 	if os.Getenv("IDIOS_PROBE") == "parent" {
 		child := exec.Command(os.Args[0])
 		child.Env = append(os.Environ(), "IDIOS_PROBE=child")
+		// An AppContainer may not open NUL, which exec uses for unset handles.
+		child.Stdin, child.Stderr = os.Stdin, os.Stderr
 		output, err := child.Output()
 		report("spawn-child", err)
 		for _, line := range strings.Split(string(output), "\n") {
