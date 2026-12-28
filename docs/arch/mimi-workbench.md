@@ -91,7 +91,7 @@ A wrapper that merely scans prompt text or refuses a few command spellings is no
 
 ## Folder mode in the chat
 
-`POST /api/mimi/agent/stream` takes `question`, `root`, `provider_id`, `model`, `allow_cloud` and `session_id`, and answers with server-sent events: `start`, one `tool` per call, then `answer` and `done`, or `error`. It runs the same loop as `idios mimi ask` on the folder granted through `/api/mimi/workspace`; there is no second grant. It is read-only unless `allow_actions` is set (see Actions).
+`POST /api/mimi/agent/stream` takes `question`, `root`, `provider_id`, `model`, `allow_cloud` and `session_id`, and answers with server-sent events: `start`, one `tool` per call, then `answer` and `done`, or `error`. It runs the same loop as `idios mimi ask` on the folder granted through `/api/mimi/workspace`; there is no second grant. Local Folder mode exposes `edit` and `write` proposals when a local model is selected; every file change requires approval of its exact diff. The Workbench and cloud-model paths remain read-only. `allow_actions` is required only for command execution (see Actions).
 
 - `root` must equal the granted folder, so a switch made elsewhere is not used silently.
 - The grant is rechecked before every tool call and every model call. After a revoke or switch nothing more is sent.
@@ -123,9 +123,9 @@ Folder mode conversations are saved in the Engine database. `mimi_sessions` name
 
 ## Actions
 
-With `allow_actions` (chat) or `--act` (CLI) the agent also gets `edit`, `write` and `run` (`internal/mimi/action`). This applies to Folder mode and the CLI agent only; the Workbench page itself still cannot write or run.
+Local Folder mode exposes `edit` and `write` (`internal/mimi/action`) by default for local models, but each proposal waits for explicit user approval. The `allow_actions` chat option adds `run`; the CLI still requires `--act` for all three action tools. The Workbench page itself cannot write or run.
 
-- Every action is approved on its own. There is no standing grant and no "always allow".
+- Every file change and command is approved on its own. There is no standing grant and no "always allow".
 - Local models only. The CLI needs an interactive terminal; a pipe cannot approve.
 - `edit` and `write` follow the same path rules as reading: no hidden or credential files, no symlinks, text files up to 1 MiB, existing directory. The user sees a diff with control and bidirectional characters spelled out. A diff over 32 KiB is refused. The file must still be what the diff was made from, is replaced atomically and keeps its permissions. A file with mixed line endings must be matched exactly.
 - Undo data (`mimi_changes`) is saved before the write. `idios mimi undo ID` or the chat restores the file, only if nothing changed it since. It is kept when a session is deleted, holds file contents and is part of a workspace backup.
