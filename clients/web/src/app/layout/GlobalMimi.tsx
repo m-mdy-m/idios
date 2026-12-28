@@ -1130,29 +1130,31 @@ export function GlobalMimi() {
       }
     } catch (cause) {
       const wasCancelled = controller.signal.aborted || (cause instanceof Error && cause.name === 'AbortError');
+      outcome = wasCancelled ? 'cancelled' : 'failed';
       const safeSummary = safeProgressSummary(streamedSummary).trim();
       const progressNote = safeSummary
         ? '\nLast progress summary: ' + safeSummary
         : '';
+      const taskError = wasCancelled
+        ? (streamedContent.trim()
+          ? 'Generation stopped. The partial answer is preserved above.'
+          : 'Generation stopped before Mimi returned an answer.')
+        : (cause instanceof Error ? cause.message : 'Mimi could not complete this response.');
+      updateTaskState({
+        status: outcome,
+        phase: outcome,
+        error: taskError + progressNote,
+      });
       if (activeConversationIDRef.current === targetConversationID) {
         if (!learn) setRetryPrompt(prompt);
-        if (wasCancelled) {
-          setError((streamedContent.trim()
-            ? 'Generation stopped. The partial answer is preserved above.'
-            : 'Generation stopped before Mimi returned an answer.') + progressNote);
-        } else {
-          const message = cause instanceof Error ? cause.message : 'Mimi could not complete this response.';
-          setError(message + progressNote);
-          if (!streamedContent) setDraft(prompt);
-        }
+        setError(taskError + progressNote);
         if (folderRoot) void folder.refresh(); // the grant may have changed
       }
-      if (!streamedContent) {
-        // Keep the user's prompt in its conversation even when this run fails
-        // in the background; the retry action may be shown in another chat.
-        publishRunMessages(runMessages.filter((message) => message.id !== assistantMessage.id));
-      }
+      // Preserve the empty assistant turn as a durable failed/stopped task;
+      // startup will restore it as interrupted/terminal rather than losing it.
+      if (!streamedContent) publishRunMessages(runMessages);
     } finally {
+      updateTaskState({ status: 'saving', phase: 'saving' });
       for (const approvalID of approvalIDs) folder.clearApproval(approvalID);
       if (runAbortControllersRef.current.get(runKey) === controller) runAbortControllersRef.current.delete(runKey);
       setRunningKeys((current) => current.filter((key) => key !== runKey));
@@ -1171,19 +1173,39 @@ export function GlobalMimi() {
       }
 
       // Persist the completed run to its own conversation even when the user
-      // has switched to another chat while it was running.
-      if (runMessages.length) {
-        const finalConversation = { ...runConversation, messages: runMessages.slice(-MAX_MESSAGES), updated_at: new Date().toISOString() };
-        const saveRequest = persistenceQueueRef.current.then(() => api.saveAIAgentConversation(finalConversation)).then(() => undefined);
+      // has switched to another chat. A deleted conversation is never resurrected.
+      if (runMessages.length && !deletedConversationIDsRef.current.has(targetConversationID)) {
+        const finalMessages = runMessages.slice(-MAX_MESSAGES);
+        const finalConversation = { ...runConversation, messages: finalMessages, updated_at: new Date().toISOString() };
+        const persistedMessages = finalMessages.map((message) => message.id === assistantMessage.id && outcome !== 'completed'
+          ? { ...message, id: persistTaskMessageID(message.id, runKey, outcome) }
+          : message);
+        const persistedConversation = { ...finalConversation, messages: persistedMessages };
+        const saveRequest = persistenceQueueRef.current
+          .then(() => api.saveAIAgentConversation(persistedConversation))
+          .then(() => undefined);
         persistenceQueueRef.current = saveRequest.catch(() => undefined);
-        void saveRequest
-          .then(() => {
+        try {
+          await saveRequest;
+          if (!deletedConversationIDsRef.current.has(targetConversationID)) {
             setConversations((current) => [
               finalConversation,
               ...current.filter((item) => item.id !== targetConversationID),
             ].sort((left, right) => right.updated_at.localeCompare(left.updated_at)));
-          })
-          .catch(() => setPersistenceNotice('Could not sync chat history to the IDIOS database. The browser copy is still available.'));
+          }
+          updateTaskState({ status: outcome, phase: outcome });
+        } catch {
+          updateTaskState({
+            status: outcome,
+            phase: outcome,
+            error: 'The task finished, but its conversation could not be saved to the IDIOS database.',
+          });
+          if (activeConversationIDRef.current === targetConversationID) {
+            setPersistenceNotice('The task finished, but its conversation could not be saved to the IDIOS database.');
+          }
+        }
+      } else {
+        updateTaskState({ status: outcome, phase: outcome });
       }
     }
   }
