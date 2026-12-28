@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Mimi runtime sandbox (#151)
+
+- On Windows the Nodecode runtime can start in an AppContainer with no network and no access to the user's files; it reaches only the model proxy and workspace broker through a bridge.
+- Escape tests and a sandboxed run of the real core are part of CI. Other operating systems fail closed.
+- Not wired into the product yet.
+
 ### Mimi Nodecode core in the tree (#151)
 
 - `third_party/nodecode` holds the runtime core of Nodecode v0.1.23 (MIT), without its terminal UI, CLI, ACP or importers, and builds to one executable that the Go RPC adapter drives.

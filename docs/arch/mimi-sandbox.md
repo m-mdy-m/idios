@@ -23,3 +23,26 @@ The approval shows the program that will start, its arguments, folder and timeou
 - The whole process tree is contained and killed with the run.
 - Fail closed: if the sandbox cannot start, the command does not run.
 - Tests that prove escapes fail, per platform.
+
+## Nodecode runtime sandbox (#151)
+
+The decision above is about commands Mimi asks to run. The Nodecode runtime is different: its one tool evaluates arbitrary code, so it only starts inside `internal/mimi/sandbox`.
+
+| Operating system | Runtime |
+| --- | --- |
+| Windows | AppContainer with no capability, inside a job object |
+| Linux, macOS, mobile | Does not start |
+
+- Files: the pinned distribution read-only and one private home read-write are granted to the container identity.
+- Network: none. `mimi-bridge`, the first process inside, listens on the container's loopback and forwards over two inherited pipes. The host dials only the model proxy and workspace broker of that session.
+- Processes: all are in the job from their first instruction, limited in number and memory, and die with it.
+- The environment is the launch specification plus `SystemRoot`, `PATH` and profile folders pointed at the private home.
+
+`go test ./internal/mimi/sandbox/` on Windows runs a hostile program that tries to read and write outside, reach a host listener and the internet, and do the same from a child process. The `Nodecode core` workflow also runs the real core inside the sandbox against a fake model.
+
+Known limits:
+
+- Verified on the `windows-2025` CI runner only, not on a desktop Windows 10 or 11 with a standard user account.
+- An AppContainer can still read what Windows grants every app package, such as `C:\Windows` and `C:\Program Files`.
+- The access entries added to the two folders stay after the session.
+- Nothing in the product starts the runtime yet.
