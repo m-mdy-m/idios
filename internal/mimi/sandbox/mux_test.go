@@ -230,3 +230,19 @@ func TestSlowBrokerDialDoesNotBlockTheBridgeReader(t *testing.T) {
 		t.Fatal("the second broker dial waited for the first dial to finish")
 	}
 }
+
+func TestServeSandboxRejectsTooManyTargetListeners(t *testing.T) {
+	if err := ServeSandbox(nil, nil, make([]net.Listener, 257)); err == nil {
+		t.Fatal("ServeSandbox accepted more than 256 target listeners")
+	}
+}
+
+func TestServeHostRejectsTooManyTargetAddresses(t *testing.T) {
+	targets := make([]string, 257)
+	for index := range targets {
+		targets[index] = "127.0.0.1:43170"
+	}
+	if err := ServeHost(bytes.NewReader(nil), &bytes.Buffer{}, targets); err == nil {
+		t.Fatal("ServeHost accepted more than 256 target addresses")
+	}
+}
