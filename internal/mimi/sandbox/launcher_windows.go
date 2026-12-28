@@ -229,15 +229,10 @@ func (l Laufunc (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpe
 		}
 		granted = append(granted, access.Path)
 	}
-	process, err := start(sid, bridge, targets, origins, spec, l.Stderr)
+	process, err := start(sid, bridge, targets, origins, spec, l.Stderr, granted, sidText, systemRoot)
 	if err != nil {
 		_ = removeSandboxACLs(systemRoot, sidText, granted)
 		return nil, err
-	}
-	if managed, ok := process.(*windowsProcess); ok {
-		managed.aclPaths = append([]string(nil), granted...)
-		managed.sidText = sidText
-		managed.systemRoot = systemRoot
 	}
 	return process, nil
 }
@@ -318,7 +313,7 @@ func containerSID(home string) (*syscall.SID, error) {
 	return sid, nil
 }
 
-func start(sid *syscall.SID, bridge string, targets, origins []string, spec nodecode.LaunchSpec, stderr io.Writer) (_ nodecode.Process, err error) {
+func start(sid *syscall.SID, bridge string, targets, origins []string, spec nodecode.LaunchSpec, stderr io.Writer, aclPaths []string, sidText, systemRoot string) (_ nodecode.Process, err error) {
 	var parent, child []*os.File
 	defer func() {
 		for _, file := range child {
@@ -435,7 +430,7 @@ func start(sid *syscall.SID, bridge string, targets, origins []string, spec node
 	}
 	_ = syscall.CloseHandle(process.Thread)
 
-	sandboxed := &windowsProcess{stdin: ours[0], stdout: ours[1], process: process.Process, job: syscall.Handle(job)}
+	sandboxed := &windowsProcess{stdin: ours[0], stdout: ours[1], process: process.Process, job: syscall.Handle(job), aclPaths: append([]string(nil), aclPaths...), sidText: sidText, systemRoot: systemRoot}
 	go func() { _, _ = io.Copy(stderr, ours[2]); _ = ours[2].Close() }()
 	go func() {
 		_ = ServeHost(ours[3], ours[4], targets)
