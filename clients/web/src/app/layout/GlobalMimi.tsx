@@ -490,6 +490,12 @@ export function GlobalMimi() {
   const busy = runningKeys.includes(activeRunKey);
   const activeTaskState = taskStates[activeRunKey] ?? taskStates[`conversation:${conversationID}`];
   const hasConversationTask = Object.values(taskStates).some((task) => task.conversationID === conversationID && (task.status === 'running' || task.status === 'saving'));
+  const backgroundTasks = useMemo(
+    () => Object.entries(taskStates)
+      .filter(([key, task]) => !key.startsWith('conversation:') && task.status !== 'completed')
+      .sort((left, right) => right[1].startedAt.localeCompare(left[1].startedAt)),
+    [taskStates],
+  );
   const streamingMessageID = streamingMessageIDs[activeRunKey] ?? '';
   const streamingSummary = streamingSummaries[activeRunKey] ?? '';
   const [toolSteps, setToolSteps] = useState<Record<string, MimiToolStep[]>>({});
@@ -1363,6 +1369,31 @@ export function GlobalMimi() {
       {expanded && <MimiConversationList conversations={visibleConversations} activeID={conversationID} search={conversationSearch}
         disabled={!conversationReady || renameOpen || renamingConversation} onSearch={setConversationSearch}
         onSelect={(id) => void switchConversation(id)} onNew={() => void startNewConversation()} />}
+      {backgroundTasks.length > 0 && <details className="global-mimi__background-tasks" open>
+        <summary>Background tasks · {backgroundTasks.length}</summary>
+        <div className="global-mimi__background-task-list">
+          {backgroundTasks.map(([runKey, task]) => {
+            const folderTask = runKey.startsWith('folder:');
+            const title = task.prompt.replace(/\\s+/g, ' ').slice(0, 76) || 'Mimi task';
+            return <article key={runKey}>
+              <div>
+                <span className={task.status === 'running' ? 'is-running' : 'is-stopped'} />
+                <strong>{mimiTaskPhaseLabel(task.phase)}</strong>
+                <small>{folderTask ? 'Folder session' : 'Conversation'} · {task.model || 'Model pending'}</small>
+              </div>
+              <p>{title}</p>
+              <button type="button" onClick={() => {
+                if (folderTask) {
+                  if (!folder.active) folder.toggle();
+                  folder.setSessionID(runKey.slice('folder:'.length));
+                } else {
+                  void switchConversation(task.conversationID);
+                }
+              }}>{folderTask ? 'Open session' : 'Open conversation'}</button>
+            </article>;
+          })}
+        </div>
+      </details>}
 
       <div className="global-mimi__conversation-toolbar" aria-label="Conversation controls">
         <button type="button" className="global-mimi__icon-button" onClick={() => void startNewConversation()} disabled={!conversationReady || renameOpen} aria-label="New conversation" title="New conversation"><Plus size={16} /></button>
