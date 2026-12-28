@@ -302,8 +302,12 @@ func serveHostWithDial(in io.Reader, out io.Writer, targets []string, dial func(
 	m := newMux(out)
 	var dials sync.WaitGroup
 	err := m.read(in, func(id uint32, target int) {
+		if target < 0 || target >= len(normalized) {
+			_ = m.send(id, frameClose, nil)
+			return
+		}
 		reservation, reserved := m.reserveOpen(id)
-		if target < 0 || target >= len(normalized) || !reserved {
+		if !reserved {
 			_ = m.send(id, frameClose, nil)
 			return
 		}
