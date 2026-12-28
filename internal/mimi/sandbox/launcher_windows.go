@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -92,26 +91,125 @@ func noInherit(handle uintptr) {
 }
 
 // Launch implements nodecode.SandboxLauncher. Any failure leaves nothing running.
-func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecode.Process, error) {
+func (l Laufunc (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecode.Process, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if spec.NetworkPolicy != "loopback-brokers-only" || spec.RawWorkspaceMounted || l.BridgePath == "" {
+	if spec.NetworkPolicy != "loopback-brokers-only" || spec.RawWorkspaceMounted ||
+		!spec.NoHostHome || !spec.NoHostCredentials || !spec.NoUnapprovedMounts || l.BridgePath == "" {
 		return nil, errors.New("launch specification is not one this sandbox can enforce")
 	}
-	bridge, err := filepath.EvalSymlinks(l.BridgePath)
-	if err != nil {
-		return nil, fmt.Errorf("resolve the sandbox bridge: %w", err)
-	}
-	// Both sides are resolved: a short 8.3 name and its long form differ.
-	root, err := filepath.EvalSymlinks(spec.DistributionRoot)
+
+	// Resolve and validate every path before changing host ACLs. The only
+	// filesystem grants are the pinned distribution (read-only) and private
+	// Nodecode home (read/write); the user workspace is broker-only.
+	root, err := resolveWindowsDirectory(spec.DistributionRoot)
 	if err != nil {
 		return nil, fmt.Errorf("resolve the distribution: %w", err)
 	}
-	if relative, err := filepath.Rel(root, bridge); err != nil || !filepath.IsLocal(relative) {
-		return nil, errors.New("the sandbox bridge must be inside the distribution")
+	home, err := resolveWindowsDirectory(spec.PrivateHome)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the private Nodecode home: %w", err)
 	}
-	sid, err := containerSID(spec.PrivateHome)
+	if sameWindowsPath(root, home) || insideWindowsPath(root, home) || insideWindowsPath(home, root) {
+		return nil, errors.New("the private Nodecode home must be separate from the distribution")
+	}
+	bridge, err := resolveWindowsFile(l.BridgePath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the sandbox bridge: %w", err)
+	}
+	binary, err := resolveWindowsFile(spec.BinaryPath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the Nodecode executable: %w", err)
+	}
+	if !insideWindowsPath(root, bridge) || !insideWindowsPath(root, binary) {
+		return nil, errors.New("the bridge and Nodecode executable must be inside the pinned distribution")
+	}
+	working, err := resolveWindowsDirectory(spec.WorkingDirectory)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the working directory: %w", err)
+	}
+	if !sameWindowsPath(home, working) && !insideWindowsPath(home, working) {
+		return nil, errors.New("the working directory must be inside the private Nodecode home")
+	}
+	storePath, err := filepath.Abs(filepath.Clean(spec.StorePath))
+	if err != nil {
+		return nil, fmt.Errorf("resolve Nodecode store path: %w", err)
+	}
+	storeParent, err := filepath.EvalSymlinks(filepath.Dir(storePath))
+	if err != nil {
+		return nil, fmt.Errorf("resolve Nodecode store directory: %w", err)
+	}
+	storePath = filepath.Join(storeParent, filepath.Base(storePath))
+	if resolved, resolveErr := filepath.EvalSymlinks(storePath); resolveErr == nil {
+		storePath = resolved
+	}
+	if !insideWindowsPath(home, storePath) {
+		return nil, errors.New("Nodecode store must be inside its private home")
+	}
+
+	if len(spec.Filesystem) != 2 {
+		return nil, errors.New("sandbox requires exactly the distribution and private-home filesystem grants")
+	}
+	seenDistribution, seenHome := false, false
+	filesystem := make([]nodecode.PathAccess, 0, 2)
+	for _, access := range spec.Filesystem {
+		path, err := resolveWindowsDirectory(access.Path)
+		if err != nil {
+			return nil, fmt.Errorf("resolve sandbox filesystem grant: %w", err)
+		}
+		switch {
+		case sameWindowsPath(path, root) && access.ReadOnly && !access.ReadWrite && !seenDistribution:
+			seenDistribution = true
+			filesystem = append(filesystem, nodecode.PathAccess{Path: root, ReadOnly: true})
+		case sameWindowsPath(path, home) && access.ReadWrite && !access.ReadOnly && !seenHome:
+			seenHome = true
+			filesystem = append(filesystem, nodecode.PathAccess{Path: home, ReadWrite: true})
+		default:
+			return nil, fmt.Errorf("sandbox filesystem grant %q is outside the approved distribution/private-home policy", access.Path)
+		}
+	}
+	if !seenDistribution || !seenHome {
+		return nil, errors.New("sandbox filesystem grants are incomplete")
+	}
+
+	for name, value := range spec.Environment {
+		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "=\\x00") || strings.ContainsRune(value, 0) {
+			return nil, fmt.Errorf("invalid sandbox environment entry %q", name)
+		}
+		switch strings.ToUpper(name) {
+		case "SYSTEMROOT", "PATH", "USERPROFILE", "APPDATA", "LOCALAPPDATA":
+			return nil, fmt.Errorf("sandbox environment cannot override reserved variable %q", name)
+		}
+	}
+	if len(spec.AllowedNetworkDestinations) > 256 {
+		return nil, errors.New("sandbox supports at most 256 loopback destinations")
+	}
+	var targets, origins []string
+	for _, origin := range spec.AllowedNetworkDestinations {
+		target, err := normalizeLoopbackOrigin(origin)
+		if err != nil {
+			return nil, fmt.Errorf("allowed destination %q: %w", origin, err)
+		}
+		targets, origins = append(targets, target), append(origins, origin)
+	}
+
+	systemRoot := os.Getenv("SystemRoot")
+	if strings.TrimSpace(systemRoot) == "" {
+		return nil, errors.New("SystemRoot is not available; refusing to alter sandbox ACLs")
+	}
+	icacls := filepath.Join(systemRoot, "System32", "icacls.exe")
+	if _, err := resolveWindowsFile(icacls); err != nil {
+		return nil, fmt.Errorf("resolve icacls: %w", err)
+	}
+	spec.DistributionRoot = root
+	spec.PrivateHome = home
+	spec.BinaryPath = binary
+	spec.WorkingDirectory = working
+	spec.StorePath = storePath
+	spec.Filesystem = filesystem
+
+	sid, err := containerSID(home)
 	if err != nil {
 		return nil, err
 	}
@@ -119,33 +217,89 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 	if err != nil {
 		return nil, err
 	}
-	for _, access := range spec.Filesystem {
+	granted := make([]string, 0, 2)
+	for _, access := range filesystem {
 		rights := "(OI)(CI)(RX)"
 		if access.ReadWrite {
 			rights = "(OI)(CI)(M)"
 		}
-		icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
 		if output, err := exec.CommandContext(ctx, icacls, access.Path, "/grant", "*"+sidText+":"+rights, "/T", "/Q").CombinedOutput(); err != nil {
+			_ = removeSandboxACLs(systemRoot, sidText, granted)
 			return nil, fmt.Errorf("grant the sandbox access to %s: %w: %s", access.Path, err, output)
 		}
+		granted = append(granted, access.Path)
 	}
-
-	var targets, origins []string
-	for _, origin := range spec.AllowedNetworkDestinations {
-		parsed, err := url.Parse(origin)
-		if err != nil || parsed.Port() == "" {
-			return nil, fmt.Errorf("allowed destination %q has no port", origin)
-		}
-		targets, origins = append(targets, parsed.Host), append(origins, origin)
+	process, err := start(sid, bridge, targets, origins, spec, l.Stderr)
+	if err != nil {
+		_ = removeSandboxACLs(systemRoot, sidText, granted)
+		return nil, err
 	}
-	stderr := l.Stderr
-	if stderr == nil {
-		stderr = io.Discard
+	if managed, ok := process.(*windowsProcess); ok {
+		managed.aclPaths = append([]string(nil), granted...)
+		managed.sidText = sidText
+		managed.systemRoot = systemRoot
 	}
-	return start(sid, bridge, targets, origins, spec, stderr)
+	return process, nil
 }
 
-// containerSID creates, or finds again, the identity that owns this private home.
+func resolveWindowsDirectory(path string) (string, error) {
+	canonical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(canonical)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", errors.New("path is not a directory")
+	}
+	return canonical, nil
+}
+
+func resolveWindowsFile(path string) (string, error) {
+	canonical, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(canonical)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("path is not a regular file")
+	}
+	return canonical, nil
+}
+
+func sameWindowsPath(left, right string) bool {
+	return strings.EqualFold(filepath.Clean(left), filepath.Clean(right))
+}
+
+func insideWindowsPath(root, candidate string) bool {
+	relative, err := filepath.Rel(root, candidate)
+	if err != nil || relative == "." || filepath.IsAbs(relative) || !filepath.IsLocal(relative) {
+		return false
+	}
+	return relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}
+
+func removeSandboxACLs(systemRoot, sidText string, paths []string) error {
+	if sidText == "" || len(paths) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	icacls := filepath.Join(systemRoot, "System32", "icacls.exe")
+	var joined error
+	for index := len(paths) - 1; index >= 0; index-- {
+		if output, err := exec.CommandContext(ctx, icacls, paths[index], "/remove", "*"+sidText, "/T", "/Q").CombinedOutput(); err != nil {
+			joined = errors.Join(joined, fmt.Errorf("remove sandbox ACL from %s: %w: %s", paths[index], err, output))
+		}
+	}
+	return joined
+}
+erSID creates, or finds again, the identity that owns this private home.
 func containerSID(home string) (*syscall.SID, error) {
 	digest := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(home))))
 	name, err := syscall.UTF16PtrFromString(fmt.Sprintf("idios.mimi.%x", digest[:12]))
