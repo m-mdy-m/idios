@@ -462,6 +462,7 @@ of stacking."
      (:file "store/backup")
      (:file "idios-carried" :pathname "../idios/carried")
      (:file "idios-stubs" :pathname "../idios/stubs")
+     (:file "idios-windows" :pathname "../idios/windows")
      (:file "idios-host" :pathname "../idios/host")
      ;; import: another coding agent's home brought into this one. Readers
      ;; per artifact shape (yaml, toml, shape), the conventions that say
