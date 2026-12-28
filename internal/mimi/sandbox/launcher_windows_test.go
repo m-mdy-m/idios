@@ -281,6 +281,7 @@ func TestStaleSandboxLeaseRecoversAbandonedACLs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer lease.release()
 
 	icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
 	for _, path := range []string{distribution, home} {
