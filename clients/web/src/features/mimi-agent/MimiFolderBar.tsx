@@ -26,7 +26,7 @@ export function MimiFolderBar({ folder, busy, onLearn }: { folder: MimiFolder; b
         <button type="button" onClick={() => void folder.revoke()} disabled={folder.loading} title="Revoke folder access"><Unplug size={12} /> Revoke</button>
       </div>
       <div className={styles.row}>
-        <select aria-label="Session" value={folder.sessionID} disabled={busy || folder.loading} onChange={(event) => folder.setSessionID(event.target.value)}>
+        <select aria-label="Session" value={folder.sessionID} disabled={folder.loading} onChange={(event) => folder.setSessionID(event.target.value)}>
           <option value="">New session</option>
           {folder.sessions.map((session) => <option key={session.id} value={session.id}>{session.title}</option>)}
         </select>
