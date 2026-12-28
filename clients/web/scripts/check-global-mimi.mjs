@@ -177,3 +177,8 @@ assert.ok(companion.includes('runs={activeRuns}'), 'the conversation list must s
 assert.ok(companion.includes('folder.markSessionStarted(streamEvent.session_id)'), 'a background folder session must be remembered without replacing the active Folder selection');
 assert.ok(companion.includes('Advanced generation · Global chat'), 'generation tuning must be separated from routine model and connection settings');
 assert.ok(companion.includes('Provider and model defaults for new Global and Folder conversations.'), 'model-setting scope must be described accurately');
+assert.ok(companion.includes('const allowCloudForRun = folder.allowCloud') && companion.includes('const allowActionsForRun = folder.allowActions && !allowCloudForRun'), 'cloud consent and action permissions must be captured per task and cannot change after a conversation switch');
+assert.ok(companion.includes("status: 'saving'") && companion.includes("activeRun?.status === 'saving'"), 'conversation persistence must be a separate state from active model generation');
+assert.ok(!companion.slice(companion.indexOf('async function switchConversation'), companion.indexOf('async function renameConversation')).includes('await persistenceQueueRef.current'), 'conversation switching must not wait for database persistence');
+assert.ok(!companion.slice(companion.indexOf('async function startNewConversation'), companion.indexOf('async function clearConversation')).includes('await persistenceQueueRef.current'), 'starting a new conversation must not wait for database persistence');
+assert.ok(companion.includes('setExpanded(true); setOpen(true);') && companion.includes('aria-label="Open Mimi workspace"'), 'opening Mimi must enter the full workspace by default, with compact mode remaining available');
