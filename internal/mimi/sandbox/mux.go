@@ -387,6 +387,7 @@ func serveHostWithDialContext(in io.Reader, out io.Writer, targets []string, dia
 	dials.Wait()
 	return err
 }
+
 // ServeSandbox is the end inside the sandbox: connections accepted by
 // listeners[i] come out of the host connected to targets[i].
 func ServeSandbox(in io.Reader, out io.Writer, listeners []net.Listener) error {
