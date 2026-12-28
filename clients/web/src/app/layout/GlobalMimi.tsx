@@ -1020,6 +1020,7 @@ export function GlobalMimi() {
     followLatestRef.current = true;
     let streamedContent = '';
     let streamedSummary = '';
+    let outcome: 'completed' | 'failed' | 'cancelled' = 'completed';
     const approvalIDs: string[] = [];
 
     const runFolderAgent = async () => {
@@ -1078,6 +1079,26 @@ export function GlobalMimi() {
               return next;
             });
             runKey = nextRunKey;
+            // Upgrade the preflight recovery marker from the temporary Folder
+            // key to the durable server Session ID as soon as it exists.
+            const sessionRecovery = {
+              ...runConversation,
+              messages: runMessages.map((message) => message.id === assistantMessage.id
+                ? { ...message, id: persistTaskMessageID(message.id, nextRunKey, 'pending') }
+                : message),
+              updated_at: new Date().toISOString(),
+            };
+            const sessionRecoverySave = persistenceQueueRef.current
+              .then(() => deletedConversationIDsRef.current.has(targetConversationID)
+                ? undefined
+                : api.saveAIAgentConversation(sessionRecovery))
+              .then(() => undefined);
+            persistenceQueueRef.current = sessionRecoverySave.catch(() => undefined);
+            void sessionRecoverySave.catch(() => {
+              if (activeConversationIDRef.current === targetConversationID) {
+                setPersistenceNotice('Folder session started, but its recovery point could not be updated.');
+              }
+            });
           }
         } else if (streamEvent.type === 'approval') {
           approvalIDs.push(streamEvent.approval_id);
