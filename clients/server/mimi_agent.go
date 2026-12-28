@@ -325,9 +325,16 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 			}
 			background = strings.TrimSpace(strings.Join([]string{index, mentioned, earlier}, "\n\n"))
 			tools = append(tools, learnTool(files, learner, s.approveMimiAction(files, send)))
+			// Local Folder mode always lets Mimi propose file edits. The write
+			// itself remains impossible until the user approves the exact diff.
+			executor := &action.Executor{Access: files.with, Store: store, SessionID: turn.Session.ID, Approve: s.approveMimiAction(files, send)}
+			tools = append(tools, executor.FileTools()...)
+			guidance = action.FileGuidance
+			// Running a command has broader consequences than editing a file,
+			// so it remains behind the separate explicit opt-in.
 			if input.AllowActions {
-				executor := &action.Executor{Access: files.with, Store: store, SessionID: turn.Session.ID, Approve: s.approveMimiAction(files, send)}
-				tools, guidance = append(tools, executor.Tools()...), action.Guidance
+				tools = append(tools, executor.RunTools()...)
+				guidance = action.Guidance
 			}
 		}
 		if skill, ok := skillTool(input.Skills); ok {
@@ -367,6 +374,8 @@ func (s *Server) streamMimiAgent(w http.ResponseWriter, r *http.Request) {
 	case r.Context().Err() != nil: // the user stopped the run
 	case errors.Is(err, errMimiGrantChanged):
 		send(mimiAgentEvent{Type: "error", Code: "grant_changed", Message: err.Error()})
+	case errors.Is(err, agent.ErrUnknownTool):
+		send(mimiAgentEvent{Type: "error", Code: "tool_unavailable", Message: err.Error()})
 	case errors.Is(err, agent.ErrStepLimit):
 		send(mimiAgentEvent{Type: "error", Code: "step_limit", Message: "Mimi reached its step limit without an answer. Ask a narrower question."})
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
