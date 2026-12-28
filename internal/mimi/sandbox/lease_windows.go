@@ -231,7 +231,7 @@ func validateSandboxLeaseRecord(key string, record sandboxLeaseRecord) error {
 	if !sandboxLeaseKeyPattern.MatchString(key) || record.Profile != sandboxLeasePrefix+key {
 		return errors.New("sandbox lease profile name is invalid")
 	}
-	if record.SID != "" && !validAppContainerSID(record.SID) {
+	if !validAppContainerSID(record.SID) {
 		return errors.New("sandbox lease SID is invalid")
 	}
 	if len(record.Paths) != 2 {
@@ -265,8 +265,7 @@ func validAppContainerSID(value string) bool {
 }
 
 func cleanupSandboxLeaseRecord(record sandboxLeaseRecord) error {
-	if record.SID != "" {
-		for index := len(record.Paths) - 1; index >= 0; index-- {
+	for index := len(record.Paths) - 1; index >= 0; index-- {
 			path := record.Paths[index]
 			canonical, err := resolveDirectory(path)
 			if errors.Is(err, os.ErrNotExist) {
@@ -282,7 +281,6 @@ func cleanupSandboxLeaseRecord(record sandboxLeaseRecord) error {
 			if err := removeSandboxACL(path, record.SID); err != nil {
 				return err
 			}
-		}
 	}
 	return deleteAppContainerProfileByName(record.Profile)
 }
