@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"time"
 )
 
 const (
@@ -20,18 +21,32 @@ const (
 	chunkBytes  = 32 << 10
 	// maxStreams bounds what a hostile runtime can make the host open.
 	maxStreams = 16
+	// Each stream may buffer at most 8 frames while its destination is slow.
+	maxQueuedWritesPerStream = 8
+	maxDialWait = 2 * time.Second
 )
 
 // mux carries several connections over one pipe in each direction.
+type muxStream struct {
+	conn   net.Conn
+	writes chan []byte
+	done   chan struct{}
+	once   sync.Once
+}
+
+// mux carries several connections over one pipe in each direction. Writes to
+// each destination are queued separately so a slow reader cannot block frame
+// dispatch for every other stream.
 type mux struct {
 	out     io.Writer
 	writeMu sync.Mutex
 	mu      sync.Mutex
-	streams map[uint32]net.Conn
+	streams map[uint32]*muxStream
+	pending map[uint32]struct{}
 	next    uint32
 }
 
-func newMux(out io.Writer) *mux { return &mux{out: out, streams: map[uint32]net.Conn{}} }
+func newMux(out io.Writer) *mux { return &mux{out: out, streams: map[uint32]*muxStream{}, pending: map[uint32]struct{}{}} }
 
 func (m *mux) send(id uint32, kind byte, payload []byte) error {
 	frame := make([]byte, headerBytes+len(payload))
@@ -47,36 +62,145 @@ func (m *mux) send(id uint32, kind byte, payload []byte) error {
 
 func (m *mux) add(id uint32, conn net.Conn) bool {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, taken := m.streams[id]; taken || len(m.streams) >= maxStreams {
+	if _, taken := m.streams[id]; taken || len(m.streams)+len(m.pending) >= maxStreams {
+		m.mu.Unlock()
 		return false
 	}
-	m.streams[id] = conn
+	stream := &muxStream{conn: conn, writes: make(chan []byte, maxQueuedWritesPerStream), done: make(chan struct{})}
+	m.streams[id] = stream
+	m.mu.Unlock()
+	go m.writePump(id, stream)
 	return true
 }
 
-func (m *mux) get(id uint32) net.Conn {
+// reserveOpen bounds concurrent dials before any network operation starts.
+func (m *mux) reserveOpen(id uint32) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, taken := m.streams[id]; taken {
+		return false
+	}
+	if _, taken := m.pending[id]; taken || len(m.streams)+len(m.pending) >= maxStreams {
+		return false
+	}
+	m.pending[id] = struct{}{}
+	return true
+}
+
+func (m *mux) addReserved(id uint32, conn net.Conn) bool {
+	m.mu.Lock()
+	if _, reserved := m.pending[id]; !reserved {
+		m.mu.Unlock()
+		return false
+	}
+	delete(m.pending, id)
+	stream := &muxStream{conn: conn, writes: make(chan []byte, maxQueuedWritesPerStream), done: make(chan struct{})}
+	m.streams[id] = stream
+	m.mu.Unlock()
+	go m.writePump(id, stream)
+	return true
+}
+
+func (m *mux) failReserved(id uint32) {
+	m.mu.Lock()
+	delete(m.pending, id)
+	m.mu.Unlock()
+	_ = m.send(id, frameClose, nil)
+}
+
+func (m *mux) getStream(id uint32) *muxStream {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.streams[id]
 }
 
-func (m *mux) drop(id uint32) {
+func (m *mux) get(id uint32) net.Conn {
+	stream := m.getStream(id)
+	if stream == nil {
+		return nil
+	}
+	return stream.conn
+}
+
+func (m *mux) removeStream(id uint32, expected *muxStream, expectedConn net.Conn) bool {
 	m.mu.Lock()
-	conn := m.streams[id]
+	stream := m.streams[id]
+	if stream == nil || expected != nil && stream != expected || expectedConn != nil && stream.conn != expectedConn {
+		m.mu.Unlock()
+		return false
+	}
 	delete(m.streams, id)
 	m.mu.Unlock()
-	if conn != nil {
-		_ = conn.Close()
-	}
+	stream.once.Do(func() { close(stream.done) })
+	_ = stream.conn.Close()
+	return true
+}
+
+func (m *mux) drop(id uint32) {
+	m.removeStream(id, nil, nil)
+}
+
+func (m *mux) dropStream(id uint32, expected *muxStream) bool {
+	return m.removeStream(id, expected, nil)
+}
+
+func (m *mux) dropConn(id uint32, expected net.Conn) bool {
+	return m.removeStream(id, nil, expected)
 }
 
 func (m *mux) closeAll() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	for id, conn := range m.streams {
-		_ = conn.Close()
+	streams := make([]*muxStream, 0, len(m.streams))
+	for id, stream := range m.streams {
+		streams = append(streams, stream)
 		delete(m.streams, id)
+	}
+	clear(m.pending)
+	m.mu.Unlock()
+	for _, stream := range streams {
+		stream.once.Do(func() { close(stream.done) })
+		_ = stream.conn.Close()
+	}
+}
+
+// queueWrite copies one payload into the destination's bounded queue. It never
+// waits for the destination socket to become writable.
+func (m *mux) queueWrite(id uint32, payload []byte) bool {
+	stream := m.getStream(id)
+	if stream == nil {
+		return false
+	}
+	copyOfPayload := append([]byte(nil), payload...)
+	select {
+	case <-stream.done:
+		return false
+	case stream.writes <- copyOfPayload:
+		return true
+	default:
+		if m.dropStream(id, stream) {
+			_ = m.send(id, frameClose, nil)
+		}
+		return false
+	}
+}
+
+func (m *mux) writePump(id uint32, stream *muxStream) {
+	for {
+		select {
+		case <-stream.done:
+			return
+		case payload := <-stream.writes:
+			for len(payload) > 0 {
+				n, err := stream.conn.Write(payload)
+				if err != nil || n == 0 {
+					if m.dropStream(id, stream) {
+						_ = m.send(id, frameClose, nil)
+					}
+					return
+				}
+				payload = payload[n:]
+			}
+		}
 	}
 }
 
@@ -92,9 +216,8 @@ func (m *mux) pump(id uint32, conn net.Conn) {
 			break
 		}
 	}
-	// Only the side that still holds the stream announces its end.
-	if m.get(id) != nil {
-		m.drop(id)
+	// A stale reader must not close a newer stream that reused this ID.
+	if m.dropConn(id, conn) {
 		_ = m.send(id, frameClose, nil)
 	}
 }
@@ -122,11 +245,8 @@ func (m *mux) read(in io.Reader, open func(id uint32, target int)) error {
 			}
 			open(id, int(payload[0]))
 		case frameData:
-			if conn := m.get(id); conn != nil {
-				if _, err := conn.Write(payload); err != nil {
-					m.drop(id)
-					_ = m.send(id, frameClose, nil)
-				}
+			if m.get(id) != nil {
+				m.queueWrite(id, payload)
 			}
 		case frameClose:
 			m.drop(id)
@@ -139,27 +259,67 @@ func (m *mux) read(in io.Reader, open func(id uint32, target int)) error {
 // ServeHost is the trusted end. It reads what the sandbox sends on in and dials
 // only the addresses in targets; the sandbox chooses an index, never an address.
 func ServeHost(in io.Reader, out io.Writer, targets []string) error {
-	m := newMux(out)
-	return m.read(in, func(id uint32, target int) {
-		if target >= 0 && target < len(targets) {
-			// The targets are loopback listeners of this process.
-			if conn, err := net.Dial("tcp", targets[target]); err == nil {
-				if m.add(id, conn) {
-					go m.pump(id, conn)
-					return
-				}
-				_ = conn.Close()
-			}
-		}
-		_ = m.send(id, frameClose, nil)
+	return serveHostWithDial(in, out, targets, func(address string) (net.Conn, error) {
+		return net.DialTimeout("tcp", address, maxDialWait)
 	})
+}
+
+// serveHostWithDial keeps the shared reader independent from potentially slow
+// broker connection attempts. The dialer is injectable for deterministic tests.
+func serveHostWithDial(in io.Reader, out io.Writer, targets []string, dial func(string) (net.Conn, error)) error {
+	if len(targets) > 256 {
+		return errors.New("sandbox bridge supports at most 256 target addresses")
+	}
+	if dial == nil {
+		return errors.New("sandbox bridge dialer is required")
+	}
+	normalized := make([]string, len(targets))
+	for index, target := range targets {
+		host, port, err := net.SplitHostPort(target)
+		if err != nil {
+			return errors.New("sandbox bridge target must be a host:port pair")
+		}
+		normalized[index], err = loopbackAddress(host, port)
+		if err != nil {
+			return errors.New("sandbox bridge target must be a numeric loopback address")
+		}
+	}
+	m := newMux(out)
+	var dials sync.WaitGroup
+	err := m.read(in, func(id uint32, target int) {
+		if target < 0 || target >= len(normalized) || !m.reserveOpen(id) {
+			_ = m.send(id, frameClose, nil)
+			return
+		}
+		dials.Add(1)
+		go func() {
+			defer dials.Done()
+			conn, err := dial(normalized[target])
+			if err != nil {
+				m.failReserved(id)
+				return
+			}
+			if !m.addReserved(id, conn) {
+				_ = conn.Close()
+				m.failReserved(id)
+				return
+			}
+			go m.pump(id, conn)
+		}()
+	})
+	dials.Wait()
+	return err
 }
 
 // ServeSandbox is the end inside the sandbox: connections accepted by
 // listeners[i] come out of the host connected to targets[i].
 func ServeSandbox(in io.Reader, out io.Writer, listeners []net.Listener) error {
+	if len(listeners) > 256 {
+		return errors.New("sandbox bridge supports at most 256 target listeners")
+	}
 	m := newMux(out)
 	for index, listener := range listeners {
+		targetIndex := index
 		go func() {
 			for {
 				conn, err := listener.Accept()
@@ -170,7 +330,7 @@ func ServeSandbox(in io.Reader, out io.Writer, listeners []net.Listener) error {
 				m.next++
 				id := m.next
 				m.mu.Unlock()
-				if !m.add(id, conn) || m.send(id, frameOpen, []byte{byte(index)}) != nil {
+				if !m.add(id, conn) || m.send(id, frameOpen, []byte{byte(targetIndex)}) != nil {
 					_ = conn.Close()
 					continue
 				}
