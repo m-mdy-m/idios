@@ -72,12 +72,12 @@ func createSandboxLeaseAt(directory, profile, sid string, paths []string) (*sand
 		return nil, fmt.Errorf("lock AppContainer lease %s: %w", profile, err)
 	}
 	lease := &sandboxLease{
-		directory: directory,
-		key: key,
+		directory:  directory,
+		key:        key,
 		recordPath: filepath.Join(directory, key+".json"),
-		lockPath: lockPath,
-		lock: lock,
-		record: record,
+		lockPath:   lockPath,
+		lock:       lock,
+		record:     record,
 	}
 	encoded, err := json.Marshal(record)
 	if err == nil {
