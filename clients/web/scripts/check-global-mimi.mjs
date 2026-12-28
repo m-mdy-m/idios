@@ -74,7 +74,7 @@ assert.ok(styles.includes('.global-mimi__progress-summary') && !styles.includes(
 assert.ok(provider.includes('summary = strings.Join(parts, " ")'), 'all explicitly typed summary fragments in a provider delta must be combined');
 assert.ok(!companion.includes('message.reasoning') && !companion.includes('streamedReasoning'), 'private reasoning must never be stored in Mimi chat history');
 assert.ok(api.includes("reasoning_summary"), 'the shared API must recognize only explicitly labelled progress summaries');
-assert.ok(companion.includes('wasCancelled || message.id !== userMessage.id'), 'hard failures without partial output must not duplicate the restored prompt');
+assert.ok(companion.includes('mimiMessageIDWithRunStatus(assistantMessage.id, outcome)') && companion.includes('mimiRunStatusFromMessageID(last.id)'), 'cancelled and failed turns must retain a durable status marker in their conversation history');
 assert.ok(companion.includes('streamAbortControllersRef.current.values()') && companion.includes('streamAbortControllersRef.current.get(activeConversationIDRef.current)') && companion.includes('[isShelfReaderRoute]'), 'each conversation must own its stream and active work must stop on unmount or when the Shelf reader takes over');
 
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
@@ -169,7 +169,7 @@ assert.ok(companion.includes('updateConversationMessages(runConversationID'), 's
 assert.ok(companion.includes('folderSessionsByConversationRef.current') && companion.includes('folder.setSessionID(folderSessionsByConversationRef.current.get(selected.id) ?? \'\')'), 'Folder sessions must restore independently when conversations are switched');
 assert.ok(companion.includes('approvalsByConversation[conversationID]') && companion.includes('setApprovalsByConversation'), 'pending approvals must be scoped to their originating conversation');
 assert.ok(companion.includes('persistConversationSnapshot(runConversationID, runConversationCreatedAt, initialMessages)'), 'the user prompt and pending assistant turn must be persisted as a recovery point before generation');
-assert.ok(companion.includes("status: 'interrupted' as const") && companion.includes("phase: 'interrupted' as const"), 'a persisted empty assistant turn must be restored as interrupted after restart');
+assert.ok(companion.includes("const status = savedStatus ?? 'interrupted'") && companion.includes('phase: status'), 'an unfinished turn without a terminal marker must be restored as interrupted after restart');
 assert.ok(companion.includes('This task keeps running when you switch to another conversation.'), 'background tasks must remain visible after switching conversations');
 assert.ok(companion.includes('mimiRunPhaseLabel(activeRun.phase)'), 'the UI must display an explicit typed task phase');
 assert.ok(companion.includes('disabled={!conversationReady || renameOpen || renamingConversation} onSearch={setConversationSearch}'), 'conversation switching must not be disabled by another conversation running');
@@ -178,6 +178,7 @@ assert.ok(companion.includes('folder.markSessionStarted(streamEvent.session_id)'
 assert.ok(companion.includes('Advanced generation · Global chat'), 'generation tuning must be separated from routine model and connection settings');
 assert.ok(companion.includes('Provider and model defaults for new Global and Folder conversations.'), 'model-setting scope must be described accurately');
 assert.ok(companion.includes('const allowCloudForRun = folder.allowCloud') && companion.includes('const allowActionsForRun = folder.allowActions && !allowCloudForRun'), 'cloud consent and action permissions must be captured per task and cannot change after a conversation switch');
+assert.ok(companion.includes("status === 'cancelled'") && companion.includes("status === 'failed'"), 'persisted terminal statuses must distinguish a stop from a task failure');
 assert.ok(companion.includes("status: 'saving'") && companion.includes("activeRun?.status === 'saving'"), 'conversation persistence must be a separate state from active model generation');
 assert.ok(!companion.slice(companion.indexOf('async function switchConversation'), companion.indexOf('async function renameConversation')).includes('await persistenceQueueRef.current'), 'conversation switching must not wait for database persistence');
 assert.ok(!companion.slice(companion.indexOf('async function startNewConversation'), companion.indexOf('async function clearConversation')).includes('await persistenceQueueRef.current'), 'starting a new conversation must not wait for database persistence');
