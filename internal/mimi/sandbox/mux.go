@@ -259,8 +259,19 @@ func (m *mux) read(in io.Reader, open func(id uint32, target int)) error {
 // ServeHost is the trusted end. It reads what the sandbox sends on in and dials
 // only the addresses in targets; the sandbox chooses an index, never an address.
 func ServeHost(in io.Reader, out io.Writer, targets []string) error {
+	return serveHostWithDial(in, out, targets, func(address string) (net.Conn, error) {
+		return net.DialTimeout("tcp", address, maxDialWait)
+	})
+}
+
+// serveHostWithDial keeps the shared reader independent from potentially slow
+// broker connection attempts. The dialer is injectable for deterministic tests.
+func serveHostWithDial(in io.Reader, out io.Writer, targets []string, dial func(string) (net.Conn, error)) error {
 	if len(targets) > 256 {
 		return errors.New("sandbox bridge supports at most 256 target addresses")
+	}
+	if dial == nil {
+		return errors.New("sandbox bridge dialer is required")
 	}
 	normalized := make([]string, len(targets))
 	for index, target := range targets {
@@ -274,15 +285,16 @@ func ServeHost(in io.Reader, out io.Writer, targets []string) error {
 		}
 	}
 	m := newMux(out)
-	return m.read(in, func(id uint32, target int) {
+	var dials sync.WaitGroup
+	err := m.read(in, func(id uint32, target int) {
 		if target < 0 || target >= len(normalized) || !m.reserveOpen(id) {
 			_ = m.send(id, frameClose, nil)
 			return
 		}
-		// Dialing must not run in the shared frame-reader goroutine. It is
-		// bounded both by the active-stream reservation and by a short timeout.
+		dials.Add(1)
 		go func() {
-			conn, err := net.DialTimeout("tcp", normalized[target], maxDialWait)
+			defer dials.Done()
+			conn, err := dial(normalized[target])
 			if err != nil {
 				m.failReserved(id)
 				return
@@ -295,6 +307,8 @@ func ServeHost(in io.Reader, out io.Writer, targets []string) error {
 			go m.pump(id, conn)
 		}()
 	})
+	dials.Wait()
+	return err
 }
 
 // ServeSandbox is the end inside the sandbox: connections accepted by
