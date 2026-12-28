@@ -174,7 +174,7 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 	}
 
 	for name, value := range spec.Environment {
-		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "=\\x00") || strings.ContainsRune(value, 0) {
+		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "=\x00") || strings.ContainsRune(value, 0) {
 			return nil, fmt.Errorf("invalid sandbox environment entry %q", name)
 		}
 		switch strings.ToUpper(name) {
