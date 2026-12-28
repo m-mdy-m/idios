@@ -116,7 +116,7 @@ func TestSandboxedProgramCannotEscape(t *testing.T) {
 	defer cancel()
 	process, err := Launcher{BridgePath: bridge}.Launch(ctx, nodecode.LaunchSpec{
 		BinaryPath: program, WorkingDirectory: home, DistributionRoot: distribution, PrivateHome: home,
-		StorePath: filepath.Join(home, "store"),
+		StorePath:  filepath.Join(home, "store"),
 		Filesystem: []nodecode.PathAccess{{Path: distribution, ReadOnly: true}, {Path: home, ReadWrite: true}},
 		NoHostHome: true, NoHostCredentials: true, NoUnapprovedMounts: true,
 		Environment: map[string]string{
@@ -203,8 +203,8 @@ func TestLauncherRejectsUnsafeSpecificationsBeforeChangingACLs(t *testing.T) {
 			{Path: home, ReadWrite: true},
 		},
 		AllowedNetworkDestinations: []string{"http://127.0.0.1:43170"},
-		NetworkPolicy: "loopback-brokers-only",
-		NoHostHome: true, NoHostCredentials: true, NoUnapprovedMounts: true,
+		NetworkPolicy:              "loopback-brokers-only",
+		NoHostHome:                 true, NoHostCredentials: true, NoUnapprovedMounts: true,
 	}
 
 	t.Run("extra filesystem grant", func(t *testing.T) {
@@ -260,8 +260,52 @@ func assertNoAppContainerACL(t *testing.T, path string) {
 	if err != nil {
 		t.Fatalf("inspect ACLs under %s: %v: %s", path, err, output)
 	}
-	if regexp.MustCompile(`S-1-15-2-(?:[0-9]+-){6}[0-9]+`).Match(output) {
+	if regexp.MustCompile(`S-1-15-2(?:-[0-9]+)+`).Match(output) {
 		t.Errorf("temporary AppContainer ACE remains under %s:\n%s", path, output)
+	}
+}
+
+func TestStaleSandboxLeaseRecoversAbandonedACLs(t *testing.T) {
+	distribution, home, leaseDir := t.TempDir(), t.TempDir(), t.TempDir()
+	sid, profile, err := containerSID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer freeSid.Call(uintptr(unsafe.Pointer(sid)))
+	sidText, err := sid.String()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := createSandboxLeaseAt(leaseDir, profile, sidText, []string{distribution, home})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
+	for _, path := range []string{distribution, home} {
+		if output, err := exec.Command(icacls, path, "/grant", "*"+sidText+":(OI)(CI)(RX)", "/T", "/L", "/Q").CombinedOutput(); err != nil {
+			lease.release()
+			t.Fatalf("grant test AppContainer ACL on %s: %v: %s", path, err, output)
+		}
+	}
+
+	// A live lease must never be reclaimed by another launch.
+	if err := sweepStaleSandboxLeasesAt(leaseDir); err != nil {
+		t.Fatalf("sweep while the launch is active: %v", err)
+	}
+	if _, err := os.Stat(lease.recordPath); err != nil {
+		t.Fatalf("active lease record was removed: %v", err)
+	}
+
+	// Releasing the process-owned lock simulates an unexpected host exit.
+	lease.release()
+	if err := sweepStaleSandboxLeasesAt(leaseDir); err != nil {
+		t.Fatalf("recover abandoned lease: %v", err)
+	}
+	assertNoAppContainerACL(t, distribution)
+	assertNoAppContainerACL(t, home)
+	if _, err := os.Stat(lease.recordPath); !os.IsNotExist(err) {
+		t.Fatalf("stale lease record still exists (stat error: %v)", err)
 	}
 }
 
