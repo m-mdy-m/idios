@@ -29,7 +29,6 @@ var (
 	createAppContainerProfile = userenv.NewProc("CreateAppContainerProfile")
 	deleteAppContainerProfile = userenv.NewProc("DeleteAppContainerProfile")
 	freeSid = advapi32.NewProc("FreeSid")
-	deriveAppContainerSid     = userenv.NewProc("DeriveAppContainerSidFromAppContainerName")
 	initializeAttributeList   = kernel32.NewProc("InitializeProcThreadAttributeList")
 	updateAttribute           = kernel32.NewProc("UpdateProcThreadAttribute")
 	deleteAttributeList       = kernel32.NewProc("DeleteProcThreadAttributeList")
@@ -334,25 +333,41 @@ func insideWindowsPath(root, candidate string) bool {
 
 // containerSID creates, or finds again, the identity that owns this private home.
 func containerSID() (*syscall.SID, string, error) {
-	random := make([]byte, 16)
-	if _, err := rand.Read(random); err != nil {
-		return nil, "", fmt.Errorf("create a unique AppContainer identity: %w", err)
+	// Never reuse a previous SID: Launch removes this identity's ACL entries
+	// and deletes its profile when its process tree exits.
+	for attempt := 0; attempt < 4; attempt++ {
+		random := make([]byte, 16)
+		if _, err := rand.Read(random); err != nil {
+			return nil, "", fmt.Errorf("create a unique AppContainer identity: %w", err)
+		}
+		profileName := "idios.mimi." + hex.EncodeToString(random)
+		name, err := syscall.UTF16PtrFromString(profileName)
+		if err != nil {
+			return nil, "", err
+		}
+		var sid *syscall.SID
+		result, _, _ := createAppContainerProfile.Call(
+			uintptr(unsafe.Pointer(name)),
+			uintptr(unsafe.Pointer(name)),
+			uintptr(unsafe.Pointer(name)),
+			0, 0,
+			uintptr(unsafe.Pointer(&sid)),
+		)
+		if uint32(result) == 0x800700B7 { // random profile name already exists; choose a fresh one.
+			continue
+		}
+		if uint32(result) != 0 {
+			return nil, "", fmt.Errorf("create the AppContainer profile: HRESULT 0x%08x", uint32(result))
+		}
+		if sid == nil {
+			if result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name))); result != 0 {
+				return nil, "", fmt.Errorf("AppContainer creation returned no SID and profile cleanup failed: HRESULT 0x%08x", uint32(result))
+			}
+			return nil, "", errors.New("create the AppContainer profile: Windows returned no SID")
+		}
+		return sid, profileName, nil
 	}
-	profileName := "idios.mimi." + hex.EncodeToString(random)
-	name, err := syscall.UTF16PtrFromString(profileName)
-	if err != nil {
-		return nil, "", err
-	}
-	var sid *syscall.SID
-	result, _, _ := createAppContainerProfile.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)),
-		uintptr(unsafe.Pointer(name)), 0, 0, uintptr(unsafe.Pointer(&sid)))
-	if uint32(result) == 0x800700B7 { // the profile already exists
-		result, _, _ = deriveAppContainerSid.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&sid)))
-	}
-	if uint32(result) != 0 {
-		return nil, "", fmt.Errorf("create the AppContainer profile: HRESULT 0x%08x", uint32(result))
-	}
-	return sid, profileName, nil
+	return nil, "", errors.New("could not allocate a unique AppContainer profile after repeated name collisions")
 }
 
 func start(sid *syscall.SID, bridge string, targets, origins []string, spec nodecode.LaunchSpec, stderr io.Writer) (_ nodecode.Process, err error) {
