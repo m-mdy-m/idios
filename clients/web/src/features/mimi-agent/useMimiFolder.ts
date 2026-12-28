@@ -25,6 +25,11 @@ export function useMimiFolder() {
   const [sessions, setSessions] = useState<MimiSession[]>([]);
   // null follows the newest saved session, '' means a new one.
   const [sessionID, setSessionID] = useState<string | null>(null);
+  const sessionSelectionRevision = useRef(0);
+  const selectSession = useCallback((id: string | null) => {
+    sessionSelectionRevision.current += 1;
+    setSessionID(id);
+  }, []);
   const [loaded, setLoaded] = useState<{ id: string; turns: MimiTranscriptTurn[] }>({ id: '', turns: [] });
   // A session started from this chat is already on screen; loading it back would repeat it.
   const startedHere = useRef(new Set<string>());
@@ -54,14 +59,14 @@ export function useMimiFolder() {
       if (next) await reloadSessions();
       else {
         setSessions([]);
-        setSessionID(null);
+        selectSession(null);
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not update folder access.');
     } finally {
       setLoading(false);
     }
-  }, [reloadSessions]);
+  }, [reloadSessions, selectSession]);
 
   const refresh = useCallback(() => run(async () => {
     const state = await api.mimiWorkspace();
@@ -71,30 +76,31 @@ export function useMimiFolder() {
   const connect = useCallback((path: string) => run(async () => {
     const state = await api.configureMimiWorkspace({ path, confirm_read: true });
     setAllowActions(false);
-    setSessionID(null);
+    selectSession(null);
     return state.root ?? '';
-  }), [run]);
+  }), [run, selectSession]);
 
   const revoke = useCallback(() => run(async () => {
     setAllowActions(false);
+    selectSession(null);
     await api.revokeMimiWorkspace();
     return '';
-  }), [run]);
+  }), [run, selectSession]);
 
   const deleteSession = useCallback((id: string) => run(async () => {
     await api.deleteMimiSession(id);
-    setSessionID('');
+    selectSession('');
     return root;
-  }), [root, run]);
+  }), [root, run, selectSession]);
 
-  const sessionStarted = useCallback((id: string) => {
-    if (id !== sessionID) startedHere.current.add(id);
-    setSessionID(id);
+  const sessionStarted = useCallback((id: string, selectionAtStart: number) => {
+    startedHere.current.add(id);
+    if (sessionSelectionRevision.current === selectionAtStart) setSessionID(id);
     // The list is cosmetic here; a failure must not break the running answer.
     void reloadSessions().catch(() => undefined);
-  }, [reloadSessions, sessionID]);
+  }, [reloadSessions]);
 
-  const newSession = useCallback(() => setSessionID(''), []);
+  const newSession = useCallback(() => selectSession(''), [selectSession]);
   // Several folder sessions may run at once. Keep each approval independent so
   // one completed run cannot hide another session's pending decision.
   const setApproval = useCallback((approval: MimiApprovalRequest) => {
@@ -129,7 +135,8 @@ export function useMimiFolder() {
 
   return {
     active, loading, root, error, allowCloud, setAllowCloud, allowActions, setAllowActions, approvals, setApproval, clearApproval, approvalAnswered, toggle, refresh, connect, revoke,
-    sessions, transcript: active && root && loaded.id === sessionID ? loaded.turns : [], sessionID: sessionID ?? '', setSessionID, sessionStarted, newSession, deleteSession,
+    sessions, transcript: active && root && loaded.id === sessionID ? loaded.turns : [], sessionID: sessionID ?? '', setSessionID: selectSession,
+    sessionRevision: sessionSelectionRevision.current, sessionStarted, newSession, deleteSession,
   };
 }
 
