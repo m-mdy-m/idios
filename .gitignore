@@ -26,3 +26,5 @@ coverage.out
 /clients/mobile/ios/
 /clients/mobile/build/
 /clients/mobile/package-lock.json
+third_party/nodecode/nodecode-core*
+third_party/nodecode/*.dll

@@ -10,12 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"idios/internal/mimi/engine"
+	"idios/internal/mimi/modelproxy"
 )
 
 // These tests drive the pinned Nodecode release. They are skipped unless
@@ -33,6 +35,10 @@ func (unsandboxedTestLauncher) Launch(ctx context.Context, spec LaunchSpec) (Pro
 	command := exec.CommandContext(ctx, spec.BinaryPath, spec.Arguments...)
 	command.Dir = spec.WorkingDirectory
 	command.Env = []string{"PATH=/usr/bin:/bin"}
+	if runtime.GOOS == "windows" {
+		// A Windows process cannot open sockets or load its DLLs without these.
+		command.Env = []string{"PATH=" + os.Getenv("PATH"), "SystemRoot=" + os.Getenv("SystemRoot"), "TEMP=" + os.TempDir()}
+	}
 	for key, value := range spec.Environment {
 		command.Env = append(command.Env, key+"="+value)
 	}
@@ -68,10 +74,11 @@ func TestRealNodecodeRunsTurnsAndResumesFromTheCursor(t *testing.T) {
 	}
 
 	var mu sync.Mutex
-	var paths []string
+	var paths, keys []string
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		paths = append(paths, r.URL.Path)
+		keys = append(keys, r.Header.Get("Authorization"))
 		mu.Unlock()
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, choice := range []string{
@@ -83,19 +90,24 @@ func TestRealNodecodeRunsTurnsAndResumesFromTheCursor(t *testing.T) {
 		io.WriteString(w, "data: [DONE]\n\n")
 	}))
 	defer model.Close()
+	proxy, err := modelproxy.Start(modelproxy.Upstream{URL: model.URL + "/v1/chat/completions", APIKey: "real-key", Model: "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
 	broker := httptest.NewServer(http.NotFoundHandler())
 	defer broker.Close()
 
 	home := t.TempDir()
-	runtime := &RPCEngine{BinaryPath: binary, DistributionRoot: filepath.Dir(binary), Launcher: unsandboxedTestLauncher{}}
+	rpcEngine := &RPCEngine{BinaryPath: binary, DistributionRoot: filepath.Dir(binary), Launcher: unsandboxedTestLauncher{}}
 	spec := engine.SessionSpec{
 		ID: "s-mimi-real", WorkspaceGrantID: "grant", WorkspaceBrokerEndpoint: broker.URL, WorkspaceBrokerToken: "broker-token",
-		ModelProxyEndpoint: model.URL, ModelProxyToken: "proxy-token", ProviderID: "openai-completions", ModelID: "m",
+		ModelProxyEndpoint: proxy.Endpoint(), ModelProxyToken: proxy.Token(), ProviderID: "openai-completions", ModelID: "m",
 		PrivateHome: home, StorePath: filepath.Join(home, "store.sqlite"),
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	manager := NewManager(runtime, nil)
+	manager := NewManager(rpcEngine, nil)
 	defer manager.Close()
 
 	session, err := manager.Acquire(ctx, spec)
@@ -112,6 +124,14 @@ func TestRealNodecodeRunsTurnsAndResumesFromTheCursor(t *testing.T) {
 	}
 	mu.Lock()
 	t.Logf("model requests: %v", paths)
+	for i, key := range keys {
+		if key != "Bearer real-key" || paths[i] != "/v1/chat/completions" {
+			t.Fatalf("request %d did not come through the proxy: %s", i, paths[i])
+		}
+	}
+	if len(keys) == 0 {
+		t.Fatal("the model was never called")
+	}
 	mu.Unlock()
 
 	resumed, err := manager.Restart(ctx, spec)
