@@ -75,6 +75,7 @@ assert.ok(provider.includes('summary = strings.Join(parts, " ")'), 'all explicit
 assert.ok(!companion.includes('message.reasoning') && !companion.includes('streamedReasoning'), 'private reasoning must never be stored in Mimi chat history');
 assert.ok(api.includes("reasoning_summary"), 'the shared API must recognize only explicitly labelled progress summaries');
 assert.ok(companion.includes('mimiMessageIDWithRunStatus(assistantMessage.id, outcome)') && companion.includes('mimiRunStatusFromMessageID(last.id)'), 'cancelled and failed turns must retain a durable status marker in their conversation history');
+assert.ok(companion.includes('mimiBaseMessageID(message.id)') && companion.includes('toolSteps[mimiBaseMessageID(message.id)]'), 'terminal message status markers must not detach tool activity from its original message');
 assert.ok(companion.includes('streamAbortControllersRef.current.values()') && companion.includes('streamAbortControllersRef.current.get(activeConversationIDRef.current)') && companion.includes('[isShelfReaderRoute]'), 'each conversation must own its stream and active work must stop on unmount or when the Shelf reader takes over');
 
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
