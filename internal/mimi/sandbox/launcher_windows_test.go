@@ -115,7 +115,9 @@ func TestSandboxedProgramCannotEscape(t *testing.T) {
 	defer cancel()
 	process, err := Launcher{BridgePath: bridge}.Launch(ctx, nodecode.LaunchSpec{
 		BinaryPath: program, WorkingDirectory: home, DistributionRoot: distribution, PrivateHome: home,
+		StorePath: filepath.Join(home, "store"),
 		Filesystem: []nodecode.PathAccess{{Path: distribution, ReadOnly: true}, {Path: home, ReadWrite: true}},
+		NoHostHome: true, NoHostCredentials: true, NoUnapprovedMounts: true,
 		Environment: map[string]string{
 			"IDIOS_PROBE": "parent", "PROBE_SECRET": secret, "PROBE_HOST": forbidden.Listener.Addr().String(),
 			"PROBE_ALLOWED": allowed.URL, "TEMP": home, "TMP": home,
@@ -169,5 +171,71 @@ func copyFile(t *testing.T, from, to string) {
 	defer target.Close()
 	if _, err := io.Copy(target, source); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLauncherRejectsUnsafeSpecificationsBeforeChangingACLs(t *testing.T) {
+	base := t.TempDir()
+	distribution := filepath.Join(base, "distribution")
+	home := filepath.Join(base, "private-home")
+	outside := filepath.Join(base, "outside")
+	for _, directory := range []string{distribution, home, outside} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bridge := filepath.Join(distribution, "mimi-bridge.exe")
+	binary := filepath.Join(distribution, "nodecode.exe")
+	for _, file := range []string{bridge, binary} {
+		if err := os.WriteFile(file, []byte("test executable placeholder"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	baseSpec := nodecode.LaunchSpec{
+		BinaryPath: binary, WorkingDirectory: home, DistributionRoot: distribution, PrivateHome: home,
+		StorePath: filepath.Join(home, "store"),
+		Filesystem: []nodecode.PathAccess{
+			{Path: distribution, ReadOnly: true},
+			{Path: home, ReadWrite: true},
+		},
+		AllowedNetworkDestinations: []string{"http://127.0.0.1:43170"},
+		NetworkPolicy: "loopback-brokers-only",
+		NoHostHome: true, NoHostCredentials: true, NoUnapprovedMounts: true,
+	}
+
+	tests := []struct {
+		name   string
+		mutate func(*nodecode.LaunchSpec)
+	}{
+		{name: "extra filesystem grant", mutate: func(spec *nodecode.LaunchSpec) {
+			spec.Filesystem = append(spec.Filesystem, nodecode.PathAccess{Path: outside, ReadOnly: true})
+		}},
+		{name: "external network destination", mutate: func(spec *nodecode.LaunchSpec) {
+			spec.AllowedNetworkDestinations = []string{"http://8.8.8.8:443"}
+		}},
+		{name: "hostname network destination", mutate: func(spec *nodecode.LaunchSpec) {
+			spec.AllowedNetworkDestinations = []string{"http://example.com:443"}
+		}},
+		{name: "overriding system PATH", mutate: func(spec *nodecode.LaunchSpec) {
+			spec.Environment = map[string]string{"PATH": outside}
+		}},
+		{name: "missing isolation guarantees", mutate: func(spec *nodecode.LaunchSpec) {
+			spec.NoHostCredentials = false
+		}},
+		{name: "writable distribution", mutate: func(spec *nodecode.LaunchSpec) {
+			spec.Filesystem[0] = nodecode.PathAccess{Path: distribution, ReadWrite: true}
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			spec := baseSpec
+			spec.Filesystem = append([]nodecode.PathAccess(nil), baseSpec.Filesystem...)
+			spec.AllowedNetworkDestinations = append([]string(nil), baseSpec.AllowedNetworkDestinations...)
+			spec.Environment = map[string]string{}
+			test.mutate(&spec)
+			if _, err := (Launcher{BridgePath: bridge}).Launch(context.Background(), spec); err == nil {
+				t.Fatal("launcher accepted an unsafe specification")
+			}
+		})
 	}
 }
