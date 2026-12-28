@@ -165,7 +165,7 @@ assert.ok(companion.includes('messages.length ? undefined : historyResult.value.
 assert.ok(companion.includes('<MimiConversationList') && companion.includes('setRetryPrompt(prompt)'), 'The full-size workspace must list conversations and failed turns must be retryable');
 assert.ok(companion.includes("type MimiTaskStatus = 'running' | 'saving' | 'completed' | 'failed' | 'cancelled' | 'interrupted'"), 'Mimi must track explicit task lifecycle states instead of a generic generating flag');
 assert.ok(companion.includes('MimiTaskPhase') && companion.includes('mimiTaskPhaseLabel'), 'task activity must expose typed, user-safe phase labels');
-assert.ok(companion.includes('taskStates: Record<string, MimiTaskState>') && companion.includes('runKey'), 'task state must be keyed independently for each chat or Folder session');
+assert.ok(companion.includes('useState<Record<string, MimiTaskState>>({})') && companion.includes('runKey'), 'task state must be keyed independently for each chat or Folder session');
 assert.ok(companion.includes('const targetFolderSessionID = folder.sessionID') && companion.includes('session_id: targetFolderSessionID'), 'Folder runs must stay bound to the session selected when the request was sent');
 assert.ok(companion.includes('const allowCloudForRun = folder.allowCloud') && companion.includes('const allowActionsForRun = folder.allowActions && !allowCloudForRun'), 'cloud consent and action permission must be captured per task');
 assert.ok(companion.includes('persistTaskMessageID') && companion.includes('readPersistedTaskMessageID'), 'unfinished, failed and cancelled turns must survive restart with an explicit recovery state');
