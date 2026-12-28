@@ -57,6 +57,10 @@ function mimiMessageIDWithRunStatus(id: string, status: MimiRunOutcome): string 
   return status === 'completed' ? id : id + MIMI_RUN_STATUS_MARKER + status;
 }
 
+function mimiBaseMessageID(id: string): string {
+  return id.replace(/:mimi-run-(failed|cancelled|interrupted)$/, '');
+}
+
 type MimiRunState = {
   taskID: string;
   messageID: string;
@@ -1505,8 +1509,8 @@ export function GlobalMimi() {
         {messages.map((message) => <article key={message.id} className={`global-mimi__message global-mimi__message--${message.role}`} aria-label={message.role === 'assistant' ? 'Mimi message' : 'Your message'}>
           <span>{message.role === 'assistant' ? 'Mimi' : 'You'}</span>
           {message.role === 'assistant' && message.content && streamingMessageID !== message.id && <button type="button" className="global-mimi__copy" onClick={() => void navigator.clipboard?.writeText(message.content)} aria-label="Copy answer" title="Copy"><Copy size={13} /></button>}
-          {notesStatus[message.id] && <small>Using saved notes{notesStatus[message.id] === 'stale' ? ' (stale, reading files again)' : ''}</small>}
-          {toolSteps[message.id] && <MimiToolActivity steps={toolSteps[message.id]!} running={streamingMessageID === message.id} />}
+          {notesStatus[mimiBaseMessageID(message.id)] && <small>Using saved notes{notesStatus[mimiBaseMessageID(message.id)] === 'stale' ? ' (stale, reading files again)' : ''}</small>}
+          {toolSteps[mimiBaseMessageID(message.id)] && <MimiToolActivity steps={toolSteps[mimiBaseMessageID(message.id)]!} running={streamingMessageID === message.id} />}
           {message.role === 'assistant' && streamingMessageID === message.id && !message.id.startsWith(FOLDER_ANSWER_PREFIX) && <details className="global-mimi__progress-summary" open>
             <summary><Sparkles size={12} /> Progress summary</summary>
             <p>{streamingSummary || 'Mimi is working through the request. The final answer will appear below.'}</p>
