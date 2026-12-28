@@ -224,7 +224,11 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 	if err := acquireSandboxACLLease(ctx, systemRoot, sidText, granted); err != nil {
 		return nil, err
 	}
-	process, err := start(sid, bridge, targets, origins, spec, l.Stderr, leaseKey)
+	stderr := l.Stderr
+	if stderr == nil {
+		stderr = io.Discard
+	}
+	process, err := start(sid, bridge, targets, origins, spec, stderr, leaseKey)
 	if err != nil {
 		_ = releaseSandboxACLLease(systemRoot, leaseKey)
 		return nil, err
@@ -355,7 +359,7 @@ func removeSandboxACLs(systemRoot, sidText string, paths []string) error {
 	}
 	return joined
 }
-erSID creates, or finds again, the identity that owns this private home.
+// containerSID creates, or finds again, the identity that owns this private home.
 func containerSID(home string) (*syscall.SID, error) {
 	digest := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(home))))
 	name, err := syscall.UTF16PtrFromString(fmt.Sprintf("idios.mimi.%x", digest[:12]))
