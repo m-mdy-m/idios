@@ -388,9 +388,13 @@ func ServeSandbox(in io.Reader, out io.Writer, listeners []net.Listener) error {
 				m.next++
 				id := m.next
 				m.mu.Unlock()
-				if !m.add(id, conn) || m.send(id, frameOpen, []byte{byte(targetIndex)}) != nil {
+				if !m.add(id, conn) {
 					_ = conn.Close()
 					continue
+				}
+				if err := m.send(id, frameOpen, []byte{byte(targetIndex)}); err != nil {
+					m.dropConn(id, conn)
+					return
 				}
 				go m.pump(id, conn)
 			}
