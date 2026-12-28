@@ -153,7 +153,7 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 		return nil, errors.New("sandbox requires exactly the distribution and private-home filesystem grants")
 	}
 	seenDistribution, seenHome := false, false
-	filesystem := make([]nodecode.PathAccess, 0, 2)
+	filesystem := []nodecode.PathAccess{{Path: root, ReadOnly: true}, {Path: home, ReadWrite: true}}
 	for _, access := range spec.Filesystem {
 		path, err := resolveWindowsDirectory(access.Path)
 		if err != nil {
@@ -162,10 +162,8 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 		switch {
 		case sameWindowsPath(path, root) && access.ReadOnly && !access.ReadWrite && !seenDistribution:
 			seenDistribution = true
-			filesystem = append(filesystem, nodecode.PathAccess{Path: root, ReadOnly: true})
 		case sameWindowsPath(path, home) && access.ReadWrite && !access.ReadOnly && !seenHome:
 			seenHome = true
-			filesystem = append(filesystem, nodecode.PathAccess{Path: home, ReadWrite: true})
 		default:
 			return nil, fmt.Errorf("sandbox filesystem grant %q is outside the approved distribution/private-home policy", access.Path)
 		}
@@ -323,6 +321,9 @@ func acquireSandboxACLLease(ctx context.Context, systemRoot, sidText string, pat
 // releaseSandboxACLLease removes the temporary ACLs only after the final
 // runtime using the same AppContainer SID and filesystem paths has exited.
 func releaseSandboxACLLease(systemRoot, key string) error {
+	if strings.TrimSpace(systemRoot) == "" {
+		systemRoot = os.Getenv("SystemRoot")
+	}
 	sandboxACLMu.Lock()
 	defer sandboxACLMu.Unlock()
 	refs := sandboxACLRefs[key]
