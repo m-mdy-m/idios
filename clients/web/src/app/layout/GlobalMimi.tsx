@@ -804,6 +804,7 @@ export function GlobalMimi() {
 
     const targetConversationID = conversationID;
     const targetConversationCreatedAt = conversationCreatedAt;
+    const folderSelectionRevision = folder.sessionRevision;
     const existingConversation = conversations.find((item) => item.id === targetConversationID);
     const userMessage = createMessage('user', prompt);
     const historyMessages = [...messages, userMessage].slice(-MAX_MESSAGES);
@@ -875,7 +876,7 @@ export function GlobalMimi() {
         skills: selectedMimiSkills(activeSkillIDs),
       }, (streamEvent) => {
         if (streamEvent.type === 'start') {
-          folder.sessionStarted(streamEvent.session_id);
+          folder.sessionStarted(streamEvent.session_id, folderSelectionRevision);
           const nextRunKey = `folder:\${streamEvent.session_id}`;
           if (nextRunKey !== runKey) {
             setRunningKeys((current) => current.map((key) => key === runKey ? nextRunKey : key));
@@ -1109,7 +1110,9 @@ export function GlobalMimi() {
     setRenameOpen(false);
     setMessages([]);
     folder.newSession(); // the saved folder session stays until deleted
-    setConversationID(createMimiConversationID());
+    const nextID = createMimiConversationID();
+    activeConversationIDRef.current = nextID;
+    setConversationID(nextID);
     setConversationCreatedAt(new Date().toISOString());
     setPersistenceNotice('');
     setConversations((current) => current.filter((item) => item.id !== deletedID));
@@ -1412,7 +1415,7 @@ export function GlobalMimi() {
           {loadingContextSources ? <span className="global-mimi__spinner" /> : <Paperclip size={13} />}
           {loadingContextSources ? 'Finding sources…' : 'Attach context'}
         </button>
-        <button type="button" className={folder.active ? 'is-active' : ''} onClick={folder.toggle} disabled={busy} aria-pressed={folder.active}><FolderOpen size={13} /> Folder</button>
+        <button type="button" className={folder.active ? 'is-active' : ''} onClick={folder.toggle} aria-pressed={folder.active}><FolderOpen size={13} /> Folder</button>
         <button ref={memoryToggleRef} type="button" className={memoryPanelOpen ? 'is-active' : ''} onClick={() => setMemoryPanelOpen((value) => !value)} aria-expanded={memoryPanelOpen} aria-controls="global-mimi-memory-panel"><SmilePlus size={13} /> Memory <span className="global-mimi__memory-count">{memories.length}</span></button>
           </div>
           <span id="global-mimi-composer-help" className="global-mimi__sr-only">Enter to send, Shift+Enter for a new line</span>
