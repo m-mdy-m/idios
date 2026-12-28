@@ -27,9 +27,11 @@ export function useMimiFolder() {
   // null follows the newest saved session, '' means a new one.
   const [sessionID, setSessionID] = useState<string | null>(null);
   const sessionSelectionRevision = useRef(0);
+  const sessionIDRef = useRef<string | null>(null);
   const [sessionRevision, setSessionRevision] = useState(0);
   const selectSession = useCallback((id: string | null) => {
     sessionSelectionRevision.current += 1;
+    sessionIDRef.current = id;
     setSessionRevision(sessionSelectionRevision.current);
     setSessionID(id);
   }, []);
@@ -48,10 +50,18 @@ export function useMimiFolder() {
 
 
   const reloadSessions = useCallback(async () => {
+    const revisionAtStart = sessionSelectionRevision.current;
     const list = await api.mimiSessions();
     setSessions(list);
-    setSessionID((current) => (current === '' || list.some((item) => item.id === current) ? current : list[0]?.id ?? ''));
-  }, []);
+    // A slow list response must never replace a manual selection made while it
+    // was in flight. Only repair the selection if it has not changed at all.
+    if (sessionSelectionRevision.current !== revisionAtStart) return;
+    const current = sessionIDRef.current;
+    const next = current === '' || (current !== null && list.some((item) => item.id === current))
+      ? current
+      : list[0]?.id ?? '';
+    if (next !== current) selectSession(next);
+  }, [selectSession]);
 
   const run = useCallback(async (action: () => Promise<string>) => {
     setLoading(true);
@@ -101,10 +111,10 @@ export function useMimiFolder() {
 
   const sessionStarted = useCallback((id: string, selectionAtStart: number) => {
     startedHere.current.add(id);
-    if (sessionSelectionRevision.current === selectionAtStart) setSessionID(id);
+    if (sessionSelectionRevision.current === selectionAtStart) selectSession(id);
     // The list is cosmetic here; a failure must not break the running answer.
     void reloadSessions().catch(() => undefined);
-  }, [reloadSessions]);
+  }, [reloadSessions, selectSession]);
 
   const newSession = useCallback(() => selectSession(''), [selectSession]);
   // Several folder sessions may run at once. Keep each approval independent so
