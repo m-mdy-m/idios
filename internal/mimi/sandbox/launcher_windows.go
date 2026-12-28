@@ -2,7 +2,8 @@ package sandbox
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +26,7 @@ var (
 	userenv  = syscall.NewLazyDLL("userenv.dll")
 
 	createAppContainerProfile = userenv.NewProc("CreateAppContainerProfile")
+	deleteAppContainerProfile = userenv.NewProc("DeleteAppContainerProfile")
 	deriveAppContainerSid     = userenv.NewProc("DeriveAppContainerSidFromAppContainerName")
 	initializeAttributeList   = kernel32.NewProc("InitializeProcThreadAttributeList")
 	updateAttribute           = kernel32.NewProc("UpdateProcThreadAttribute")
@@ -201,20 +203,53 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 	spec.StorePath = storePath
 	spec.Filesystem = filesystem
 
-	sid, err := containerSID(home)
+	sid, profileName, err := containerSID()
 	if err != nil {
 		return nil, err
 	}
 	sidText, err := sid.String()
 	if err != nil {
+		_, _, _ = deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(mustUTF16(profileName))))
 		return nil, err
 	}
+
+	// AppContainer identities are unique per launch. That makes removing the
+	// grant safe: this SID cannot have been present in the user's ACL before
+	// this run, even when two Mimi sessions share the same private home.
+	grantedPaths := make([]string, 0, len(spec.Filesystem))
+	cleanup := func() error {
+		var cleanupErrors []error
+		icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
+		for index := len(grantedPaths) - 1; index >= 0; index-- {
+			output, removeErr := exec.Command(icacls, grantedPaths[index], "/remove:g", "*"+sidText, "/T", "/Q").CombinedOutput()
+			if removeErr != nil {
+				cleanupErrors = append(cleanupErrors, fmt.Errorf("remove AppContainer ACL from %s: %w: %s", grantedPaths[index], removeErr, output))
+			}
+		}
+		name, nameErr := syscall.UTF16PtrFromString(profileName)
+		if nameErr != nil {
+			cleanupErrors = append(cleanupErrors, nameErr)
+		} else if result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name))); result != 0 {
+			cleanupErrors = append(cleanupErrors, fmt.Errorf("delete AppContainer profile: HRESULT 0x%08x", uint32(result)))
+		}
+		return errors.Join(cleanupErrors...)
+	}
+	ownershipTransferred := false
+	defer func() {
+		if !ownershipTransferred {
+			_ = cleanup()
+		}
+	}()
+
 	for _, access := range spec.Filesystem {
 		rights := "(OI)(CI)(RX)"
 		if access.ReadWrite {
 			rights = "(OI)(CI)(M)"
 		}
 		icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
+		// Record before invoking icacls: /T may have applied the ACE to some
+		// descendants before returning an error.
+		grantedPaths = append(grantedPaths, access.Path)
 		if output, err := exec.CommandContext(ctx, icacls, access.Path, "/grant", "*"+sidText+":"+rights, "/T", "/Q").CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("grant the sandbox access to %s: %w: %s", access.Path, err, output)
 		}
@@ -223,7 +258,18 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 	if stderr == nil {
 		stderr = io.Discard
 	}
-	return start(sid, bridge, targets, origins, spec, stderr)
+	process, err := start(sid, bridge, targets, origins, spec, stderr)
+	if err != nil {
+		return nil, err
+	}
+	windowsSandboxProcess, ok := process.(*windowsProcess)
+	if !ok {
+		_ = process.Kill()
+		return nil, errors.New("Windows launcher created an unexpected process type")
+	}
+	windowsSandboxProcess.cleanup = cleanup
+	ownershipTransferred = true
+	return process, nil
 }
 
 func resolveDirectory(path string) (string, error) {
@@ -269,11 +315,15 @@ func insideWindowsPath(root, candidate string) bool {
 }
 
 // containerSID creates, or finds again, the identity that owns this private home.
-func containerSID(home string) (*syscall.SID, error) {
-	digest := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(home))))
-	name, err := syscall.UTF16PtrFromString(fmt.Sprintf("idios.mimi.%x", digest[:12]))
+func containerSID() (*syscall.SID, string, error) {
+	random := make([]byte, 16)
+	if _, err := rand.Read(random); err != nil {
+		return nil, "", fmt.Errorf("create a unique AppContainer identity: %w", err)
+	}
+	profileName := "idios.mimi." + hex.EncodeToString(random)
+	name, err := syscall.UTF16PtrFromString(profileName)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var sid *syscall.SID
 	result, _, _ := createAppContainerProfile.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)),
@@ -282,9 +332,9 @@ func containerSID(home string) (*syscall.SID, error) {
 		result, _, _ = deriveAppContainerSid.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&sid)))
 	}
 	if uint32(result) != 0 {
-		return nil, fmt.Errorf("create the AppContainer profile: HRESULT 0x%08x", uint32(result))
+		return nil, "", fmt.Errorf("create the AppContainer profile: HRESULT 0x%08x", uint32(result))
 	}
-	return sid, nil
+	return sid, profileName, nil
 }
 
 func start(sid *syscall.SID, bridge string, targets, origins []string, spec nodecode.LaunchSpec, stderr io.Writer) (_ nodecode.Process, err error) {
@@ -440,6 +490,7 @@ type windowsProcess struct {
 	stdin, stdout *os.File
 	mu            sync.Mutex
 	process, job  syscall.Handle
+	cleanup       func() error
 }
 
 func (p *windowsProcess) Stdin() io.WriteCloser { return p.stdin }
@@ -460,10 +511,16 @@ func (p *windowsProcess) Wait() error {
 	err := syscall.GetExitCodeProcess(process, &code)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	var cleanup func() error
 	if p.process != 0 {
-		_ = syscall.CloseHandle(p.job) // kill on close
+		_ = syscall.CloseHandle(p.job) // kill on close; all descendants are now gone.
 		_ = syscall.CloseHandle(p.process)
 		p.process, p.job = 0, 0
+		cleanup, p.cleanup = p.cleanup, nil
+	}
+	p.mu.Unlock()
+	if cleanup != nil {
+		err = errors.Join(err, cleanup())
 	}
 	if err == nil && code != 0 {
 		err = fmt.Errorf("exit status %d", code)
