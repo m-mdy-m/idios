@@ -1138,7 +1138,6 @@ export function GlobalMimi() {
     const selected = conversations.find((item) => item.id === id);
     if (!selected) return;
     await persistenceQueueRef.current;
-    conversationMessagesRef.current.set(conversationID, messages);
     folderSessionsByConversationRef.current.set(conversationID, folder.sessionID);
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
@@ -1181,7 +1180,6 @@ export function GlobalMimi() {
   async function startNewConversation() {
     if (!conversationReady) return;
     await persistenceQueueRef.current;
-    conversationMessagesRef.current.set(conversationID, messages);
     folderSessionsByConversationRef.current.set(conversationID, folder.sessionID);
     conversationRevisionRef.current += 1;
     setConversationDirty(false);
