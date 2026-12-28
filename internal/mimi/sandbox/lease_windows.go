@@ -266,21 +266,21 @@ func validAppContainerSID(value string) bool {
 
 func cleanupSandboxLeaseRecord(record sandboxLeaseRecord) error {
 	for index := len(record.Paths) - 1; index >= 0; index-- {
-			path := record.Paths[index]
-			canonical, err := resolveDirectory(path)
-			if errors.Is(err, os.ErrNotExist) {
-				// Removing a directory already removes the ACLs that were on it.
-				continue
-			}
-			if err != nil {
-				return fmt.Errorf("resolve recorded ACL path %s: %w", path, err)
-			}
-			if !sameWindowsPath(canonical, path) {
-				return fmt.Errorf("recorded ACL path %s now resolves elsewhere; refusing cleanup", path)
-			}
-			if err := removeSandboxACL(path, record.SID); err != nil {
-				return err
-			}
+		path := record.Paths[index]
+		canonical, err := resolveDirectory(path)
+		if errors.Is(err, os.ErrNotExist) {
+			// Removing a directory already removes the ACLs that were on it.
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("resolve recorded ACL path %s: %w", path, err)
+		}
+		if !sameWindowsPath(canonical, path) {
+			return fmt.Errorf("recorded ACL path %s now resolves elsewhere; refusing cleanup", path)
+		}
+		if err := removeSandboxACL(path, record.SID); err != nil {
+			return err
+		}
 	}
 	return deleteAppContainerProfileByName(record.Profile)
 }
