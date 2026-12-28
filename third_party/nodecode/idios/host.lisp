@@ -27,6 +27,7 @@ until stdin ends."
 
 (defun host-main ()
   "rpc SESSION-ID [--cursor N] [--store PATH], as `nodecode rpc' takes it."
+  #+win32 (enter-windows-sandbox)
   (handler-case
       (destructuring-bind (&optional verb session-id &rest options)
           (uiop:command-line-arguments)

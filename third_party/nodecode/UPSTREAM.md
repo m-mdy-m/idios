@@ -12,6 +12,7 @@ Cells and the gateway. The terminal UI, the CLI, ACP and the import of other age
 - `src/term/image.lisp`: the terminal drawing half is cut; the engine uses the image sniffing half.
 - `idios/vars.lisp`, `idios/carried.lisp`: definitions copied unchanged from removed files.
 - `idios/stubs.lisp`: features that are not vendored refuse or do nothing. Self-update and launch images are off.
+- `idios/windows.lisp`: lets directory creation work where the sandbox hides parent folders.
 - `idios/host.lisp`: one process that serves the gateway on loopback and speaks `rpc` on stdio.
 
 Every other file under `src/` is byte for byte upstream.

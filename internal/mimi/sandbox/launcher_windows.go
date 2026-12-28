@@ -1,0 +1,362 @@
+package sandbox
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"unicode/utf16"
+	"unsafe"
+
+	"idios/internal/mimi/nodecode"
+)
+
+var (
+	kernel32 = syscall.NewLazyDLL("kernel32.dll")
+	userenv  = syscall.NewLazyDLL("userenv.dll")
+
+	createAppContainerProfile = userenv.NewProc("CreateAppContainerProfile")
+	deriveAppContainerSid     = userenv.NewProc("DeriveAppContainerSidFromAppContainerName")
+	initializeAttributeList   = kernel32.NewProc("InitializeProcThreadAttributeList")
+	updateAttribute           = kernel32.NewProc("UpdateProcThreadAttribute")
+	deleteAttributeList       = kernel32.NewProc("DeleteProcThreadAttributeList")
+	createProcess             = kernel32.NewProc("CreateProcessW")
+	createJobObject           = kernel32.NewProc("CreateJobObjectW")
+	setInformationJobObject   = kernel32.NewProc("SetInformationJobObject")
+	terminateJobObject        = kernel32.NewProc("TerminateJobObject")
+)
+
+const (
+	attributeHandleList           = 0x00020002
+	attributeSecurityCapabilities = 0x00020009
+	attributeJobList              = 0x0002000D
+
+	extendedStartupInfo = 0x00080000
+	unicodeEnvironment  = 0x00000400
+	createNoWindow      = 0x08000000
+
+	jobExtendedLimitInformation = 9
+	limitActiveProcess          = 0x00000008
+	limitJobMemory              = 0x00000200
+	limitDieOnException         = 0x00000400
+	limitKillOnClose            = 0x00002000
+
+	maxProcesses = 64
+	maxJobMemory = 8 << 30
+)
+
+type securityCapabilities struct {
+	appContainerSid *syscall.SID
+	capabilities    uintptr // none: no network capability is ever granted
+	count, reserved uint32
+}
+
+type startupInfoEx struct {
+	syscall.StartupInfo
+	attributes unsafe.Pointer
+}
+
+type extendedLimits struct {
+	perProcessUserTime, perJobUserTime   int64
+	limitFlags                           uint32
+	minWorkingSet, maxWorkingSet         uintptr
+	activeProcessLimit                   uint32
+	affinity                             uintptr
+	priorityClass, schedulingClass       uint32
+	ioCounters                           [6]uint64
+	processMemoryLimit, jobMemoryLimit   uintptr
+	peakProcessMemory, peakJobMemoryUsed uintptr
+}
+
+// Launcher starts the runtime in an AppContainer that holds no capability, so
+// it has no network and can open only what is granted to its own identity.
+type Launcher struct {
+	// BridgePath is the mimi-bridge executable inside the distribution.
+	BridgePath string
+	// Stderr receives what the sandboxed processes report; nil discards it.
+	Stderr io.Writer
+}
+
+func noInherit(handle uintptr) {
+	_ = syscall.SetHandleInformation(syscall.Handle(handle), syscall.HANDLE_FLAG_INHERIT, 0)
+}
+
+// Launch implements nodecode.SandboxLauncher. Any failure leaves nothing running.
+func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecode.Process, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if spec.NetworkPolicy != "loopback-brokers-only" || spec.RawWorkspaceMounted || l.BridgePath == "" {
+		return nil, errors.New("launch specification is not one this sandbox can enforce")
+	}
+	bridge, err := filepath.EvalSymlinks(l.BridgePath)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the sandbox bridge: %w", err)
+	}
+	// Both sides are resolved: a short 8.3 name and its long form differ.
+	root, err := filepath.EvalSymlinks(spec.DistributionRoot)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the distribution: %w", err)
+	}
+	if relative, err := filepath.Rel(root, bridge); err != nil || !filepath.IsLocal(relative) {
+		return nil, errors.New("the sandbox bridge must be inside the distribution")
+	}
+	sid, err := containerSID(spec.PrivateHome)
+	if err != nil {
+		return nil, err
+	}
+	sidText, err := sid.String()
+	if err != nil {
+		return nil, err
+	}
+	for _, access := range spec.Filesystem {
+		rights := "(OI)(CI)(RX)"
+		if access.ReadWrite {
+			rights = "(OI)(CI)(M)"
+		}
+		icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
+		if output, err := exec.CommandContext(ctx, icacls, access.Path, "/grant", "*"+sidText+":"+rights, "/T", "/Q").CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("grant the sandbox access to %s: %w: %s", access.Path, err, output)
+		}
+	}
+
+	var targets, origins []string
+	for _, origin := range spec.AllowedNetworkDestinations {
+		parsed, err := url.Parse(origin)
+		if err != nil || parsed.Port() == "" {
+			return nil, fmt.Errorf("allowed destination %q has no port", origin)
+		}
+		targets, origins = append(targets, parsed.Host), append(origins, origin)
+	}
+	stderr := l.Stderr
+	if stderr == nil {
+		stderr = io.Discard
+	}
+	return start(sid, bridge, targets, origins, spec, stderr)
+}
+
+// containerSID creates, or finds again, the identity that owns this private home.
+func containerSID(home string) (*syscall.SID, error) {
+	digest := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(home))))
+	name, err := syscall.UTF16PtrFromString(fmt.Sprintf("idios.mimi.%x", digest[:12]))
+	if err != nil {
+		return nil, err
+	}
+	var sid *syscall.SID
+	result, _, _ := createAppContainerProfile.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)),
+		uintptr(unsafe.Pointer(name)), 0, 0, uintptr(unsafe.Pointer(&sid)))
+	if uint32(result) == 0x800700B7 { // the profile already exists
+		result, _, _ = deriveAppContainerSid.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&sid)))
+	}
+	if uint32(result) != 0 {
+		return nil, fmt.Errorf("create the AppContainer profile: HRESULT 0x%08x", uint32(result))
+	}
+	return sid, nil
+}
+
+func start(sid *syscall.SID, bridge string, targets, origins []string, spec nodecode.LaunchSpec, stderr io.Writer) (_ nodecode.Process, err error) {
+	var parent, child []*os.File
+	defer func() {
+		for _, file := range child {
+			_ = file.Close()
+		}
+		if err != nil {
+			for _, file := range parent {
+				_ = file.Close()
+			}
+		}
+	}()
+	// pipe returns both ends; only the child's is made inheritable.
+	pipe := func(childReads bool) (ours, theirs *os.File, err error) {
+		read, write, err := os.Pipe()
+		if err != nil {
+			return nil, nil, err
+		}
+		ours, theirs = read, write
+		if childReads {
+			ours, theirs = write, read
+		}
+		parent, child = append(parent, ours), append(child, theirs)
+		return ours, theirs, syscall.SetHandleInformation(syscall.Handle(theirs.Fd()), syscall.HANDLE_FLAG_INHERIT, syscall.HANDLE_FLAG_INHERIT)
+	}
+	var ours, theirs [5]*os.File // stdin, stdout, stderr, bridge up, bridge down
+	for i, childReads := range []bool{true, false, false, false, true} {
+		if ours[i], theirs[i], err = pipe(childReads); err != nil {
+			return nil, err
+		}
+	}
+
+	job, _, callErr := createJobObject.Call(0, 0)
+	if job == 0 {
+		return nil, fmt.Errorf("create job object: %w", callErr)
+	}
+	defer func() {
+		if err != nil {
+			_ = syscall.CloseHandle(syscall.Handle(job))
+		}
+	}()
+	limits := extendedLimits{
+		limitFlags:         limitActiveProcess | limitJobMemory | limitDieOnException | limitKillOnClose,
+		activeProcessLimit: maxProcesses,
+		jobMemoryLimit:     maxJobMemory,
+	}
+	if ok, _, callErr := setInformationJobObject.Call(job, jobExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&limits)), unsafe.Sizeof(limits)); ok == 0 {
+		return nil, fmt.Errorf("limit job object: %w", callErr)
+	}
+
+	var size uintptr
+	initializeAttributeList.Call(0, 3, 0, uintptr(unsafe.Pointer(&size)))
+	if size == 0 {
+		return nil, errors.New("cannot size the process attribute list")
+	}
+	buffer := make([]byte, size)
+	attributes := unsafe.Pointer(&buffer[0])
+	if ok, _, callErr := initializeAttributeList.Call(uintptr(attributes), 3, 0, uintptr(unsafe.Pointer(&size))); ok == 0 {
+		return nil, fmt.Errorf("initialize process attributes: %w", callErr)
+	}
+	defer deleteAttributeList.Call(uintptr(attributes))
+	capabilities := securityCapabilities{appContainerSid: sid}
+	handles := make([]syscall.Handle, len(theirs))
+	for i, file := range theirs {
+		handles[i] = syscall.Handle(file.Fd())
+	}
+	jobs := []syscall.Handle{syscall.Handle(job)}
+	for _, attribute := range []struct {
+		key   uintptr
+		value unsafe.Pointer
+		size  uintptr
+	}{
+		{attributeSecurityCapabilities, unsafe.Pointer(&capabilities), unsafe.Sizeof(capabilities)},
+		{attributeHandleList, unsafe.Pointer(&handles[0]), uintptr(len(handles)) * unsafe.Sizeof(handles[0])},
+		// In the job from the first instruction, so nothing can slip out of it.
+		{attributeJobList, unsafe.Pointer(&jobs[0]), unsafe.Sizeof(jobs[0])},
+	} {
+		if ok, _, callErr := updateAttribute.Call(uintptr(attributes), 0, attribute.key,
+			uintptr(attribute.value), attribute.size, 0, 0); ok == 0 {
+			return nil, fmt.Errorf("set process attribute %#x: %w", attribute.key, callErr)
+		}
+	}
+
+	arguments := []string{bridge, strconv.FormatUint(uint64(handles[3]), 10), strconv.FormatUint(uint64(handles[4]), 10)}
+	arguments = append(append(append(arguments, origins...), "--", spec.BinaryPath), spec.Arguments...)
+	for i, argument := range arguments {
+		arguments[i] = syscall.EscapeArg(argument)
+	}
+	commandLine, err := syscall.UTF16FromString(strings.Join(arguments, " "))
+	if err != nil {
+		return nil, err
+	}
+	directory, err := syscall.UTF16PtrFromString(spec.WorkingDirectory)
+	if err != nil {
+		return nil, err
+	}
+	application, err := syscall.UTF16PtrFromString(bridge)
+	if err != nil {
+		return nil, err
+	}
+	block := environmentBlock(spec)
+
+	info := startupInfoEx{attributes: attributes}
+	info.Cb = uint32(unsafe.Sizeof(info))
+	info.Flags = syscall.STARTF_USESTDHANDLES
+	info.StdInput, info.StdOutput, info.StdErr = handles[0], handles[1], handles[2]
+	var process syscall.ProcessInformation
+	ok, _, callErr := createProcess.Call(uintptr(unsafe.Pointer(application)), uintptr(unsafe.Pointer(&commandLine[0])),
+		0, 0, 1, extendedStartupInfo|unicodeEnvironment|createNoWindow,
+		uintptr(unsafe.Pointer(&block[0])), uintptr(unsafe.Pointer(directory)),
+		uintptr(unsafe.Pointer(&info)), uintptr(unsafe.Pointer(&process)))
+	if ok == 0 {
+		return nil, fmt.Errorf("start the sandboxed process: %w", callErr)
+	}
+	_ = syscall.CloseHandle(process.Thread)
+
+	sandboxed := &windowsProcess{stdin: ours[0], stdout: ours[1], process: process.Process, job: syscall.Handle(job)}
+	go func() { _, _ = io.Copy(stderr, ours[2]); _ = ours[2].Close() }()
+	go func() {
+		_ = ServeHost(ours[3], ours[4], targets)
+		_ = ours[3].Close()
+		_ = ours[4].Close()
+	}()
+	return sandboxed, nil
+}
+
+// environmentBlock is exactly the specification plus what Windows needs to
+// start a process. Nothing is inherited from this process but SystemRoot.
+func environmentBlock(spec nodecode.LaunchSpec) []uint16 {
+	root := os.Getenv("SystemRoot")
+	values := map[string]string{
+		"SystemRoot":   root,
+		"PATH":         spec.DistributionRoot + ";" + root + `\System32`,
+		"USERPROFILE":  spec.PrivateHome,
+		"APPDATA":      spec.PrivateHome,
+		"LOCALAPPDATA": spec.PrivateHome,
+	}
+	for name, value := range spec.Environment {
+		values[name] = value
+	}
+	entries := make([]string, 0, len(values))
+	for name, value := range values {
+		entries = append(entries, name+"="+value)
+	}
+	slices.SortFunc(entries, func(a, b string) int { return strings.Compare(strings.ToUpper(a), strings.ToUpper(b)) })
+	return utf16.Encode([]rune(strings.Join(entries, "\x00") + "\x00\x00"))
+}
+
+type windowsProcess struct {
+	stdin, stdout *os.File
+	mu            sync.Mutex
+	process, job  syscall.Handle
+}
+
+func (p *windowsProcess) Stdin() io.WriteCloser { return p.stdin }
+func (p *windowsProcess) Stdout() io.ReadCloser { return p.stdout }
+
+// Wait ends with the first process and takes the rest of the tree with it.
+func (p *windowsProcess) Wait() error {
+	p.mu.Lock()
+	process := p.process
+	p.mu.Unlock()
+	if process == 0 {
+		return nil
+	}
+	if _, err := syscall.WaitForSingleObject(process, syscall.INFINITE); err != nil {
+		return err
+	}
+	var code uint32
+	err := syscall.GetExitCodeProcess(process, &code)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.process != 0 {
+		_ = syscall.CloseHandle(p.job) // kill on close
+		_ = syscall.CloseHandle(p.process)
+		p.process, p.job = 0, 0
+	}
+	if err == nil && code != 0 {
+		err = fmt.Errorf("exit status %d", code)
+	}
+	return err
+}
+
+// Kill ends every process in the sandbox.
+func (p *windowsProcess) Kill() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.job == 0 {
+		return nil
+	}
+	if ok, _, err := terminateJobObject.Call(uintptr(p.job), 1); ok == 0 {
+		return err
+	}
+	return nil
+}
