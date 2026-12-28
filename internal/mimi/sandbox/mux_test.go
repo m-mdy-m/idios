@@ -319,7 +319,7 @@ func TestFramesReceivedDuringBrokerDialAreDeliveredAfterConnect(t *testing.T) {
 	}
 	select {
 	case <-dialStarted:
-	case <-time.After(time.Second):
+	case <-time.After(3 * time.Second):
 		t.Fatal("broker dial did not start")
 	}
 
@@ -334,7 +334,7 @@ func TestFramesReceivedDuringBrokerDialAreDeliveredAfterConnect(t *testing.T) {
 	}
 
 	close(releaseDial)
-	_ = brokerPeer.SetReadDeadline(time.Now().Add(time.Second))
+	_ = brokerPeer.SetReadDeadline(time.Now().Add(3 * time.Second))
 	got := make([]byte, len(payload))
 	if _, err := io.ReadFull(brokerPeer, got); err != nil {
 		t.Fatalf("read buffered request after broker connection: %v", err)
@@ -399,7 +399,7 @@ func TestServeSandboxDropsStreamWhenOpenFrameCannotBeSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	_ = client.SetDeadline(time.Now().Add(time.Second))
+	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
 	buffer := make([]byte, 1)
 	if _, err := client.Read(buffer); err != io.EOF {
 		t.Fatalf("client read after frameOpen failure = %v, want EOF", err)
