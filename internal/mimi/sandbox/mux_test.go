@@ -246,3 +246,43 @@ func TestServeHostRejectsTooManyTargetAddresses(t *testing.T) {
 		t.Fatal("ServeHost accepted more than 256 target addresses")
 	}
 }
+
+func TestStaleBrokerDialCannotAttachToReusedStreamID(t *testing.T) {
+	m := newMux(io.Discard)
+	oldReservation, ok := m.reserveOpen(7)
+	if !ok {
+		t.Fatal("could not reserve the original stream ID")
+	}
+
+	// A close cancels the original pending dial. The runtime may then reuse
+	// the ID before the old dial goroutine returns.
+	m.drop(7)
+	newReservation, ok := m.reserveOpen(7)
+	if !ok {
+		t.Fatal("could not reserve the reused stream ID")
+	}
+	if oldReservation == newReservation {
+		t.Fatal("a reused stream ID received the old reservation token")
+	}
+
+	oldConn, oldPeer := net.Pipe()
+	defer oldPeer.Close()
+	if m.addReserved(7, oldReservation, oldConn) {
+		t.Fatal("a stale broker dial attached to the reused stream ID")
+	}
+	_ = oldConn.Close()
+	m.failReserved(7, oldReservation)
+	if m.pending[7] != newReservation {
+		t.Fatal("a stale broker dial removed the new reservation")
+	}
+
+	newConn, newPeer := net.Pipe()
+	defer newPeer.Close()
+	if !m.addReserved(7, newReservation, newConn) {
+		t.Fatal("the current broker dial could not attach to its reservation")
+	}
+	if m.get(7) != newConn {
+		t.Fatal("the new reservation did not own the active stream")
+	}
+	m.closeAll()
+}
