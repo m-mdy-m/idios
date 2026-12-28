@@ -34,6 +34,8 @@ type muxStream struct {
 	once   sync.Once
 }
 
+type muxPending struct{}
+
 // mux carries several connections over one pipe in each direction. Writes to
 // each destination are queued separately so a slow reader cannot block frame
 // dispatch for every other stream.
@@ -42,11 +44,11 @@ type mux struct {
 	writeMu sync.Mutex
 	mu      sync.Mutex
 	streams map[uint32]*muxStream
-	pending map[uint32]struct{}
+	pending map[uint32]*muxPending
 	next    uint32
 }
 
-func newMux(out io.Writer) *mux { return &mux{out: out, streams: map[uint32]*muxStream{}, pending: map[uint32]struct{}{}} }
+func newMux(out io.Writer) *mux { return &mux{out: out, streams: map[uint32]*muxStream{}, pending: map[uint32]*muxPending{}} }
 
 func (m *mux) send(id uint32, kind byte, payload []byte) error {
 	frame := make([]byte, headerBytes+len(payload))
@@ -62,7 +64,7 @@ func (m *mux) send(id uint32, kind byte, payload []byte) error {
 
 func (m *mux) add(id uint32, conn net.Conn) bool {
 	m.mu.Lock()
-	if _, taken := m.streams[id]; taken || len(m.streams)+len(m.pending) >= maxStreams {
+	if _, taken := m.streams[id]; taken || m.pending[id] != nil || len(m.streams)+len(m.pending) >= maxStreams {
 		m.mu.Unlock()
 		return false
 	}
@@ -74,22 +76,20 @@ func (m *mux) add(id uint32, conn net.Conn) bool {
 }
 
 // reserveOpen bounds concurrent dials before any network operation starts.
-func (m *mux) reserveOpen(id uint32) bool {
+func (m *mux) reserveOpen(id uint32) (*muxPending, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, taken := m.streams[id]; taken {
-		return false
+	if _, taken := m.streams[id]; taken || m.pending[id] != nil || len(m.streams)+len(m.pending) >= maxStreams {
+		return nil, false
 	}
-	if _, taken := m.pending[id]; taken || len(m.streams)+len(m.pending) >= maxStreams {
-		return false
-	}
-	m.pending[id] = struct{}{}
-	return true
+	reservation := &muxPending{}
+	m.pending[id] = reservation
+	return reservation, true
 }
 
-func (m *mux) addReserved(id uint32, conn net.Conn) bool {
+func (m *mux) addReserved(id uint32, reservation *muxPending, conn net.Conn) bool {
 	m.mu.Lock()
-	if _, reserved := m.pending[id]; !reserved {
+	if reservation == nil || m.pending[id] != reservation || m.streams[id] != nil {
 		m.mu.Unlock()
 		return false
 	}
@@ -101,11 +101,16 @@ func (m *mux) addReserved(id uint32, conn net.Conn) bool {
 	return true
 }
 
-func (m *mux) failReserved(id uint32) {
+func (m *mux) failReserved(id uint32, reservation *muxPending) {
 	m.mu.Lock()
-	delete(m.pending, id)
+	owned := reservation != nil && m.pending[id] == reservation
+	if owned {
+		delete(m.pending, id)
+	}
 	m.mu.Unlock()
-	_ = m.send(id, frameClose, nil)
+	if owned {
+		_ = m.send(id, frameClose, nil)
+	}
 }
 
 func (m *mux) getStream(id uint32) *muxStream {
@@ -137,7 +142,17 @@ func (m *mux) removeStream(id uint32, expected *muxStream, expectedConn net.Conn
 }
 
 func (m *mux) drop(id uint32) {
-	m.removeStream(id, nil, nil)
+	m.mu.Lock()
+	delete(m.pending, id)
+	stream := m.streams[id]
+	if stream != nil {
+		delete(m.streams, id)
+	}
+	m.mu.Unlock()
+	if stream != nil {
+		stream.once.Do(func() { close(stream.done) })
+		_ = stream.conn.Close()
+	}
 }
 
 func (m *mux) dropStream(id uint32, expected *muxStream) bool {
@@ -287,7 +302,8 @@ func serveHostWithDial(in io.Reader, out io.Writer, targets []string, dial func(
 	m := newMux(out)
 	var dials sync.WaitGroup
 	err := m.read(in, func(id uint32, target int) {
-		if target < 0 || target >= len(normalized) || !m.reserveOpen(id) {
+		reservation, reserved := m.reserveOpen(id)
+		if target < 0 || target >= len(normalized) || !reserved {
 			_ = m.send(id, frameClose, nil)
 			return
 		}
@@ -296,12 +312,12 @@ func serveHostWithDial(in io.Reader, out io.Writer, targets []string, dial func(
 			defer dials.Done()
 			conn, err := dial(normalized[target])
 			if err != nil {
-				m.failReserved(id)
+				m.failReserved(id, reservation)
 				return
 			}
-			if !m.addReserved(id, conn) {
+			if !m.addReserved(id, reservation, conn) {
 				_ = conn.Close()
-				m.failReserved(id)
+				m.failReserved(id, reservation)
 				return
 			}
 			go m.pump(id, conn)
