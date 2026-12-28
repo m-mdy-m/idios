@@ -101,7 +101,12 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 	if err != nil {
 		return nil, fmt.Errorf("resolve the sandbox bridge: %w", err)
 	}
-	if relative, err := filepath.Rel(spec.DistributionRoot, bridge); err != nil || !filepath.IsLocal(relative) {
+	// Both sides are resolved: a short 8.3 name and its long form differ.
+	root, err := filepath.EvalSymlinks(spec.DistributionRoot)
+	if err != nil {
+		return nil, fmt.Errorf("resolve the distribution: %w", err)
+	}
+	if relative, err := filepath.Rel(root, bridge); err != nil || !filepath.IsLocal(relative) {
 		return nil, errors.New("the sandbox bridge must be inside the distribution")
 	}
 	sid, err := containerSID(spec.PrivateHome)
