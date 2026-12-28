@@ -1569,7 +1569,7 @@ export function GlobalMimi() {
         <button ref={memoryToggleRef} type="button" className={memoryPanelOpen ? 'is-active' : ''} onClick={() => setMemoryPanelOpen((value) => !value)} aria-expanded={memoryPanelOpen} aria-controls="global-mimi-memory-panel"><SmilePlus size={13} /> Memory <span className="global-mimi__memory-count">{memories.length}</span></button>
           </div>
           <span id="global-mimi-composer-help" className="global-mimi__sr-only">Enter to send, Shift+Enter for a new line</span>
-          {busy ? <button type="button" className="global-mimi__stop" onClick={cancelGeneration} aria-label="Stop generation" title="Stop generation"><X size={15} /></button> : <button type="submit" disabled={!draft.trim()} aria-label="Send message" title="Send message">
+          {activeRun?.status === 'running' ? <button type="button" className="global-mimi__stop" onClick={cancelGeneration} aria-label="Stop generation" title="Stop generation"><X size={15} /></button> : <button type="submit" disabled={!draft.trim() || busy} aria-label="Send message" title={activeRun?.status === 'saving' ? 'Conversation is being saved' : 'Send message'}>
             <Send size={16} />
           </button>}
         </div>
