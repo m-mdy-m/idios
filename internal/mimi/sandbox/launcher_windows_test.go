@@ -331,8 +331,9 @@ func TestValidateGrantTreeRejectsJunctions(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
 	junction := filepath.Join(root, "redirect")
-	command := `mklink /J "` + junction + `" "` + outside + `"`
-	output, err := exec.Command("cmd.exe", "/c", command).CombinedOutput()
+	quotePowerShell := func(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
+	script := "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path " + quotePowerShell(junction) + " -Target " + quotePowerShell(outside) + " | Out-Null"
+	output, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
 	if err != nil {
 		t.Skipf("directory junction creation is unavailable on this Windows runner: %v: %s", err, output)
 	}
