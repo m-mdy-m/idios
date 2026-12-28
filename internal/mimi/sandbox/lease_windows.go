@@ -59,7 +59,15 @@ func createSandboxLease(profile, sid string, paths []string) (*sandboxLease, err
 
 func createSandboxLeaseAt(directory, profile, sid string, paths []string) (*sandboxLease, error) {
 	key := strings.TrimPrefix(profile, sandboxLeasePrefix)
-	record := sandboxLeaseRecord{Profile: profile, SID: sid, Paths: append([]string(nil), paths...)}
+	canonicalPaths := make([]string, len(paths))
+	for index, path := range paths {
+		canonical, err := resolveDirectory(path)
+		if err != nil {
+			return nil, fmt.Errorf("resolve AppContainer lease path %s: %w", path, err)
+		}
+		canonicalPaths[index] = canonical
+	}
+	record := sandboxLeaseRecord{Profile: profile, SID: sid, Paths: canonicalPaths}
 	if err := validateSandboxLeaseRecord(key, record); err != nil {
 		return nil, err
 	}
