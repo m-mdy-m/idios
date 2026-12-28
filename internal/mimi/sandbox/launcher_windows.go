@@ -239,12 +239,15 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 		// Keep the profile if an ACL could not be removed. It preserves the
 		// SID mapping for an administrator to diagnose and retry cleanup.
 		if len(cleanupErrors) != 0 {
-			return errors.Join(cleanupErrors...)
+			return fmt.Errorf("AppContainer profile %s cleanup is incomplete: %w", profileName, errors.Join(cleanupErrors...))
 		}
 		if err := deleteAppContainerProfileByName(profileName); err != nil {
 			cleanupErrors = append(cleanupErrors, err)
 		}
-		return errors.Join(cleanupErrors...)
+		if len(cleanupErrors) != 0 {
+			return fmt.Errorf("AppContainer profile %s cleanup failed: %w", profileName, errors.Join(cleanupErrors...))
+		}
+		return nil
 	}
 	ownershipTransferred := false
 	defer func() {
