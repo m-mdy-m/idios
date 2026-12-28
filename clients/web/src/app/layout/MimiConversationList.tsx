@@ -25,8 +25,8 @@ export function MimiConversationList({ conversations, activeID, search, runs, di
         return <li key={item.id}>
           <button type="button" aria-current={item.id === activeID ? 'true' : undefined} disabled={disabled} onClick={() => onSelect(item.id)}>
             <span dir="auto">{item.title || 'Untitled conversation'}</span>
-            {running && <small className="global-mimi__run-indicator" title="This task continues in the background">Running · {run.phase.replaceAll('_', ' ')}</small>}
-            {failed && <small className="global-mimi__run-indicator is-failed" title={run.error || 'This task did not complete'}>{run.status === 'interrupted' ? 'Interrupted' : run.status === 'cancelled' ? 'Stopped' : 'Failed'}</small>}
+            {running && <small className="global-mimi__run-indicator" title="This task continues in the background">Running · {run?.phase?.replaceAll('_', ' ')}</small>}
+            {failed && <small className="global-mimi__run-indicator is-failed" title={run?.error || 'This task did not complete'}>{run?.status === 'interrupted' ? 'Interrupted' : run?.status === 'cancelled' ? 'Stopped' : 'Failed'}</small>}
             <time dateTime={item.updated_at}>{new Date(item.updated_at).toLocaleDateString()}</time>
           </button>
         </li>;
