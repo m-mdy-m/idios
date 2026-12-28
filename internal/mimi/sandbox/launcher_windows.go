@@ -471,6 +471,9 @@ type windowsProcess struct {
 	stdin, stdout *os.File
 	mu            sync.Mutex
 	process, job  syscall.Handle
+	aclPaths      []string
+	sidText       string
+	systemRoot    string
 }
 
 func (p *windowsProcess) Stdin() io.WriteCloser { return p.stdin }
@@ -488,18 +491,22 @@ func (p *windowsProcess) Wait() error {
 		return err
 	}
 	var code uint32
-	err := syscall.GetExitCodeProcess(process, &code)
+	processErr := syscall.GetExitCodeProcess(process, &code)
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if p.process != 0 {
 		_ = syscall.CloseHandle(p.job) // kill on close
 		_ = syscall.CloseHandle(p.process)
 		p.process, p.job = 0, 0
 	}
-	if err == nil && code != 0 {
-		err = fmt.Errorf("exit status %d", code)
+	paths, sidText, systemRoot := p.aclPaths, p.sidText, p.systemRoot
+	p.aclPaths, p.sidText, p.systemRoot = nil, "", ""
+	p.mu.Unlock()
+
+	if processErr == nil && code != 0 {
+		processErr = fmt.Errorf("exit status %d", code)
 	}
-	return err
+	aclErr := removeSandboxACLs(systemRoot, sidText, paths)
+	return errors.Join(processErr, aclErr)
 }
 
 // Kill ends every process in the sandbox.
