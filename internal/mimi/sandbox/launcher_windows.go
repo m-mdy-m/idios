@@ -212,13 +212,7 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 	sidText, err := sid.String()
 	if err != nil {
 		var deleteErr error
-		if name, nameErr := syscall.UTF16PtrFromString(profileName); nameErr == nil {
-			if result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name))); int32(result) < 0 {
-				deleteErr = fmt.Errorf("delete AppContainer profile after SID failure: HRESULT 0x%08x", uint32(result))
-			}
-		} else {
-			deleteErr = nameErr
-		}
+		deleteErr = deleteAppContainerProfileByName(profileName)
 		return nil, errors.Join(err, deleteErr)
 	}
 
@@ -235,11 +229,8 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 				cleanupErrors = append(cleanupErrors, fmt.Errorf("remove AppContainer ACL from %s: %w: %s", grantedPaths[index], removeErr, output))
 			}
 		}
-		name, nameErr := syscall.UTF16PtrFromString(profileName)
-		if nameErr != nil {
-			cleanupErrors = append(cleanupErrors, nameErr)
-		} else if result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name))); int32(result) < 0 {
-			cleanupErrors = append(cleanupErrors, fmt.Errorf("delete AppContainer profile: HRESULT 0x%08x", uint32(result)))
+		if err := deleteAppContainerProfileByName(profileName); err != nil {
+			cleanupErrors = append(cleanupErrors, err)
 		}
 		return errors.Join(cleanupErrors...)
 	}
@@ -331,7 +322,7 @@ func insideWindowsPath(root, candidate string) bool {
 	return relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
-// containerSID creates, or finds again, the identity that owns this private home.
+// containerSID creates a fresh AppContainer identity for one sandbox launch.
 func containerSID() (*syscall.SID, string, error) {
 	// Never reuse a previous SID: Launch removes this identity's ACL entries
 	// and deletes its profile when its process tree exits.
@@ -368,6 +359,24 @@ func containerSID() (*syscall.SID, string, error) {
 		return sid, profileName, nil
 	}
 	return nil, "", errors.New("could not allocate a unique AppContainer profile after repeated name collisions")
+}
+
+func deleteAppContainerProfileByName(profileName string) error {
+	name, err := syscall.UTF16PtrFromString(profileName)
+	if err != nil {
+		return err
+	}
+	var lastErr error
+	// DeleteAppContainerProfile documents that a failed call leaves profile
+	// state undetermined and recommends calling it again to complete cleanup.
+	for attempt := 0; attempt < 2; attempt++ {
+		result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name)))
+		if int32(result) >= 0 {
+			return nil
+		}
+		lastErr = fmt.Errorf("delete AppContainer profile: HRESULT 0x%08x", uint32(result))
+	}
+	return lastErr
 }
 
 func start(sid *syscall.SID, bridge string, targets, origins []string, spec nodecode.LaunchSpec, stderr io.Writer) (_ nodecode.Process, err error) {
