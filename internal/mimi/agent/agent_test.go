@@ -223,3 +223,22 @@ func TestRunDoesNotRepeatARefusedCall(t *testing.T) {
 		t.Fatalf("model was not told to stop repeating: %q", got)
 	}
 }
+
+func TestUnknownToolStopsWithoutAnotherProviderCall(t *testing.T) {
+	model := &scripted{replies: []string{
+		`{"tool":"write_file","args":{"path":"README.md","content":"changed"}}`,
+		`{"answer":"done"}`,
+	}}
+	events := 0
+	a := &Agent{Model: model, Tools: WorkspaceTools(testRoot(t)), OnEvent: func(Event) { events++ }}
+	_, err := a.Run(context.Background(), "change the file", "")
+	if !errors.Is(err, ErrUnknownTool) {
+		t.Fatalf("err = %v, want ErrUnknownTool", err)
+	}
+	if events != 1 || len(model.replies) != 1 {
+		t.Fatalf("unknown tool triggered another model call: events=%d remaining replies=%d", events, len(model.replies))
+	}
+	if !strings.Contains(err.Error(), "available tools: list, read, search") {
+		t.Fatalf("error does not explain the available tools: %v", err)
+	}
+}
