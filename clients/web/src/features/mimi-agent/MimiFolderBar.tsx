@@ -26,7 +26,7 @@ export function MimiFolderBar({ folder, busy, onLearn }: { folder: MimiFolder; b
         <button type="button" onClick={() => void folder.revoke()} disabled={folder.loading} title="Revoke folder access"><Unplug size={12} /> Revoke</button>
       </div>
       <div className={styles.row}>
-        <select aria-label="Session" value={folder.sessionID} disabled={busy || folder.loading} onChange={(event) => folder.setSessionID(event.target.value)}>
+        <select aria-label="Session" value={folder.sessionID} disabled={folder.loading} onChange={(event) => folder.setSessionID(event.target.value)}>
           <option value="">New session</option>
           {folder.sessions.map((session) => <option key={session.id} value={session.id}>{session.title}</option>)}
         </select>
@@ -37,15 +37,15 @@ export function MimiFolderBar({ folder, busy, onLearn }: { folder: MimiFolder; b
       <button type="button" disabled={busy || folder.loading} onClick={onLearn} title="Read this folder and save notes about it"><BookOpen size={12} /> Learn this folder</button>
       <MimiProjectMap key={folder.root} busy={busy} />
       <details className={styles.options}>
-        <summary>Options, changes and notes{folder.allowActions && !folder.allowCloud ? ' · changes allowed' : ''}{folder.allowCloud ? ' · cloud allowed' : ''}</summary>
+        <summary>Options, changes and notes{folder.allowActions && !folder.allowCloud ? ' · commands enabled' : ''}{folder.allowCloud ? ' · cloud allowed' : ''}</summary>
         <p>Ask in the chat too, for example “learn ~/code/talken”. Mimi asks before reading another folder.</p>
         <label className={styles.check}>
           <input type="checkbox" checked={folder.allowActions && !folder.allowCloud} disabled={busy || folder.allowCloud} onChange={(event) => folder.setAllowActions(event.target.checked)} />
-          <span>Let Mimi propose file changes and commands. Each one waits for your approval. Commands run without a sandbox. Local models only.</span>
+          <span>Let Mimi run commands. File changes are available with local models and always require your approval. Commands run without a sandbox.</span>
         </label>
         <MimiChanges busy={busy} />
         <MimiKnowledge busy={busy} />
-        <p>{folder.allowActions && !folder.allowCloud ? 'Mimi can change this folder only through actions you approve.' : 'Mimi can read this folder and cannot change it.'} Sessions keep what it read in the local database. Your enabled skills apply here; attachments and memory notes do not.</p>
+        <p>Mimi can propose file changes with local models, but nothing is written until you approve the exact diff. {folder.allowActions && !folder.allowCloud ? 'Command execution is enabled and each command needs approval.' : 'Command execution is disabled.'} Sessions keep what it read in the local database. Your enabled skills apply here; attachments and memory notes do not.</p>
         <label className={styles.check}>
           <input type="checkbox" checked={folder.allowCloud} disabled={busy} onChange={(event) => folder.setAllowCloud(event.target.checked)} />
           <span>Allow a cloud model for the next question. File contents and saved notes will leave this computer. AI Runtime must be Cloud-first.</span>

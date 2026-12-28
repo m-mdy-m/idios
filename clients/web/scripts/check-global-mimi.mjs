@@ -74,8 +74,8 @@ assert.ok(styles.includes('.global-mimi__progress-summary') && !styles.includes(
 assert.ok(provider.includes('summary = strings.Join(parts, " ")'), 'all explicitly typed summary fragments in a provider delta must be combined');
 assert.ok(!companion.includes('message.reasoning') && !companion.includes('streamedReasoning'), 'private reasoning must never be stored in Mimi chat history');
 assert.ok(api.includes("reasoning_summary"), 'the shared API must recognize only explicitly labelled progress summaries');
-assert.ok(companion.includes('wasCancelled || message.id !== userMessage.id'), 'hard failures without partial output must not duplicate the restored prompt');
-assert.ok(companion.includes('streamAbortRef.current?.abort()') && companion.includes('[isShelfReaderRoute]'), 'active streaming must stop when Mimi unmounts or the Shelf reader takes over');
+assert.ok(companion.includes('publishRunMessages(runMessages.filter((message) => message.id !== assistantMessage.id))'), 'failed background runs must retain the user's prompt in its original conversation');
+assert.ok(companion.includes('for (const controller of runAbortControllersRef.current.values()) controller.abort()') && companion.includes('[isShelfReaderRoute]'), 'all active conversation/session streams must stop when Mimi unmounts or the Shelf reader takes over');
 
 assert.ok(companion.includes('api.refreshAIModels'), 'global Mimi must verify configured defaults against the live model catalogue');
 assert.ok(companion.includes('preferredProviderOrder'), 'global Mimi must try the explicitly configured chat provider before fallback providers');
@@ -150,7 +150,7 @@ assert.ok(companion.includes('visibleContextSources') && companion.includes('Fil
 assert.ok(companion.includes('aria-labelledby="global-mimi-dialog-title"') && companion.includes('id="global-mimi-dialog-title"'), 'Mimi dialog must have a programmatic heading');
 assert.ok(companion.includes('role="log"') && companion.includes('aria-relevant="additions"') && companion.includes('aria-atomic="false"'), 'conversation must expose appended messages without repeatedly announcing the entire history');
 assert.ok(companion.includes('composerRef.current?.focus()') && companion.includes('launcherRef.current?.focus()'), 'opening and closing Mimi must move and restore keyboard focus');
-assert.ok(companion.includes('event.key !== \'Escape\'') && companion.includes('if (busy) streamAbortRef.current?.abort()') && companion.includes('setOpen(false)'), 'Escape must close the assistant and cancel an active response');
+assert.ok(companion.includes('event.key !== \'Escape\'') && companion.includes('if (busy) runAbortControllersRef.current.get(activeRunKey)?.abort()') && companion.includes('setOpen(false)'), 'Escape must close the assistant and cancel the active conversation/session response');
 assert.ok(companion.includes('aria-controls="global-mimi-memory-panel"') && companion.includes('role="region" aria-labelledby="global-mimi-memory-title"'), 'Memory toggle and panel must have a labelled relationship');
 assert.ok(companion.includes('memoryDraftRef.current?.focus()') && companion.includes('memoryToggleRef.current?.focus()'), 'opening and closing Memory must move and restore keyboard focus');
 assert.ok(companion.includes('aria-describedby="global-mimi-memory-counter"'), 'Memory editor must expose its character limit to assistive technology');
