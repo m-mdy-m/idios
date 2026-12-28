@@ -884,9 +884,10 @@ export function GlobalMimi() {
       created_at: createdAt,
       updated_at: new Date().toISOString(),
     };
-    await persistenceQueueRef.current;
-    const saveRequest = api.saveAIAgentConversation(conversation);
-    persistenceQueueRef.current = saveRequest.then(() => undefined).catch(() => undefined);
+    const saveRequest = persistenceQueueRef.current
+      .then(() => api.saveAIAgentConversation(conversation))
+      .then(() => undefined);
+    persistenceQueueRef.current = saveRequest.catch(() => undefined);
     await saveRequest;
     setConversations((current) => [conversation, ...current.filter((item) => item.id !== id)]
       .sort((left, right) => right.updated_at.localeCompare(left.updated_at)));
