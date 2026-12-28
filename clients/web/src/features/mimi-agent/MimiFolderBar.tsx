@@ -37,7 +37,7 @@ export function MimiFolderBar({ folder, busy, onLearn }: { folder: MimiFolder; b
       <button type="button" disabled={busy || folder.loading} onClick={onLearn} title="Read this folder and save notes about it"><BookOpen size={12} /> Learn this folder</button>
       <MimiProjectMap key={folder.root} busy={busy} />
       <details className={styles.options}>
-        <summary>Options, changes and notes{folder.allowActions && !folder.allowCloud ? ' · changes allowed' : ''}{folder.allowCloud ? ' · cloud allowed' : ''}</summary>
+        <summary>Options, changes and notes{folder.allowActions && !folder.allowCloud ? ' · commands enabled' : ''}{folder.allowCloud ? ' · cloud allowed' : ''}</summary>
         <p>Ask in the chat too, for example “learn ~/code/talken”. Mimi asks before reading another folder.</p>
         <label className={styles.check}>
           <input type="checkbox" checked={folder.allowActions && !folder.allowCloud} disabled={busy || folder.allowCloud} onChange={(event) => folder.setAllowActions(event.target.checked)} />
@@ -45,7 +45,7 @@ export function MimiFolderBar({ folder, busy, onLearn }: { folder: MimiFolder; b
         </label>
         <MimiChanges busy={busy} />
         <MimiKnowledge busy={busy} />
-        <p>{folder.allowActions && !folder.allowCloud ? 'Mimi can change this folder only through actions you approve.' : 'Mimi can read this folder and cannot change it.'} Sessions keep what it read in the local database. Your enabled skills apply here; attachments and memory notes do not.</p>
+        <p>Mimi can propose file changes with local models, but nothing is written until you approve the exact diff. {folder.allowActions && !folder.allowCloud ? 'Command execution is enabled and each command needs approval.' : 'Command execution is disabled.'} Sessions keep what it read in the local database. Your enabled skills apply here; attachments and memory notes do not.</p>
         <label className={styles.check}>
           <input type="checkbox" checked={folder.allowCloud} disabled={busy} onChange={(event) => folder.setAllowCloud(event.target.checked)} />
           <span>Allow a cloud model for the next question. File contents and saved notes will leave this computer. AI Runtime must be Cloud-first.</span>
