@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -228,6 +229,44 @@ func TestSlowBrokerDialDoesNotBlockTheBridgeReader(t *testing.T) {
 	}
 	if !secondWasStarted {
 		t.Fatal("the second broker dial waited for the first dial to finish")
+	}
+}
+
+func TestHostCancelsPendingBrokerDialsWhenBridgeCloses(t *testing.T) {
+	header := make([]byte, headerBytes+1)
+	binary.BigEndian.PutUint32(header, 1)
+	header[4] = frameOpen
+	binary.BigEndian.PutUint32(header[5:], 1)
+	header[headerBytes] = 0
+
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	start := time.Now()
+	err := serveHostWithDialContext(bytes.NewReader(header), &bytes.Buffer{}, []string{"127.0.0.1:43173"},
+		func(ctx context.Context, address string) (net.Conn, error) {
+			if address != "127.0.0.1:43173" {
+				return nil, errors.New("unexpected broker address")
+			}
+			close(started)
+			<-ctx.Done()
+			close(canceled)
+			return nil, ctx.Err()
+		})
+	if err != io.EOF {
+		t.Fatalf("serveHostWithDialContext returned %v, want EOF", err)
+	}
+	select {
+	case <-started:
+	default:
+		t.Fatal("broker dial was not started")
+	}
+	select {
+	case <-canceled:
+	default:
+		t.Fatal("pending broker dial was not canceled")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("bridge shutdown waited %s for a canceled broker dial", elapsed)
 	}
 }
 
