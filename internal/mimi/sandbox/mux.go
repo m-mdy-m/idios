@@ -20,10 +20,10 @@ const (
 	headerBytes = 9
 	chunkBytes  = 32 << 10
 	// maxStreams bounds what a hostile runtime can make the host open.
-	maxStreams = 16
+	maxStreams               = 16
 	// Each stream may buffer at most 8 frames while its destination is slow.
 	maxQueuedWritesPerStream = 8
-	maxDialWait = 2 * time.Second
+	maxDialWait              = 2 * time.Second
 )
 
 // mux carries several connections over one pipe in each direction.
