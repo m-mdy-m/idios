@@ -467,7 +467,7 @@ export function GlobalMimi() {
   const folder = useMimiFolder();
   const activeRun = activeRuns[conversationID];
   const busy = activeRun?.status === 'running';
-  const streamingMessageID = busy ? activeRun.messageID : '';
+  const streamingMessageID = activeRun?.status === 'running' ? activeRun.messageID : '';
   const streamingSummary = activeRun?.summary ?? '';
   currentFolderSessionRef.current = folder.sessionID;
   const setFolderSessionForConversation: typeof folder.setSessionID = (value) => {
@@ -1462,7 +1462,7 @@ export function GlobalMimi() {
           </details>}
           {message.content ? (message.role === 'assistant' ? <GlobalMimiMarkdown content={message.content} /> : <p dir="auto">{message.content}</p>) : (message.role === 'assistant' && streamingMessageID === message.id ? <div className="global-mimi__answer-pending">Preparing the final answer…</div> : null)}
         </article>)}
-        {busy && <div className="global-mimi__thinking" role="status" aria-live="polite" aria-label={mimiRunPhaseLabel(activeRun.phase)}><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /> {mimiRunPhaseLabel(activeRun.phase)}…</div>}
+        {busy && <div className="global-mimi__thinking" role="status" aria-live="polite" aria-label={activeRun ? mimiRunPhaseLabel(activeRun.phase) : 'Mimi is working'}><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /> {activeRun ? mimiRunPhaseLabel(activeRun.phase) : 'Mimi is working'}…</div>}
         <div ref={messagesEndRef} />
       </div>
       {activeApproval && <MimiApproval key={activeApproval.approval_id} request={activeApproval} onDone={(id) => setApprovalsByConversation((current) => {
