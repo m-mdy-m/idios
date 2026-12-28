@@ -18,6 +18,53 @@ type MimiMessage = {
   created_at: string;
 };
 
+type MimiTaskStatus = 'running' | 'saving' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+type MimiTaskPhase = 'resolving_model' | 'connecting' | 'reading_workspace' | 'running_tool' | 'awaiting_approval' | 'generating' | 'saving' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+type MimiTaskState = {
+  taskID: string;
+  prompt: string;
+  status: MimiTaskStatus;
+  phase: MimiTaskPhase;
+  startedAt: string;
+  provider_id?: string;
+  model?: string;
+  local?: boolean;
+  error?: string;
+};
+
+const MIMI_TASK_MARKER = ':mimi-task:';
+
+function mimiTaskPhaseLabel(phase: MimiTaskPhase): string {
+  const labels: Record<MimiTaskPhase, string> = {
+    resolving_model: 'Selecting model',
+    connecting: 'Connecting to model',
+    reading_workspace: 'Inspecting workspace',
+    running_tool: 'Running a tool',
+    awaiting_approval: 'Waiting for approval',
+    generating: 'Generating response',
+    saving: 'Saving conversation',
+    completed: 'Completed',
+    failed: 'Failed',
+    cancelled: 'Stopped',
+    interrupted: 'Interrupted',
+  };
+  return labels[phase];
+}
+
+function persistTaskMessageID(id: string, runKey: string, status: 'pending' | 'failed' | 'cancelled'): string {
+  return id + MIMI_TASK_MARKER + encodeURIComponent(runKey) + ':' + status;
+}
+
+function readPersistedTaskMessageID(id: string): { id: string; runKey: string; status: 'pending' | 'failed' | 'cancelled' } | null {
+  const match = /:mimi-task:([^:]+):(pending|failed|cancelled)$/.exec(id);
+  if (!match) return null;
+  try {
+    return { id: id.slice(0, match.index), runKey: decodeURIComponent(match[1]), status: match[2] as 'pending' | 'failed' | 'cancelled' };
+  } catch {
+    return null;
+  }
+}
+
 const STORAGE_KEY = 'idios.mimi.global-thread.v1';
 const MIMI_AGENT_ID = 'discussion-chair';
 const LEGACY_MIMI_CONVERSATION_ID = 'global-mimi';
