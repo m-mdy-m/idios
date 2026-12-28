@@ -41,7 +41,7 @@ export function MimiFolderBar({ folder, busy, onLearn }: { folder: MimiFolder; b
         <p>Ask in the chat too, for example “learn ~/code/talken”. Mimi asks before reading another folder.</p>
         <label className={styles.check}>
           <input type="checkbox" checked={folder.allowActions && !folder.allowCloud} disabled={busy || folder.allowCloud} onChange={(event) => folder.setAllowActions(event.target.checked)} />
-          <span>Let Mimi propose file changes and commands. Each one waits for your approval. Commands run without a sandbox. Local models only.</span>
+          <span>Let Mimi run commands. File changes are available with local models and always require your approval. Commands run without a sandbox.</span>
         </label>
         <MimiChanges busy={busy} />
         <MimiKnowledge busy={busy} />
