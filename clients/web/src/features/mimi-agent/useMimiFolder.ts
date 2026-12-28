@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type MimiAgentEvent, type MimiSession, type MimiTranscriptTurn } from '@/lib/api';
 
 export type MimiApprovalRequest = Extract<MimiAgentEvent, { type: 'approval' }>;
+export type TrackedMimiApproval = { request: MimiApprovalRequest; sessionID: string };
 
 const FOLDER_MODE_KEY = 'idios.mimi.folder-mode';
 
@@ -20,14 +21,16 @@ export function useMimiFolder() {
   const [root, setRoot] = useState('');
   const [error, setError] = useState('');
   const [allowActions, setAllowActions] = useState(false);
-  const [approvals, setApprovals] = useState<MimiApprovalRequest[]>([]);
+  const [approvals, setApprovals] = useState<TrackedMimiApproval[]>([]);
   const [allowCloud, setAllowCloud] = useState(false);
   const [sessions, setSessions] = useState<MimiSession[]>([]);
   // null follows the newest saved session, '' means a new one.
   const [sessionID, setSessionID] = useState<string | null>(null);
   const sessionSelectionRevision = useRef(0);
+  const [sessionRevision, setSessionRevision] = useState(0);
   const selectSession = useCallback((id: string | null) => {
     sessionSelectionRevision.current += 1;
+    setSessionRevision(sessionSelectionRevision.current);
     setSessionID(id);
   }, []);
   const [loaded, setLoaded] = useState<{ id: string; turns: MimiTranscriptTurn[] }>({ id: '', turns: [] });
@@ -76,19 +79,22 @@ export function useMimiFolder() {
   const connect = useCallback((path: string) => run(async () => {
     const state = await api.configureMimiWorkspace({ path, confirm_read: true });
     setAllowActions(false);
+    setApprovals([]);
     selectSession(null);
     return state.root ?? '';
   }), [run, selectSession]);
 
   const revoke = useCallback(() => run(async () => {
     setAllowActions(false);
-    selectSession(null);
     await api.revokeMimiWorkspace();
+    setApprovals([]);
+    selectSession(null);
     return '';
   }), [run, selectSession]);
 
   const deleteSession = useCallback((id: string) => run(async () => {
     await api.deleteMimiSession(id);
+    setApprovals((current) => current.filter((approval) => approval.sessionID !== id));
     selectSession('');
     return root;
   }), [root, run, selectSession]);
@@ -103,11 +109,14 @@ export function useMimiFolder() {
   const newSession = useCallback(() => selectSession(''), [selectSession]);
   // Several folder sessions may run at once. Keep each approval independent so
   // one completed run cannot hide another session's pending decision.
-  const setApproval = useCallback((approval: MimiApprovalRequest) => {
-    setApprovals((current) => [...current.filter((item) => item.approval_id !== approval.approval_id), approval]);
+  const setApproval = useCallback((request: MimiApprovalRequest, sessionID: string) => {
+    setApprovals((current) => [...current.filter((item) => item.request.approval_id !== request.approval_id), { request, sessionID }]);
   }, []);
   const clearApproval = useCallback((id: string) => {
-    setApprovals((current) => current.filter((item) => item.approval_id !== id));
+    setApprovals((current) => current.filter((item) => item.request.approval_id !== id));
+  }, []);
+  const clearSessionApprovals = useCallback((id: string) => {
+    setApprovals((current) => current.filter((item) => item.sessionID !== id));
   }, []);
   const approvalAnswered = clearApproval;
 
@@ -136,7 +145,7 @@ export function useMimiFolder() {
   return {
     active, loading, root, error, allowCloud, setAllowCloud, allowActions, setAllowActions, approvals, setApproval, clearApproval, approvalAnswered, toggle, refresh, connect, revoke,
     sessions, transcript: active && root && loaded.id === sessionID ? loaded.turns : [], sessionID: sessionID ?? '', setSessionID: selectSession,
-    sessionRevision: sessionSelectionRevision.current, sessionStarted, newSession, deleteSession,
+    sessionRevision, sessionStarted, newSession, deleteSession, clearSessionApprovals,
   };
 }
 
