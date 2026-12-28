@@ -6,8 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
-	"os"
+		"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -130,13 +129,16 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 		}
 	}
 
+	if len(spec.AllowedNetworkDestinations) > 256 {
+		return nil, errors.New("sandbox supports at most 256 loopback destinations")
+	}
 	var targets, origins []string
 	for _, origin := range spec.AllowedNetworkDestinations {
-		parsed, err := url.Parse(origin)
-		if err != nil || parsed.Port() == "" {
-			return nil, fmt.Errorf("allowed destination %q has no port", origin)
+		target, err := normalizeLoopbackOrigin(origin)
+		if err != nil {
+			return nil, fmt.Errorf("allowed destination %q: %w", origin, err)
 		}
-		targets, origins = append(targets, parsed.Host), append(origins, origin)
+		targets, origins = append(targets, target), append(origins, origin)
 	}
 	stderr := l.Stderr
 	if stderr == nil {
