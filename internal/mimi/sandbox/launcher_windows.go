@@ -29,7 +29,7 @@ var (
 
 	createAppContainerProfile = userenv.NewProc("CreateAppContainerProfile")
 	deleteAppContainerProfile = userenv.NewProc("DeleteAppContainerProfile")
-	freeSid = advapi32.NewProc("FreeSid")
+	freeSid                   = advapi32.NewProc("FreeSid")
 	initializeAttributeList   = kernel32.NewProc("InitializeProcThreadAttributeList")
 	updateAttribute           = kernel32.NewProc("UpdateProcThreadAttribute")
 	deleteAttributeList       = kernel32.NewProc("DeleteProcThreadAttributeList")
@@ -212,6 +212,12 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 		targets, origins = append(targets, target), append(origins, origin)
 	}
 
+	// Reclaim ACLs left by a host crash before creating another AppContainer.
+	// Active launches hold an exclusive lease lock and are skipped.
+	if err := sweepStaleSandboxLeases(); err != nil {
+		return nil, fmt.Errorf("recover abandoned Windows sandbox leases: %w", err)
+	}
+
 	spec.DistributionRoot = root
 	spec.PrivateHome = home
 	spec.BinaryPath = binary
@@ -226,9 +232,16 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 	defer freeSid.Call(uintptr(unsafe.Pointer(sid)))
 	sidText, err := sid.String()
 	if err != nil {
-		var deleteErr error
-		deleteErr = deleteAppContainerProfileByName(profileName)
+		deleteErr := deleteAppContainerProfileByName(profileName)
 		return nil, errors.Join(err, deleteErr)
+	}
+
+	// Persist the SID and canonical grant roots before the first ACL change.
+	// The exclusive lock remains open until cleanup has completed.
+	lease, err := createSandboxLease(profileName, sidText, []string{root, home})
+	if err != nil {
+		deleteErr := deleteAppContainerProfileByName(profileName)
+		return nil, errors.Join(fmt.Errorf("create AppContainer recovery lease: %w", err), deleteErr)
 	}
 
 	// AppContainer identities are unique per launch. That makes removing the
@@ -237,30 +250,23 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (_ nodec
 	grantedPaths := make([]string, 0, len(spec.Filesystem))
 	cleanup := func() error {
 		var cleanupErrors []error
-		icacls := filepath.Join(os.Getenv("SystemRoot"), "System32", "icacls.exe")
 		for index := len(grantedPaths) - 1; index >= 0; index-- {
-			var output []byte
-			var removeErr error
-			for attempt := 0; attempt < 2; attempt++ {
-				output, removeErr = exec.Command(icacls, grantedPaths[index], "/remove:g", "*"+sidText, "/T", "/L", "/Q").CombinedOutput()
-				if removeErr == nil {
-					break
-				}
-			}
-			if removeErr != nil {
-				cleanupErrors = append(cleanupErrors, fmt.Errorf("remove AppContainer SID %s ACL from %s: %w: %s", sidText, grantedPaths[index], removeErr, output))
+			if removeErr := removeSandboxACL(grantedPaths[index], sidText); removeErr != nil {
+				cleanupErrors = append(cleanupErrors, removeErr)
 			}
 		}
-		// Keep the profile if an ACL could not be removed. It preserves the
-		// SID mapping for an administrator to diagnose and retry cleanup.
+		// Keep the manifest and profile if cleanup is incomplete. A later
+		// launch will retry after this lease lock has been released.
 		if len(cleanupErrors) != 0 {
+			lease.release()
 			return fmt.Errorf("AppContainer profile %s cleanup is incomplete: %w", profileName, errors.Join(cleanupErrors...))
 		}
 		if err := deleteAppContainerProfileByName(profileName); err != nil {
-			cleanupErrors = append(cleanupErrors, err)
+			lease.release()
+			return fmt.Errorf("AppContainer profile %s cleanup failed: %w", profileName, err)
 		}
-		if len(cleanupErrors) != 0 {
-			return fmt.Errorf("AppContainer profile %s cleanup failed: %w", profileName, errors.Join(cleanupErrors...))
+		if err := lease.complete(); err != nil {
+			return fmt.Errorf("complete AppContainer lease cleanup for %s: %w", profileName, err)
 		}
 		return nil
 	}
@@ -450,7 +456,7 @@ func deleteAppContainerProfileByName(profileName string) error {
 	// state undetermined and recommends calling it again to complete cleanup.
 	for attempt := 0; attempt < 2; attempt++ {
 		result, _, _ := deleteAppContainerProfile.Call(uintptr(unsafe.Pointer(name)))
-		if int32(result) >= 0 {
+		if int32(result) >= 0 || uint32(result) == 0x80070002 { // Missing profiles are already clean.
 			return nil
 		}
 		lastErr = fmt.Errorf("delete AppContainer profile: HRESULT 0x%08x", uint32(result))
