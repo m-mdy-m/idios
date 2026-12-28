@@ -44,6 +44,17 @@ const MAX_ATTACHED_CONTEXT_CHARACTERS = 32000;
 type AttachedContext = { id: string; label: string; content: string; attached_at: string };
 type MimiRunStatus = 'running' | 'saving' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
 type MimiRunPhase = 'resolving_model' | 'connecting' | 'reading_workspace' | 'running_tool' | 'awaiting_approval' | 'generating' | 'saving' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
+const MIMI_RUN_STATUS_MARKER = ':mimi-run-';
+
+function mimiRunStatusFromMessageID(id: string): MimiRunStatus | null {
+  const match = /:mimi-run-(failed|cancelled|interrupted)$/.exec(id);
+  return match ? match[1] as MimiRunStatus : null;
+}
+
+function mimiMessageIDWithRunStatus(id: string, status: MimiRunStatus): string {
+  return status === 'completed' ? id : id + MIMI_RUN_STATUS_MARKER + status;
+}
+
 type MimiRunState = {
   taskID: string;
   messageID: string;
@@ -533,18 +544,29 @@ export function GlobalMimi() {
         setConversations(historyResult.value);
         const interrupted = historyResult.value.flatMap((item) => {
           const last = item.messages[item.messages.length - 1];
-          if (!last || last.role !== 'assistant' || last.content.trim()) return [];
-          const previousUser = [...item.messages].reverse().find((message) => message.role === 'user');
+          if (!last) return [];
+          const savedStatus = mimiRunStatusFromMessageID(last.id);
+          const pendingEmptyAssistant = last.role === 'assistant' && !last.content.trim();
+          const pendingUser = last.role === 'user';
+          if (!savedStatus && !pendingEmptyAssistant && !pendingUser) return [];
+          const previousUser = pendingUser
+            ? last
+            : [...item.messages].reverse().find((message) => message.role === 'user');
+          const status = savedStatus ?? 'interrupted';
           return [{
             [item.id]: {
               taskID: last.id,
               messageID: last.id,
               prompt: previousUser?.content ?? '',
-              status: 'interrupted' as const,
-              phase: 'interrupted' as const,
+              status,
+              phase: status,
               summary: '',
               startedAt: item.updated_at,
-              error: 'This task was interrupted when IDIOS or the page stopped.',
+              error: status === 'interrupted'
+                ? 'This task was interrupted when IDIOS or the page stopped.'
+                : status === 'cancelled'
+                  ? 'This task was stopped before completion.'
+                  : 'This task ended with an error before completion.',
             },
           }];
         });
@@ -1067,13 +1089,8 @@ export function GlobalMimi() {
       if (activeConversationIDRef.current === runConversationID) {
         if (!learn) setRetryPrompt(prompt);
         setError(message + progressNote);
-        if (!wasCancelled && !streamedContent) setDraft(prompt);
       }
       if (!wasCancelled && folderRoot) void folder.refresh();
-      if (!streamedContent) {
-        updateConversationMessages(runConversationID, (current) => current.filter((message) => message.id !== assistantMessage.id
-          && (wasCancelled || message.id !== userMessage.id)));
-      }
     } finally {
       if (streamAbortControllersRef.current.get(runConversationID) === controller) {
         streamAbortControllersRef.current.delete(runConversationID);
@@ -1085,7 +1102,11 @@ export function GlobalMimi() {
         return next;
       });
       const finalMessages = updateConversationMessages(runConversationID, (current) => current.map((message) => message.id === assistantMessage.id
-        ? { ...message, content: streamedContent.slice(0, MAX_MESSAGE_LENGTH) }
+        ? {
+          ...message,
+          id: mimiMessageIDWithRunStatus(assistantMessage.id, outcome),
+          content: streamedContent.slice(0, MAX_MESSAGE_LENGTH),
+        }
         : message));
       setPhase('saving', { status: 'saving' });
       try {
