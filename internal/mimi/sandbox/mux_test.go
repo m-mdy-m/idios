@@ -400,11 +400,9 @@ func TestServeSandboxDropsStreamWhenOpenFrameCannotBeSent(t *testing.T) {
 	}
 	defer client.Close()
 	_ = client.SetDeadline(time.Now().Add(time.Second))
-	if _, err := client.Write([]byte("hello")); err != nil {
-		t.Fatalf("write to the sandbox listener: %v", err)
-	}
-	if _, err := io.Copy(io.Discard, client); err == nil {
-		t.Fatal("client stream stayed open after the bridge could not send frameOpen")
+	buffer := make([]byte, 1)
+	if _, err := client.Read(buffer); err != io.EOF {
+		t.Fatalf("client read after frameOpen failure = %v, want EOF", err)
 	}
 
 	_ = writer.Close()
