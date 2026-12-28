@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
@@ -174,7 +175,7 @@ func (l Laufunc (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpe
 	}
 
 	for name, value := range spec.Environment {
-		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "=\\x00") || strings.ContainsRune(value, 0) {
+		if strings.TrimSpace(name) == "" || strings.Contains(name, "=") || strings.IndexByte(name, 0) >= 0 || strings.IndexByte(value, 0) >= 0 {
 			return nil, fmt.Errorf("invalid sandbox environment entry %q", name)
 		}
 		switch strings.ToUpper(name) {
