@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 	"syscall"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -92,7 +92,7 @@ func noInherit(handle uintptr) {
 }
 
 // Launch implements nodecode.SandboxLauncher. Any failure leaves nothing running.
-func (l Laufunc (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecode.Process, error) {
+func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecode.Process, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -218,21 +218,17 @@ func (l Laufunc (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpe
 	if err != nil {
 		return nil, err
 	}
-	granted := make([]string, 0, 2)
+	granted := make([]string, 0, len(filesystem))
 	for _, access := range filesystem {
-		rights := "(OI)(CI)(RX)"
-		if access.ReadWrite {
-			rights = "(OI)(CI)(M)"
-		}
-		granted = append(granted, access.Path) // rollback also covers a partially applied recursive grant
-		if output, err := exec.CommandContext(ctx, icacls, access.Path, "/grant", "*"+sidText+":"+rights, "/T", "/Q").CombinedOutput(); err != nil {
-			_ = removeSandboxACLs(systemRoot, sidText, granted)
-			return nil, fmt.Errorf("grant the sandbox access to %s: %w: %s", access.Path, err, output)
-		}
+		granted = append(granted, access.Path)
 	}
-	process, err := start(sid, bridge, targets, origins, spec, l.Stderr, granted, sidText, systemRoot)
+	leaseKey := sandboxACLLeaseKey(sidText, granted)
+	if err := acquireSandboxACLLease(ctx, systemRoot, sidText, granted); err != nil {
+		return nil, err
+	}
+	process, err := start(sid, bridge, targets, origins, spec, l.Stderr, leaseKey)
 	if err != nil {
-		_ = removeSandboxACLs(systemRoot, sidText, granted)
+		_ = releaseSandboxACLLease(systemRoot, leaseKey)
 		return nil, err
 	}
 	return process, nil
@@ -280,6 +276,69 @@ func insideWindowsPath(root, candidate string) bool {
 	return relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
+var (
+	sandboxACLMu sync.Mutex
+	sandboxACLRefs = map[string]int{}
+	sandboxACLPaths = map[string][]string{}
+)
+
+func sandboxACLLeaseKey(sidText string, paths []string) string {
+	normalized := make([]string, len(paths))
+	for index, path := range paths {
+		normalized[index] = strings.ToLower(filepath.Clean(path))
+	}
+	slices.Sort(normalized)
+	return strings.ToLower(sidText) + "|" + strings.Join(normalized, "|")
+}
+
+// acquireSandboxACLLease adds a set of temporary ACLs once per active SID/path
+// lease. Concurrent sessions sharing an AppContainer identity share the lease.
+func acquireSandboxACLLease(ctx context.Context, systemRoot, sidText string, paths []string) error {
+	sandboxACLMu.Lock()
+	defer sandboxACLMu.Unlock()
+	key := sandboxACLLeaseKey(sidText, paths)
+	if sandboxACLRefs[key] > 0 {
+		sandboxACLRefs[key]++
+		return nil
+	}
+	icacls := filepath.Join(systemRoot, "System32", "icacls.exe")
+	granted := make([]string, 0, len(paths))
+	for index, path := range paths {
+		rights := "(OI)(CI)(RX)"
+		if index == 1 {
+			rights = "(OI)(CI)(M)"
+		}
+		granted = append(granted, path)
+		output, err := exec.CommandContext(ctx, icacls, path, "/grant", "*"+sidText+":"+rights, "/T", "/Q").CombinedOutput()
+		if err != nil {
+			_ = removeSandboxACLs(systemRoot, sidText, granted)
+			return fmt.Errorf("grant sandbox access to %s: %w: %s", path, err, output)
+		}
+	}
+	sandboxACLRefs[key] = 1
+	sandboxACLPaths[key] = append([]string(nil), paths...)
+	return nil
+}
+
+// releaseSandboxACLLease removes the temporary ACLs only after the final
+// runtime using the same AppContainer SID and filesystem paths has exited.
+func releaseSandboxACLLease(systemRoot, key string) error {
+	sandboxACLMu.Lock()
+	defer sandboxACLMu.Unlock()
+	refs := sandboxACLRefs[key]
+	if refs == 0 {
+		return nil
+	}
+	if refs > 1 {
+		sandboxACLRefs[key] = refs - 1
+		return nil
+	}
+	paths := sandboxACLPaths[key]
+	delete(sandboxACLRefs, key)
+	delete(sandboxACLPaths, key)
+	return removeSandboxACLs(systemRoot, strings.SplitN(key, "|", 2)[0], paths)
+}
+
 func removeSandboxACLs(systemRoot, sidText string, paths []string) error {
 	if sidText == "" || len(paths) == 0 {
 		return nil
@@ -314,7 +373,7 @@ func containerSID(home string) (*syscall.SID, error) {
 	return sid, nil
 }
 
-func start(sid *syscall.SID, bridge string, targets, origins []string, spec nodecode.LaunchSpec, stderr io.Writer, aclPaths []string, sidText, systemRoot string) (_ nodecode.Process, err error) {
+func start(sid *syscall.SID, bridge string, targets, origins []string, spec nodecode.LaunchSpec, stderr io.Writer, leaseKey string) (_ nodecode.Process, err error) {
 	var parent, child []*os.File
 	defer func() {
 		for _, file := range child {
@@ -431,7 +490,7 @@ func start(sid *syscall.SID, bridge string, targets, origins []string, spec node
 	}
 	_ = syscall.CloseHandle(process.Thread)
 
-	sandboxed := &windowsProcess{stdin: ours[0], stdout: ours[1], process: process.Process, job: syscall.Handle(job), aclPaths: append([]string(nil), aclPaths...), sidText: sidText, systemRoot: systemRoot}
+	sandboxed := &windowsProcess{stdin: ours[0], stdout: ours[1], process: process.Process, job: syscall.Handle(job), aclLeaseKey: leaseKey}
 	go func() { _, _ = io.Copy(stderr, ours[2]); _ = ours[2].Close() }()
 	go func() {
 		_ = ServeHost(ours[3], ours[4], targets)
@@ -467,9 +526,7 @@ type windowsProcess struct {
 	stdin, stdout *os.File
 	mu            sync.Mutex
 	process, job  syscall.Handle
-	aclPaths      []string
-	sidText       string
-	systemRoot    string
+	aclLeaseKey   string
 }
 
 func (p *windowsProcess) Stdin() io.WriteCloser { return p.stdin }
@@ -494,14 +551,14 @@ func (p *windowsProcess) Wait() error {
 		_ = syscall.CloseHandle(p.process)
 		p.process, p.job = 0, 0
 	}
-	paths, sidText, systemRoot := p.aclPaths, p.sidText, p.systemRoot
-	p.aclPaths, p.sidText, p.systemRoot = nil, "", ""
+	leaseKey := p.aclLeaseKey
+	p.aclLeaseKey = ""
 	p.mu.Unlock()
 
 	if processErr == nil && code != 0 {
 		processErr = fmt.Errorf("exit status %d", code)
 	}
-	aclErr := removeSandboxACLs(systemRoot, sidText, paths)
+	aclErr := releaseSandboxACLLease("", leaseKey)
 	return errors.Join(processErr, aclErr)
 }
 
