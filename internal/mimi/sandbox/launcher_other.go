@@ -5,6 +5,7 @@ package sandbox
 import (
 	"context"
 	"errors"
+	"io"
 
 	"idios/internal/mimi/nodecode"
 )
@@ -13,7 +14,10 @@ import (
 var ErrUnsupported = errors.New("no Mimi runtime sandbox on this operating system")
 
 // Launcher refuses to start anything.
-type Launcher struct{ BridgePath string }
+type Launcher struct {
+	BridgePath string
+	Stderr     io.Writer
+}
 
 // Launch always fails: without isolation the runtime does not run.
 func (Launcher) Launch(context.Context, nodecode.LaunchSpec) (nodecode.Process, error) {

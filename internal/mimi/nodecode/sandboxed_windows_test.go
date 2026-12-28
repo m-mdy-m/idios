@@ -40,7 +40,15 @@ func init() {
 		}
 		return &nodecode.RPCEngine{
 			BinaryPath: filepath.Join(distribution, filepath.Base(binary)), DistributionRoot: distribution,
-			Launcher: sandbox.Launcher{BridgePath: bridge},
+			Launcher: sandbox.Launcher{BridgePath: bridge, Stderr: testLog{t}},
 		}
 	})
+}
+
+// testLog shows what the sandboxed runtime printed when a run fails.
+type testLog struct{ t *testing.T }
+
+func (l testLog) Write(p []byte) (int, error) {
+	l.t.Logf("runtime: %s", p)
+	return len(p), nil
 }

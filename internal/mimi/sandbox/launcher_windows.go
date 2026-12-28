@@ -83,6 +83,8 @@ type extendedLimits struct {
 type Launcher struct {
 	// BridgePath is the mimi-bridge executable inside the distribution.
 	BridgePath string
+	// Stderr receives what the sandboxed processes report; nil discards it.
+	Stderr io.Writer
 }
 
 func noInherit(handle uintptr) {
@@ -136,7 +138,11 @@ func (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpec) (nodecod
 		}
 		targets, origins = append(targets, parsed.Host), append(origins, origin)
 	}
-	return start(sid, bridge, targets, origins, spec)
+	stderr := l.Stderr
+	if stderr == nil {
+		stderr = io.Discard
+	}
+	return start(sid, bridge, targets, origins, spec, stderr)
 }
 
 // containerSID creates, or finds again, the identity that owns this private home.
@@ -158,7 +164,7 @@ func containerSID(home string) (*syscall.SID, error) {
 	return sid, nil
 }
 
-func start(sid *syscall.SID, bridge string, targets, origins []string, spec nodecode.LaunchSpec) (_ nodecode.Process, err error) {
+func start(sid *syscall.SID, bridge string, targets, origins []string, spec nodecode.LaunchSpec, stderr io.Writer) (_ nodecode.Process, err error) {
 	var parent, child []*os.File
 	defer func() {
 		for _, file := range child {
@@ -276,7 +282,7 @@ func start(sid *syscall.SID, bridge string, targets, origins []string, spec node
 	_ = syscall.CloseHandle(process.Thread)
 
 	sandboxed := &windowsProcess{stdin: ours[0], stdout: ours[1], process: process.Process, job: syscall.Handle(job)}
-	go func() { _, _ = io.Copy(io.Discard, ours[2]); _ = ours[2].Close() }()
+	go func() { _, _ = io.Copy(stderr, ours[2]); _ = ours[2].Close() }()
 	go func() {
 		_ = ServeHost(ours[3], ours[4], targets)
 		_ = ours[3].Close()
