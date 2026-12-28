@@ -188,14 +188,20 @@ func sweepStaleSandboxLeasesAt(directory string) error {
 
 		recordPath := filepath.Join(directory, name)
 		recordInfo, statErr := os.Lstat(recordPath)
+		if errors.Is(statErr, os.ErrNotExist) {
+			// Another launcher may have completed this stale lease after our
+			// directory snapshot but before we acquired its now-free lock.
+			_ = lock.Close()
+			continue
+		}
 		if statErr != nil {
 			_ = lock.Close()
 			cleanupErrors = append(cleanupErrors, fmt.Errorf("inspect stale sandbox lease %s: %w", key, statErr))
 			continue
 		}
-		if !recordInfo.Mode().IsRegular() {
+		if !recordInfo.Mode().IsRegular() || recordInfo.Size() > 64<<10 {
 			_ = lock.Close()
-			cleanupErrors = append(cleanupErrors, fmt.Errorf("sandbox lease %s is not a regular file", key))
+			cleanupErrors = append(cleanupErrors, fmt.Errorf("sandbox lease %s is not a regular file within the 64 KiB limit", key))
 			continue
 		}
 		encoded, readErr := os.ReadFile(recordPath)
@@ -269,8 +275,15 @@ func cleanupSandboxLeaseRecord(record sandboxLeaseRecord) error {
 		path := record.Paths[index]
 		canonical, err := resolveDirectory(path)
 		if errors.Is(err, os.ErrNotExist) {
-			// Removing a directory already removes the ACLs that were on it.
-			continue
+			// A deleted grant root has no remaining ACL tree. A dangling
+			// reparse point is different: keep the lease for manual recovery.
+			if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
+				continue
+			} else if statErr == nil {
+				return fmt.Errorf("recorded ACL path %s exists but cannot be resolved; refusing cleanup", path)
+			} else {
+				return fmt.Errorf("inspect unresolved ACL path %s: %w", path, statErr)
+			}
 		}
 		if err != nil {
 			return fmt.Errorf("resolve recorded ACL path %s: %w", path, err)
