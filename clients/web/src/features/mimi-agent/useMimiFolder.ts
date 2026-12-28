@@ -25,9 +25,11 @@ export function useMimiFolder() {
   const [sessions, setSessions] = useState<MimiSession[]>([]);
   // null follows the newest saved session, '' means a new one.
   const [sessionID, setSessionID] = useState<string | null>(null);
-  const [sessionSelectionRevision, setSessionSelectionRevision] = useState(0);
+  const sessionSelectionRevision = useRef(0);
+  const [sessionRevision, setSessionRevision] = useState(0);
   const selectSession = useCallback((id: string | null) => {
-    setSessionSelectionRevision((revision) => revision + 1);
+    sessionSelectionRevision.current += 1;
+    setSessionRevision(sessionSelectionRevision.current);
     setSessionID(id);
   }, []);
   const [loaded, setLoaded] = useState<{ id: string; turns: MimiTranscriptTurn[] }>({ id: '', turns: [] });
@@ -98,7 +100,7 @@ export function useMimiFolder() {
     if (sessionSelectionRevision.current === selectionAtStart) setSessionID(id);
     // The list is cosmetic here; a failure must not break the running answer.
     void reloadSessions().catch(() => undefined);
-  }, [reloadSessions, sessionSelectionRevision]);
+  }, [reloadSessions]);
 
   const newSession = useCallback(() => selectSession(''), [selectSession]);
   // Several folder sessions may run at once. Keep each approval independent so
@@ -136,7 +138,7 @@ export function useMimiFolder() {
   return {
     active, loading, root, error, allowCloud, setAllowCloud, allowActions, setAllowActions, approvals, setApproval, clearApproval, approvalAnswered, toggle, refresh, connect, revoke,
     sessions, transcript: active && root && loaded.id === sessionID ? loaded.turns : [], sessionID: sessionID ?? '', setSessionID: selectSession,
-    sessionRevision: sessionSelectionRevision, sessionStarted, newSession, deleteSession,
+    sessionRevision, sessionStarted, newSession, deleteSession,
   };
 }
 
