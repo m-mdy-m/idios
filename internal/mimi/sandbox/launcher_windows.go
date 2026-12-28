@@ -223,11 +223,11 @@ func (l Laufunc (l Launcher) Launch(ctx context.Context, spec nodecode.LaunchSpe
 		if access.ReadWrite {
 			rights = "(OI)(CI)(M)"
 		}
+		granted = append(granted, access.Path) // rollback also covers a partially applied recursive grant
 		if output, err := exec.CommandContext(ctx, icacls, access.Path, "/grant", "*"+sidText+":"+rights, "/T", "/Q").CombinedOutput(); err != nil {
 			_ = removeSandboxACLs(systemRoot, sidText, granted)
 			return nil, fmt.Errorf("grant the sandbox access to %s: %w: %s", access.Path, err, output)
 		}
-		granted = append(granted, access.Path)
 	}
 	process, err := start(sid, bridge, targets, origins, spec, l.Stderr, granted, sidText, systemRoot)
 	if err != nil {
