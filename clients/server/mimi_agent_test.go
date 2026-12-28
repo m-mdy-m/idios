@@ -369,6 +369,34 @@ func TestMimiAgentRevokeVoidsAPendingApproval(t *testing.T) {
 	}
 }
 
+func TestMimiAgentWritesFileByDefaultButRequiresApproval(t *testing.T) {
+	s, root, _ := mimiAgentFixture(t, nil,
+		`{"tool":"read","args":{"path":"meow.txt"}}`,
+		`{"tool":"write","args":{"path":"meow.txt","content":"hello mahdi"}}`,
+		`{"answer":"Updated meow.txt to hello mahdi."}`)
+	file := filepath.Join(root, "meow.txt")
+	if err := os.WriteFile(file, []byte("hello world"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	events := drive(t, actingServer(t, s), mimiAgentRequest{
+		Question: "Open meow.txt and write hello mahdi.", Root: root,
+	}, func() bool { return true })
+
+	var read, asked, answered bool
+	for _, event := range events {
+		read = read || event.Type == "tool" && event.Tool == "read" && !event.Failed
+		asked = asked || event.Type == "approval" && strings.Contains(event.Detail, "+hello mahdi")
+		answered = answered || event.Type == "answer"
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "hello mahdi" || !read || !asked || !answered {
+		t.Fatalf("content=%q read=%t asked=%t answered=%t events=%+v", data, read, asked, answered, events)
+	}
+}
+
 func TestMimiAgentProposesFileEditsByDefaultButRequiresApproval(t *testing.T) {
 	for _, approve := range []bool{false, true} {
 		s, root, _ := mimiAgentFixture(t, nil, editReply, `{"answer":"done"}`)
