@@ -922,10 +922,11 @@ export function GlobalMimi() {
       },
     }));
     const updateTaskState = (patch: Partial<MimiTaskState>) => {
+      const taskKey = runKey; // capture before React evaluates the state updater
       setTaskStates((current) => {
-        const previous = current[runKey];
+        const previous = current[taskKey];
         if (!previous) return current;
-        return { ...current, [runKey]: { ...previous, ...patch } };
+        return { ...current, [taskKey]: { ...previous, ...patch } };
       });
     };
     setRunningKeys((current) => current.includes(runKey) ? current : [...current, runKey]);
@@ -943,6 +944,7 @@ export function GlobalMimi() {
       updated_at: new Date().toISOString(),
     };
     const publishRunMessages = (nextMessages: MimiMessage[]) => {
+      if (deletedConversationIDsRef.current.has(targetConversationID)) return;
       const currentMessages = conversationMessagesRef.current.get(targetConversationID) ?? [];
       const runMessageIDs = new Set([userMessage.id, assistantMessage.id]);
       const nextRunMessages = new Map<string, MimiMessage>(
@@ -962,10 +964,13 @@ export function GlobalMimi() {
       runMessages = merged.sort((left, right) => left.created_at.localeCompare(right.created_at)).slice(-MAX_MESSAGES);
       conversationMessagesRef.current.set(targetConversationID, runMessages);
       runConversation = { ...runConversation, messages: runMessages, updated_at: new Date().toISOString() };
-      setConversations((current) => [
-        runConversation,
-        ...current.filter((item) => item.id !== targetConversationID),
-      ].sort((left, right) => right.updated_at.localeCompare(left.updated_at)));
+      setConversations((current) => {
+        if (deletedConversationIDsRef.current.has(targetConversationID)) return current;
+        return [
+          runConversation,
+          ...current.filter((item) => item.id !== targetConversationID),
+        ].sort((left, right) => right.updated_at.localeCompare(left.updated_at));
+      });
       if (activeConversationIDRef.current === targetConversationID) {
         setMessages(runMessages);
         setConversationDirty(true);
@@ -991,7 +996,9 @@ export function GlobalMimi() {
       updated_at: new Date().toISOString(),
     };
     const recoverySave = persistenceQueueRef.current
-      .then(() => api.saveAIAgentConversation(recoveryConversation))
+      .then(() => deletedConversationIDsRef.current.has(targetConversationID)
+        ? undefined
+        : api.saveAIAgentConversation(recoveryConversation))
       .then(() => undefined);
     persistenceQueueRef.current = recoverySave.catch(() => undefined);
     void recoverySave.catch(() => {
@@ -1033,29 +1040,30 @@ export function GlobalMimi() {
           if (streamEvent.notes) setNotesStatus((current) => ({ ...current, [assistantMessage.id]: streamEvent.notes! }));
           const nextRunKey = `folder:${streamEvent.session_id}`;
           if (nextRunKey !== runKey) {
-            setRunningKeys((current) => current.map((key) => key === runKey ? nextRunKey : key));
-            const activeController = runAbortControllersRef.current.get(runKey);
-            runAbortControllersRef.current.delete(runKey);
+            const previousRunKey = runKey;
+            setRunningKeys((current) => current.map((key) => key === previousRunKey ? nextRunKey : key));
+            const activeController = runAbortControllersRef.current.get(previousRunKey);
+            runAbortControllersRef.current.delete(previousRunKey);
             if (activeController) runAbortControllersRef.current.set(nextRunKey, activeController);
             setStreamingMessageIDs((current) => {
               const next = { ...current };
-              const messageID = next[runKey];
-              delete next[runKey];
+              const messageID = next[previousRunKey];
+              delete next[previousRunKey];
               if (messageID) next[nextRunKey] = messageID;
               return next;
             });
             setStreamingSummaries((current) => {
               const next = { ...current };
-              const summary = next[runKey];
-              delete next[runKey];
+              const summary = next[previousRunKey];
+              delete next[previousRunKey];
               if (summary) next[nextRunKey] = summary;
               return next;
             });
             setTaskStates((current) => {
-              const task = current[runKey];
+              const task = current[previousRunKey];
               if (!task) return current;
               const next = { ...current };
-              delete next[runKey];
+              delete next[previousRunKey];
               next[nextRunKey] = task;
               return next;
             });
