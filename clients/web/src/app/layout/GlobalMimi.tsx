@@ -1006,23 +1006,30 @@ export function GlobalMimi() {
     const approvalIDs: string[] = [];
 
     const runFolderAgent = async () => {
-      const allowCloud = folder.allowCloud;
-      folder.setAllowCloud(false); // consent covers one question
-      const route = await resolveMimiModelRoute(mimiSettings, !allowCloud);
+      folder.setAllowCloud(false); // consent is captured once when this task starts
+      const route = await resolveMimiModelRoute(mimiSettings, !allowCloudForRun);
       setActiveRoute(route);
+      updateTaskState({
+        phase: 'connecting',
+        provider_id: route.provider_id,
+        model: route.model,
+        local: route.local,
+      });
       await api.mimiAgentStream({
         question: prompt,
         root: folderRoot,
         provider_id: route.provider_id,
         model: route.model,
-        allow_actions: folder.allowActions && !allowCloud,
-        allow_cloud: allowCloud,
-        session_id: folder.sessionID,
+        allow_actions: allowActionsForRun,
+        allow_cloud: allowCloudForRun,
+        session_id: targetFolderSessionID,
         learn,
         skills: selectedMimiSkills(activeSkillIDs),
       }, (streamEvent) => {
         if (streamEvent.type === 'start') {
+          folderSessionIDForRun = streamEvent.session_id;
           folder.sessionStarted(streamEvent.session_id, folderSelectionRevision);
+          updateTaskState({ phase: 'reading_workspace' });
           if (streamEvent.notes) setNotesStatus((current) => ({ ...current, [assistantMessage.id]: streamEvent.notes! }));
           const nextRunKey = `folder:${streamEvent.session_id}`;
           if (nextRunKey !== runKey) {
@@ -1044,14 +1051,25 @@ export function GlobalMimi() {
               if (summary) next[nextRunKey] = summary;
               return next;
             });
+            setTaskStates((current) => {
+              const task = current[runKey];
+              if (!task) return current;
+              const next = { ...current };
+              delete next[runKey];
+              next[nextRunKey] = task;
+              return next;
+            });
             runKey = nextRunKey;
           }
         } else if (streamEvent.type === 'approval') {
           approvalIDs.push(streamEvent.approval_id);
-          folder.setApproval(streamEvent);
+          folder.setApproval(streamEvent, folderSessionIDForRun);
+          updateTaskState({ phase: 'awaiting_approval' });
         } else if (streamEvent.type === 'tool') {
+          updateTaskState({ phase: 'running_tool' });
           setToolSteps((current) => ({ ...current, [assistantMessage.id]: [...(current[assistantMessage.id] ?? []), streamEvent] }));
         } else if (streamEvent.type === 'answer') {
+          updateTaskState({ phase: 'generating' });
           streamedContent = streamEvent.text.slice(0, MAX_MESSAGE_LENGTH);
           publishRunMessages(runMessages.map((message) => message.id === assistantMessage.id
             ? { ...message, content: streamedContent }
@@ -1064,6 +1082,12 @@ export function GlobalMimi() {
       // Resolve an exact, currently catalogued local model instead of relying on a stale global default.
       const route = await resolveMimiModelRoute(mimiSettings);
       setActiveRoute(route);
+      updateTaskState({
+        phase: 'connecting',
+        provider_id: route.provider_id,
+        model: route.model,
+        local: route.local,
+      });
       const sharedHistory = route.local ? historyMessages : historyMessages.filter((message) => !message.id.startsWith(FOLDER_ANSWER_PREFIX));
       // Only folder names and dates, and only for a model on this computer.
       const learned = route.local ? await api.mimiNotes().catch(() => []) : [];
@@ -1085,8 +1109,10 @@ export function GlobalMimi() {
       }, (streamEvent) => {
         if (streamEvent.type === 'reasoning_summary' && streamEvent.text) {
           streamedSummary = (streamedSummary + streamEvent.text).slice(0, 1000);
+          updateTaskState({ phase: 'generating' });
           setStreamingSummaries((current) => ({ ...current, [runKey]: safeProgressSummary(streamedSummary) }));
         } else if (streamEvent.type === 'delta' && streamEvent.text) {
+          updateTaskState({ phase: 'generating' });
           streamedContent = (streamedContent + streamEvent.text).slice(0, MAX_MESSAGE_LENGTH);
         } else {
           return;
