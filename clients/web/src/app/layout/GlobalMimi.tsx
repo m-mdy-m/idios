@@ -905,6 +905,7 @@ export function GlobalMimi() {
       }, (streamEvent) => {
         if (streamEvent.type === 'start') {
           folder.sessionStarted(streamEvent.session_id, folderSelectionRevision);
+          if (streamEvent.notes) setNotesStatus((current) => ({ ...current, [assistantMessage.id]: streamEvent.notes! }));
           const nextRunKey = `folder:${streamEvent.session_id}`;
           if (nextRunKey !== runKey) {
             setRunningKeys((current) => current.map((key) => key === runKey ? nextRunKey : key));
