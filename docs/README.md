@@ -47,6 +47,7 @@ IDIOS is a local workspace for learning and development. You can use it from the
 
 - [Architecture index](arch/README.md)
 - [Architecture overview](arch/overview.md)
+- [Product integration and legacy migration](arch/product-integration.md) — how IDIOS composes Viraz and Shelf and migrates legacy Reader/Mimi data.
 - [Feature map](product/features.md)
 - [Service boundaries](arch/service-boundaries.md)
 - [Storage model](arch/storage.md)
