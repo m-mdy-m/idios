@@ -1,3 +1,5 @@
+> **Historical IDIOS/Mimi sandbox research — not a Viraz security approval.** This document describes the former IDIOS/Mimi sandbox prototype and its observed limits. It does not establish that Viraz/Nodecode is safely isolated on any platform. Viraz owns the current Nodecode threat model and release gates; model-driven host automation remains disabled on an OS until Viraz proves direct-access denial there. See [Viraz Security](https://github.com/Idios-hub/viraz/blob/main/spec/SECURITY.md), [Viraz Issue #22](https://github.com/Idios-hub/viraz/issues/22), and [ADR-0022](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0022-nodecode-upstream-and-fork-policy.md).
+
 # Mimi and the operating-system sandbox
 
 Status: decided for issue #140, M5. Revisit before adding any action that runs without a person's approval.
