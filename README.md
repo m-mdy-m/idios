@@ -2,9 +2,9 @@
   <img src="clients/web/public/brand/idios-wordmark.svg" alt="IDIOS" width="260">
 </p>
 
-<p align="center">A local-first workspace for learning, planning, and development.</p>
+<p align="center">A local-first personal workspace that brings knowledge, work, and everyday life together.</p>
 
-IDIOS brings your projects, repositories, issues, reading library, notes, plans, and AI tools into one private workspace. It provides a command-line interface and a Web workspace that can be installed as a PWA; optional Android and iOS shells connect to an HTTPS IDIOS deployment.
+IDIOS brings personal information, work, knowledge, reading, planning, and assistant capabilities into one private workspace. Its product architecture integrates two independently distributable first-party products: Viraz for personal AI assistance and Shelf for focused reading. Each remains independently usable and owns its own product domain; IDIOS provides the integrated experience through explicit contracts. The current repository still contains legacy reading and agent implementations that must be migrated to these product boundaries.
 
 > IDIOS is an application, not an operating-system kernel. “Work OS” describes the workspace it provides.
 
@@ -66,13 +66,13 @@ The Web client includes an installable PWA shell. Android and iOS Capacitor buil
 | Local Repositories, Issues, Pull Requests | Organize IDIOS work and record progress. These are local workflow records, not Git operations. |
 | Connected Repository Hub | Explicitly link GitHub, GitLab, and SourceForge repositories to browse supported remote code and work items. |
 | Projects | Group related Issues across Repositories. |
-| Shelf | Connect a local book folder, read PDFs, and keep reading notes and highlights. |
+| Shelf | Integrated Reader product; canonical document, annotation, quote, and reading-progress ownership moves to the standalone Shelf product. |
 | Notes and Quotes | Keep reusable thoughts and excerpts. |
 | Concepts and Graph | Connect ideas and inspect relationships. |
 | Daily Plans | Turn a day into a checklist and track completion. |
 | Jobs and Actions | Schedule supported local actions and run workspace operations. |
 | Activity and Notifications | Review workspace history and reminders. |
-| AI Runtime | Connect local or remote model providers and configure reading agents. |
+| Viraz | Integrated personal assistant for voice, desktop, CLI, and IDIOS workspace workflows. |
 
 ## Learn IDIOS
 
@@ -80,8 +80,8 @@ Start with the [documentation index](docs/README.md). New users should read:
 
 1. [Install and open IDIOS](docs/user/getting-started.md)
 2. [Understand the workspace](docs/user/workspace.md)
-3. [Use Shelf and read a PDF](docs/user/shelf.md)
-4. [Connect AI providers](docs/user/ai.md)
+3. [Use the current IDIOS reading feature](docs/user/shelf.md) — migration to the standalone Shelf product is in progress.
+4. [Current AI provider setup](docs/user/ai.md) — Viraz integration is the target assistant architecture.
 
 ## Build from source
 
