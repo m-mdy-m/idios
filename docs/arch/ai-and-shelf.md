@@ -1,6 +1,8 @@
-# AI and Shelf architecture
+> **Legacy implementation note — not target ownership:** This page records the current/previous IDIOS-owned Reader and AI integration implementation. Shelf is now a standalone product and the sole owner of Reader documents, annotations, quotes, bookmarks, and progress. Viraz replaces Mimi as the independent assistant product. Do not extend IDIOS SQLite Reader tables or the former Mimi discussion runtime as parallel product authorities. See [ADR-0012](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0012-three-product-composition.md), [ADR-0016](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0016-shelf-library-ownership-and-sharing.md), and the [Product Integration Contract](https://github.com/Idios-hub/spec/blob/main/docs/contracts/product-integration.md).
 
-Shelf is a feature that uses local file access, the Go application, persistent annotations, and optional AI assistance. These parts are separate so reading behavior does not depend on a model being available.
+# Legacy AI and Shelf implementation architecture
+
+The implementation described below is legacy: it stored Reader records in the IDIOS application. During migration, preserve it only as historical behavior evidence. The target Shelf product owns the canonical Reader library and its local runtime; IDIOS links to those objects through stable IDs and public APIs.
 
 ## Shelf reading path
 
