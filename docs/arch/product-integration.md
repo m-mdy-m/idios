@@ -32,6 +32,7 @@ See spec ADR-0015 and ADR-0020.
 Shelf owns library/document identity, imported PDF bytes, external access locators, bookmarks, annotations, quotes, progress, reading sessions, search, Reader migrations and Reader export/import.
 
 Migration from the former IDIOS Reader feature must:
+
 1. Inventory IDIOS Reader tables, managed/external file references, annotations, quotes, progress, notes and active source paths.
 2. Export a versioned IDIOS legacy-reader package; preserve the original database and source files until import verification completes.
 3. Import records through Shelf's own import/migration API, preserving stable IDs where compatible or producing an explicit old-ID → Shelf-ID map.
@@ -47,6 +48,7 @@ IDIOS must not open Shelf's private database or duplicate Shelf documents for di
 Viraz owns assistant identity, session/task lifecycle, conversations, durable assistant memory, provider configuration, approvals, audit, Nodecode runtime state and its own export/import.
 
 Migration from the former Mimi/Workbench implementation must:
+
 1. Inventory legacy agent profiles, session IDs, conversations, memory notes, skills, provider references, folder grants, capability ledger and audit metadata.
 2. Keep credentials and raw capability tokens out of migration exports; rotate/revoke grants during cutover.
 3. Export portable user-owned conversation/memory content with provenance, timestamps, profile identity and a mapping from legacy IDs to Viraz IDs.
@@ -60,6 +62,7 @@ The IDIOS browser and CLI become clients of the Viraz public integration API thr
 ## 5. Legacy source areas
 
 The current repository has historical implementation areas including:
+
 - Go packages under internal/mimi and their Nodecode RPC/sandbox prototypes;
 - CLI commands such as idios mimi and their session/context/knowledge subcommands;
 - Web Workbench routes and components that use Mimi naming;
