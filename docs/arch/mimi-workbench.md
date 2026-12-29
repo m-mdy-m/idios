@@ -1,3 +1,5 @@
+> **Historical implementation document — superseded as target architecture:** Mimi is replaced by the independent Viraz product. This page remains only as evidence of the existing IDIOS folder-grant, Workbench, and Nodecode prototype work to guide migration. Do not treat its Mimi ownership model, API shape, or implementation roadmap as the target. See [ADR-0012](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0012-three-product-composition.md) and [Viraz architecture](https://github.com/Idios-hub/viraz/blob/main/spec/ARCHITECTURE.md).
+
 # Mimi Workbench architecture
 
 Status: first workspace milestone implemented as an explicit, read-only local folder grant, bounded explorer, preview, and recursive text search. The Nodecode RPC contract has been evaluated and prototyped behind a mandatory sandbox interface, but no real sandbox launcher is shipped and model-driven Nodecode sessions are not enabled. In the Workbench page, agent execution, file mutation, terminal commands, and Git mutations remain disabled; the separate Folder chat and CLI agent are described below.
