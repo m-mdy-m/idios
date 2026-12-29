@@ -1,3 +1,15 @@
+> **Architecture status — superseded:** This document describes the former IDIOS-owned agent platform/Mimi direction and current implementation evidence. The target assistant product is **Viraz**, independently owned in Idios-hub/viraz and integrated into IDIOS through a public contract. See [IDIOS ADR-0012](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0012-three-product-composition.md). Do not extend Mimi as a separate target architecture. The legacy Workbench, task, permission, and context code is migration input; it is not proof that the Viraz integration contract or runtime is implemented.
+
+## Target Viraz integration boundary
+
+- Viraz owns assistant identity, interfaces, agent/session/task lifecycle, orchestration, durable assistant memory, Nodecode supervision, Viraz policy/approvals/audit, provider configuration, and assistant data lifecycle.
+- IDIOS owns workspace identity, its domain data, and authorization for operations on IDIOS-owned resources.
+- Viraz requests IDIOS context and actions through a typed, scoped public contract. IDIOS executes accepted operations through the owning domain Application API; no direct database access is allowed.
+- Viraz's assistant policy and IDIOS's workspace-resource authorization are separate required checks.
+- Exact process topology, protocol, identity hand-off, and compatibility remain open. Nodecode isolation gates in the Viraz repository remain mandatory.
+
+---
+
 # IDIOS Agent Platform
 
 Status: global Workbench, read-only module context, durable task lifecycle, and a deny-by-default capability approval/audit ledger are implemented. Durable session/memory stores and an independently supervised daemon-owned agent runtime remain follow-up work.
