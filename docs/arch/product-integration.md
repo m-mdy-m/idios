@@ -1,0 +1,98 @@
+# IDIOS Product Integration and Legacy Migration Plan
+
+**Status:** ACCEPTED migration target; source migration and conformance pending  
+**Scope:** IDIOS repository  
+**Date:** 2026-12-29
+
+## 1. Target product composition
+
+IDIOS, Viraz, and Shelf are three separate products.
+
+- IDIOS owns its personal/work/knowledge domains, workspace identity, application host, APIs, authorization, integrated Web experience, and coordination.
+- Shelf owns the Reader product and all canonical Reader records/files.
+- Viraz owns the assistant product, sessions/tasks/memory, Nodecode supervision, policy/approval/audit and providers.
+
+IDIOS hosts integrations; it does not absorb either product's source or database. The canonical cross-product protocol is [idios.product-integration 1.0.0](https://github.com/Idios-hub/spec/blob/main/docs/contracts/product-integration.md).
+
+## 2. Selected runtime topology
+
+The IDIOS Go application remains a modular monolith. Shelf and Viraz are optional, lazily supervised local product runtimes:
+
+- Unix domain sockets on Linux/macOS; Windows named pipes on Windows.
+- HTTP/1.1 request/response semantics over OS IPC; JSON control messages, streamed binary content, resumable event streams.
+- OS peer authentication/ACLs; no TCP product IPC, no shared static bearer token, no direct browser IPC.
+- IDIOS serves same-origin integration routes and proxies authorized operations.
+- Standalone Shelf/Viraz and IDIOS attach to the same product profile/runtime. A process lease enforces one writer per profile.
+- A product failure disables only that product's integrated feature, not IDIOS core functionality.
+
+See spec ADR-0015 and ADR-0020.
+
+## 3. Shelf ownership and migration
+
+Shelf owns library/document identity, imported PDF bytes, external access locators, bookmarks, annotations, quotes, progress, reading sessions, search, Reader migrations and Reader export/import.
+
+Migration from the former IDIOS Reader feature must:
+1. Inventory IDIOS Reader tables, managed/external file references, annotations, quotes, progress, notes and active source paths.
+2. Export a versioned IDIOS legacy-reader package; preserve the original database and source files until import verification completes.
+3. Import records through Shelf's own import/migration API, preserving stable IDs where compatible or producing an explicit old-ID → Shelf-ID map.
+4. Copy each managed PDF once into Shelf-managed content. Keep external links external unless the user explicitly imports them.
+5. Verify file checksums, annotation anchors, page indexes, quote text, progress and document counts.
+6. Replace IDIOS Reader writes with Shelf API calls. Keep only IDIOS cross-domain references and optional display snapshots.
+7. Make old IDIOS Reader tables read-only during a compatibility window; remove them only after migration/rollback criteria pass and a separate migration release note is published.
+
+IDIOS must not open Shelf's private database or duplicate Shelf documents for display. See Shelf's spec/09-idios-integration.md.
+
+## 4. Viraz ownership and migration
+
+Viraz owns assistant identity, session/task lifecycle, conversations, durable assistant memory, provider configuration, approvals, audit, Nodecode runtime state and its own export/import.
+
+Migration from the former Mimi/Workbench implementation must:
+1. Inventory legacy agent profiles, session IDs, conversations, memory notes, skills, provider references, folder grants, capability ledger and audit metadata.
+2. Keep credentials and raw capability tokens out of migration exports; rotate/revoke grants during cutover.
+3. Export portable user-owned conversation/memory content with provenance, timestamps, profile identity and a mapping from legacy IDs to Viraz IDs.
+4. Import content through Viraz's owner API; do not make Viraz read IDIOS SQLite or browser local storage directly.
+5. Recreate workspace access as explicit Viraz-to-IDIOS scoped context grants. Legacy folder grants are not automatically upgraded to Viraz capabilities.
+6. Keep former Mimi CLI/API routes disabled or read-only during a transition; do not route new model turns to the old Go-native loop.
+7. Remove legacy Mimi write paths only after Viraz import/restore, identity mapping, per-platform security, and rollback tests pass.
+
+The IDIOS browser and CLI become clients of the Viraz public integration API through IDIOS same-origin/local host adapters. There must not be a second production agent loop in IDIOS.
+
+## 5. Legacy source areas
+
+The current repository has historical implementation areas including:
+- Go packages under internal/mimi and their Nodecode RPC/sandbox prototypes;
+- CLI commands such as idios mimi and their session/context/knowledge subcommands;
+- Web Workbench routes and components that use Mimi naming;
+- IDIOS-owned Shelf Reader tables, endpoints and front-end components in the former Reader feature.
+
+These source areas are not silently renamed or deleted by this document. They are migration inputs. New target features must not expand them. Preserve compatibility only when needed to export/import user data or provide an explicit deprecation window.
+
+## 6. Cross-product references
+
+IDIOS stores stable references consisting of owner product ID, profile ID, object type, UUIDv7 object ID, optional version, safe display snapshot, and deep link. A reference does not authorize access. Resolution and mutation always go through the owner API.
+
+## 7. Backup and restore
+
+IDIOS coordinates the versioned ZIP64 .idiosbackup format and calls each product's export/import contract. It never copies Shelf or Viraz private database files directly. Restore stages into a new profile and activates only after the required product exports, checksums and cross-product references validate.
+
+## 8. Required integration behavior
+
+- No workspace context is supplied to Viraz by default.
+- Viraz policy and IDIOS workspace authorization both evaluate host operations.
+- Shelf Reader writes go only through Shelf.
+- Runtime lease: heartbeat 10 seconds, expiry 30 seconds; five-minute idle shutdown after the final lease.
+- Product mismatch/unavailability is explicit and disables only that integration.
+- IDIOS binds to loopback by default. LAN access remains opt-in and terminates at the IDIOS host; product IPC is never LAN-facing.
+
+## 9. Migration release gates
+
+- User-owned data is fully inventoried and exportable before legacy writes are disabled.
+- Shelf import verifies managed file checksums and all Reader record relationships.
+- Viraz import verifies profile/session/memory provenance and no legacy token/credential reuse.
+- Old database and files remain recoverable until migration acceptance.
+- Integrated and standalone product entry points attach to the same runtime/profile.
+- Tests confirm no duplicate PDF/Reader records and no direct private DB access.
+- A failed product runtime does not prevent IDIOS startup or unrelated features.
+- Rollback restores the prior compatible binaries and the pre-migration product snapshot; destructive migrations are not silently reversed.
+
+Canonical decisions: spec ADR-0012, ADR-0015, ADR-0016, ADR-0017, ADR-0020, ADR-0023.
