@@ -161,7 +161,7 @@ func TestContractAndCapabilityMismatchAreRejected(t *testing.T) {
 		{
 			name: "missing capability",
 			mutate: func(descriptor *Descriptor) {
-				descriptor.Capabilities = []string{"reader.open"}
+				descriptor.Capabilities = []string{"assistant.chat"}
 			},
 			wantError: ErrIncompatible,
 		},
