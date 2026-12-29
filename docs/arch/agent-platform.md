@@ -6,11 +6,15 @@
 - IDIOS owns workspace identity, its domain data, and authorization for operations on IDIOS-owned resources.
 - Viraz requests IDIOS context and actions through a typed, scoped public contract. IDIOS executes accepted operations through the owning domain Application API; no direct database access is allowed.
 - Viraz's assistant policy and IDIOS's workspace-resource authorization are separate required checks.
-- Exact process topology, protocol, identity hand-off, and compatibility remain open. Nodecode isolation gates in the Viraz repository remain mandatory.
+- Selected target: Viraz is a separately supervised local runtime, lazily started or discovered by IDIOS and connected through private OS IPC (Unix domain socket on Linux/macOS, Windows named pipe). IDIOS proxies the integrated UI/API through same-origin routes. Both applications attach to the same Viraz profile/runtime. See [ADR-0015](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0015-separate-product-runtimes.md), [ADR-0020](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0020-product-integration-contract.md), and the [Product Integration Contract](https://github.com/Idios-hub/spec/blob/main/docs/contracts/product-integration.md). Nodecode isolation gates in Viraz remain mandatory.
 
 ---
 
-# IDIOS Agent Platform
+## Historical IDIOS Workbench implementation (legacy migration input only)
+
+Everything below this heading describes the former IDIOS-owned Workbench/Mimi implementation and its current status. It is not the target architecture. Do not add new Mimi product features or use the Go Workbench as a second production Viraz runtime. Migrate user-owned data deliberately, replace the user-facing entry point with the Viraz adapter, and retain read-only context/permission code only where it is reimplemented behind the new public contract and passes its tests.
+
+# Legacy IDIOS Agent Platform
 
 Status: global Workbench, read-only module context, durable task lifecycle, and a deny-by-default capability approval/audit ledger are implemented. Durable session/memory stores and an independently supervised daemon-owned agent runtime remain follow-up work.
 
