@@ -45,6 +45,22 @@ Workspace profile binding creation is create-only with If-None-Match: *; exact b
 
 IDIOS returns RFC 9457 Problem Details with a stable code, exact HTTP status, request ID and retry directive. A 202 is durably admitted and carries Operation/Task Location. A client timeout/504 after dispatch does not become failed/none; the client queries the known Operation or repeats the identical request with the same key to recover its receipt. 429/503 are retryable only when rejected before admission; post-dispatch 500/502/504 preserve effect uncertainty and require owner reconciliation. The shared control-plane response budget is 15 seconds by default/30 seconds maximum for synchronous replies; product stream limits remain CPD-013.
 
+## 2.3 Stream quotas and proxy backpressure (ADR-0037)
+
+The IDIOS host and its integrated product proxies follow the accepted [Stream Resource Limits and Backpressure Policy](https://github.com/Idios-hub/spec/blob/main/docs/contracts/stream-resource-limits.md) and [ADR-0037](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0037-stream-backpressure-and-resource-quotas.md).
+
+Every owner enforces stream quotas independently for the authenticated OS principal, exact product/profile and runtime generation; IDIOS additionally enforces the same hard ceilings at each same-origin proxy hop. Standalone and integrated clients share a product profile's quota. No per-PID identity quota is claimed. The common per-profile ceilings are eight concurrent egress streams total (up to four SSE, four document-content and two export-artifact/reference-index), two active import sessions, eight concurrent upload chunk bodies (four per import), two active snapshot sessions, two concurrent snapshot-page reads and 1 MiB per page.
+
+The host and each proxy hop limit egress application buffers to 256 KiB per stream and 2 MiB aggregate per process/profile. Durable event queues are bounded to 128 events/256 KiB per subscription, one event envelope is at most 64 KiB, and ephemeral output queues are 64 KiB. High-water backpressure pauses upstream reads at 75% and resumes below 50%. The browser host must not materialize full PDFs, backup archives or unbounded model transcripts in memory.
+
+For SSE, heartbeats are at most 15 seconds apart, a connection lasts at most 30 minutes, and a downstream-stalled connection is closed after 30 seconds. Durable events are preserved at the product owner and replayed from the last successfully processed cursor; ephemeral token/progress samples may be coalesced or dropped. A browser transport's Last-Event-ID alone is not treated as an application processing checkpoint when event work is asynchronous.
+
+PDF and immutable backup artifact proxies propagate byte backpressure and abort upstream reads on downstream disconnect. Range resume uses the same strong ETag and If-Range validator. Binary streams close after 60 seconds without byte progress or at a two-hour absolute limit. Upload chunk requests are bounded to 60 seconds idle/ten minutes absolute and resume only by retrying an unaccepted exact chunk with its original Idempotency-Key. Snapshot sessions keep the 30-minute default TTL, may be explicitly renewed only up to two hours absolute, and are not released by a page/artifact connection drop.
+
+Quota exhaustion before response admission returns 429 `quota_exceeded` with Retry-After and RFC 9457 Problem Details. After response headers have started, the host closes the stalled stream instead of trying to replace the response with an error body. Products advertise `stream-limits-v1` and provide authenticated, read-only `GET /.well-known/stream-limits.json`; IDIOS validates the build/profile-bound response against the canonical schema.
+
+A client disconnect ends only the transport subscription/read. It does not cancel a durable Operation, Shelf import, immutable backup snapshot, Viraz Task or Nodecode turn; explicit cancellation remains an owner API operation. Platform implementation, memory-bound proof, browser and slow-consumer conformance remain pending.
+
 ## 3. Shelf ownership and migration
 
 Shelf owns library/document identity, imported PDF bytes, external access locators, bookmarks, annotations, quotes, progress, reading sessions, search, Reader migrations and Reader export/import.
