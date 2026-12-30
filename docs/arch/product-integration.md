@@ -22,10 +22,18 @@ The IDIOS Go application remains a modular monolith. Shelf and Viraz are optiona
 - HTTP/1.1 request/response semantics over OS IPC; JSON control messages, streamed binary content, resumable event streams.
 - OS peer authentication/ACLs; no TCP product IPC, no shared static bearer token, no direct browser IPC.
 - IDIOS serves same-origin integration routes and proxies authorized operations.
-- Standalone Shelf/Viraz and IDIOS attach to the same product profile/runtime. A process lease enforces one writer per profile.
+- Standalone Shelf/Viraz and IDIOS attach to the same exact owner product profile/runtime. Each product owns multiple independent profiles in v1; the IDIOS workspace ID is its own IDIOS profile ID, while Shelf/Viraz IDs are separately owner-generated. IDIOS stores explicit one-to-one bindings to at most one Shelf and one Viraz profile per workspace; a product profile cannot be actively bound to two IDIOS workspaces. Standalone attachment is still allowed to the same runtime. A per-profile OS lock and generation fence enforce one writer per profile.
 - A product failure disables only that product's integrated feature, not IDIOS core functionality.
 
 See spec ADR-0015 and ADR-0020.
+
+## 2.1 Workspace profile catalog and bindings
+
+An IDIOS workspace is exactly the IDIOS product profile (`workspace_id = profile_id`). IDIOS owns workspace profile labels and the binding registry, but not Shelf/Viraz profile catalogs. The owner APIs create/rename/archive/delete each product profile and mint its UUIDv7. IDIOS records the exact returned owner IDs for Shelf and Viraz. A workspace may remain unbound to either optional product.
+
+Initial setup may bind the explicitly accepted unique default profile of each enabled product to the first workspace, preserving existing identities. Creating a second workspace requires the user to create a new product profile, choose an eligible unbound profile, or leave that integration unconfigured. Default/last-used/name/path are never fallback selectors. Workspace switching resolves the exact binding, revokes old workspace-scoped grants and detaches old clients; missing/archived profiles remain unavailable. Deleting an IDIOS workspace detaches its bindings and does not cascade-delete Shelf/Viraz data.
+
+Normative lifecycle, API routes, and restore ID remapping are in [spec ADR-0035](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0035-product-profile-lifecycle-and-workspace-bindings.md) and [Product Integration Contract §§2.1–2.3](https://github.com/Idios-hub/spec/blob/main/docs/contracts/product-integration.md).
 
 ## 3. Shelf ownership and migration
 
@@ -123,3 +131,13 @@ Restore validates the manifest, consistency metadata, product exports, reference
 - Rollback restores the prior compatible binaries and the pre-migration product snapshot; destructive migrations are not silently reversed.
 
 Canonical decisions: spec ADR-0012, ADR-0015, ADR-0016, ADR-0017, ADR-0020, ADR-0023.
+
+
+## 10. Profile lifecycle acceptance gates
+
+- Create multiple IDIOS workspaces and multiple owner-managed Shelf/Viraz profiles; verify product/profile UUIDv7 namespaces remain independent.
+- Verify exactly one optional default per product catalog and no implicit default/last-used workspace binding.
+- Verify one active Shelf/Viraz binding per IDIOS workspace and one active IDIOS workspace per external product profile; detach releases the product profile without deleting it.
+- Verify profile rename/archive/Trash/recovery/permanent purge are executed only by the owner product, with per-profile OS lock and durable Operation semantics.
+- Delete an IDIOS workspace and prove Shelf/Viraz profile data remains intact; delete an external profile and prove IDIOS only marks its binding/references unavailable.
+- Restore into newly owner-generated profile IDs, remap references with the complete profile map, and prove no active profile was overwritten.
