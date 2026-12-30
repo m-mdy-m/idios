@@ -94,7 +94,13 @@ IDIOS serves Shelf assets under `/integrations/shelf/{build_id}/sha256/{digest}/
 
 ## 7. Backup and restore
 
-IDIOS coordinates the versioned ZIP64 .idiosbackup format and calls each product's export/import contract. It never copies Shelf or Viraz private database files directly. Restore stages into a new profile and activates only after the required product exports, checksums and cross-product references validate.
+IDIOS owns the integrated backup coordinator and calls IDIOS, Shelf, and Viraz owner APIs. It never reads another product's private database or copies a live DB file. New `.idiosbackup` writers use format 1.1.0 under [ADR-0034](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0034-bounded-backup-consistency-and-reference-reconciliation.md).
+
+The coordinator dispatches all three product snapshot requests concurrently. Each owner captures a transactionally consistent local snapshot, event watermark, reference/tombstone index and managed-content inventory at one boundary, pins immutable bytes, then resumes normal writes. The measured capture window from first dispatch to final ready response must be at most 30 seconds for a complete candidate. The manifest explicitly records `global_atomic_snapshot=false`; it is a bounded set of per-product points in time, not a distributed atomic instant.
+
+Every product exports its own `reference-index.json` beside its export artifact. IDIOS validates the indexes and reconciles every cross-product reference against the target owner's captured object/tombstone index from the same barrier; it does not use later live API lookups. Present, version-changed and known-deleted targets are preserved. Missing targets without a retained tombstone or references outside the selected profile set force PARTIAL status. A COMPLETE archive requires all three complete product exports, all managed content, valid checksums, a bounded capture window and zero unresolved/out-of-scope references. Explicit external dependencies affect portability, not completeness.
+
+Restore validates the manifest, consistency metadata, product exports, reference indexes and coordinator reconciliation report before activation. Each product restores only its own data into a new staging profile. Known-deleted references remain stale/deleted; unresolved references are reported and not silently dropped. Event epoch/watermark is reused only when the matching event log/sequence continuity is restored and proven; otherwise the owner rotates its epoch under ADR-0030.
 
 ## 8. Required integration behavior
 
