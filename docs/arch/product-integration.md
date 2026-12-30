@@ -84,6 +84,14 @@ The IDIOS host authenticates the browser session, validates its same-origin/CSRF
 
 Legacy profile-less Shelf links are accepted only when one accessible profile exists; otherwise the user chooses explicitly. Unknown/deleted objects, missing external sources, permission renewal, wrong profile and unavailable Shelf runtime are distinct user-visible states. A reference/URI is not a permission grant. See [ADR-0032](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0032-shelf-deep-link-resolution.md) and the canonical [Product Integration Contract](https://github.com/Idios-hub/spec/blob/main/docs/contracts/product-integration.md).
 
+### 6.2 Integrated UI asset delivery
+
+IDIOS owns the integrated HTML shell, global navigation, same-origin product routes, API proxy, UI session bootstrap, final Content Security Policy, and static asset host. The canonical rules are in [ADR-0033](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0033-integrated-ui-asset-contract.md) and [Product Integration Contract §8.3](https://github.com/Idios-hub/spec/blob/main/docs/contracts/product-integration.md).
+
+A UI-enabled product release uses product-lock manifest schema 1.1.0 and pins its complete `ui-manifest.json` package-relative path, size, SHA-256, and UI contract ID/version. The product's existing descriptor advertises `idios.integrated-ui` in `supported_contracts`; the optional `GET /.well-known/integrated-ui.json` endpoint returns the matching product/build identity and exact UI manifest hash. IDIOS verifies the lock, artifact, UI manifest, runtime descriptor and all transitive asset hashes before exposing a route. The existing `product.json` schema remains unchanged.
+
+IDIOS serves Shelf assets under `/integrations/shelf/{build_id}/sha256/{digest}/` and optional Viraz assets under `/integrations/viraz/{build_id}/sha256/{digest}/`. Feature routes are `/shelf` and, when Viraz provides the UI contract, `/viraz`. A product without a UI manifest is API-only in the integrated browser. A runtime/UI build mismatch disables that browser surface; the runtime may remain available to CLI/API clients when independently healthy.
+
 ## 7. Backup and restore
 
 IDIOS coordinates the versioned ZIP64 .idiosbackup format and calls each product's export/import contract. It never copies Shelf or Viraz private database files directly. Restore stages into a new profile and activates only after the required product exports, checksums and cross-product references validate.
