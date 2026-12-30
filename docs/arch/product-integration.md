@@ -35,6 +35,16 @@ The first IDIOS workspace becomes its catalog default. If multiple eligible IDIO
 
 Normative lifecycle, API routes, and restore ID remapping are in [the Product Profile Management Contract](https://github.com/Idios-hub/spec/blob/main/docs/contracts/profile-management.md) and [spec ADR-0035](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0035-product-profile-lifecycle-and-workspace-bindings.md) and [Product Integration Contract §§2.1–2.3](https://github.com/Idios-hub/spec/blob/main/docs/contracts/product-integration.md).
 
+## 2.2 Cross-product HTTP error and retry contract
+
+IDIOS host APIs follow [ADR-0036](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0036-http-error-taxonomy-and-endpoint-retry-guarantees.md), [Operation and Event Semantics](https://github.com/Idios-hub/spec/blob/main/docs/contracts/operation-semantics.md), and the [Endpoint Error and Retry Matrix](https://github.com/Idios-hub/spec/blob/main/docs/contracts/endpoint-error-retry-matrix.md).
+
+All host-capability mutations (grant create/revoke, typed host Operations, and supported cancellation) require Idempotency-Key and return the original owner Operation when a same-key/same-request is replayed. A different request fingerprint under the same key returns 409; no new key is allowed while an effect is partial or outcome_unknown. Grant/challenge/decision bindings remain part of the semantic request fingerprint and cannot be reused for a different operation intent.
+
+Workspace profile binding creation is create-only with If-None-Match: *; exact binding replacement/detach uses If-Match. Shelf/Viraz owner profile IDs are revalidated against their catalog revision before attachment. IDIOS never silently retries with a default/last-used profile. Stale ETags return 412 and require a fresh read/explicit reissue; missing required preconditions return 428.
+
+IDIOS returns RFC 9457 Problem Details with a stable code, exact HTTP status, request ID and retry directive. A 202 is durably admitted and carries Operation/Task Location. A client timeout/504 after dispatch does not become failed/none; the client queries the known Operation or repeats the identical request with the same key to recover its receipt. 429/503 are retryable only when rejected before admission; post-dispatch 500/502/504 preserve effect uncertainty and require owner reconciliation. The shared control-plane response budget is 15 seconds by default/30 seconds maximum for synchronous replies; product stream limits remain CPD-013.
+
 ## 3. Shelf ownership and migration
 
 Shelf owns library/document identity, imported PDF bytes, external access locators, bookmarks, annotations, quotes, progress, reading sessions, search, Reader migrations and Reader export/import.
