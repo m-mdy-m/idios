@@ -61,6 +61,20 @@ Quota exhaustion before response admission returns 429 `quota_exceeded` with Ret
 
 A client disconnect ends only the transport subscription/read. It does not cancel a durable Operation, Shelf import, immutable backup snapshot, Viraz Task or Nodecode turn; explicit cancellation remains an owner API operation. Platform implementation, memory-bound proof, browser and slow-consumer conformance remain pending.
 
+## 2.4 Product runtime identity and discovery integrity (ADR-0038)
+
+The IDIOS host is the verifier and trust-policy consumer for Shelf and Viraz runtime identity. New integrated installs require signed product-lock manifest schema 1.2.0, whose detached Ed25519 signature covers RFC 8785 canonical JSON and is checked against the trusted public-key set embedded in the installed IDIOS release verifier. The manifest pins each product's package artifact, exact process executable and, for managed-host products, separate application entrypoint by package-relative path, size and SHA-256. It also pins `idios.product-runtime-identity` 1.0.0 in the host and product contract lists.
+
+The existing `GET /.well-known/product.json` descriptor and schema remain unchanged. A product advertises `idios.product-runtime-identity` 1.0.0 in its existing `supported_contracts` and provides private-IPC-only `GET /.well-known/runtime-identity.json`. IDIOS sends a fresh 256-bit `X-IDIOS-Discovery-Challenge`; the response must echo it and conform to the common [runtime-identity schema](https://github.com/Idios-hub/spec/blob/main/schemas/runtime-identity.schema.json). The response contains exact product/build/protocol/profile data, unsigned-decimal runtime generation and a UUIDv7 runtime instance ID. This is freshness and runtime metadata, not a signature.
+
+For each IPC connection, IDIOS derives the actual peer process from the connected OS socket/pipe and independently checks the live image against the signed launch pin. Linux uses SO_PEERCRED plus stable process/procfs executable evidence; macOS uses getpeereid/LOCAL_PEERPID plus Security code-signature validation; Windows uses the named-pipe server/client PID, a retained process handle/image digest and Authenticode validation when a signer is pinned. PID, socket/pipe name, process command line, process registry record and product descriptor are not sufficient evidence. The peer image, `product.json`, runtime-identity response, contract comparison and readiness checks are bound to the same authenticated IPC connection; every reconnect is checked again.
+
+IDIOS binds the accepted runtime to `(product_id, profile_id, runtime_generation, runtime_instance_id)`. A new process instance requires a strictly greater persisted profile generation; a generation rollback or identity reuse fails closed. All sessions and grants bound to the previous runtime are invalidated on a valid new generation/instance.
+
+A standalone Shelf/Viraz runtime may be attached only when its exact build and process image match the current signed lock. If a different build already owns the profile, IDIOS neither kills it nor starts a second writer; only the affected integration is shown unavailable until the product owner updates/restarts the runtime. Invalid signatures, key IDs, artifact/image digests, descriptor fields, challenge, profile, protocol or generation disable only that product. No TCP, PATH, floating latest, alternate-build or prior-lock fallback is allowed.
+
+Schema 1.0.0/1.1.0 lock files remain readable for inspection/migration but cannot authorize a new integrated product runtime attachment. This contract does not alter ADR-0025's OS-user trust boundary and does not claim protection against malicious same-user processes with full user privileges. Runtime signing, peer-image verification, standalone attach and Windows/Linux/macOS conformance remain pending implementation work.
+
 ## 3. Shelf ownership and migration
 
 Shelf owns library/document identity, imported PDF bytes, external access locators, bookmarks, annotations, quotes, progress, reading sessions, search, Reader migrations and Reader export/import.
