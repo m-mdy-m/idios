@@ -71,6 +71,19 @@ These source areas are not silently renamed or deleted by this document. They ar
 
 IDIOS stores stable references consisting of owner product ID, profile ID, object type, UUIDv7 object ID, optional version, safe display snapshot, and deep link. A reference does not authorize access. Resolution and mutation always go through the owner API.
 
+### 6.1 Shelf deep-link routing
+
+Shelf owns the canonical `shelf://` namespace and resolver; IDIOS never registers a competing OS handler. New Shelf references include the exact Shelf `profile_id`, resource type and UUIDv7 object ID. Supported v1 targets are documents, annotations and quotes.
+
+IDIOS browser links use same-origin routes:
+- `/shelf/open/document/{document_id}?profile_id={profile_id}&page={zero_based_page}`
+- `/shelf/open/annotation/{annotation_id}?profile_id={profile_id}`
+- `/shelf/open/quote/{quote_id}?profile_id={profile_id}`
+
+The IDIOS host authenticates the browser session, validates its same-origin/CSRF rules, and resolves through Shelf's private IPC API. Browser JavaScript never receives the Shelf IPC endpoint. IDIOS builds the route from the stable cross-product reference and must not infer the Shelf profile from the currently selected library.
+
+Legacy profile-less Shelf links are accepted only when one accessible profile exists; otherwise the user chooses explicitly. Unknown/deleted objects, missing external sources, permission renewal, wrong profile and unavailable Shelf runtime are distinct user-visible states. A reference/URI is not a permission grant. See [ADR-0032](https://github.com/Idios-hub/spec/blob/main/docs/decisions/ADR-0032-shelf-deep-link-resolution.md) and the canonical [Product Integration Contract](https://github.com/Idios-hub/spec/blob/main/docs/contracts/product-integration.md).
+
 ## 7. Backup and restore
 
 IDIOS coordinates the versioned ZIP64 .idiosbackup format and calls each product's export/import contract. It never copies Shelf or Viraz private database files directly. Restore stages into a new profile and activates only after the required product exports, checksums and cross-product references validate.
